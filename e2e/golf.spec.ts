@@ -285,6 +285,94 @@ test("on a slow connection, sinking one still shows the score", async ({ phones 
   await expect.poll(async () => (await balls(page))[0].holes, { timeout: 15_000 }).toBe(1);
 });
 
+type Vec2 = { x: number; y: number };
+type Finger = { id: number; x: number; y: number };
+async function fingers(page: Page) {
+  const cdp = await page.context().newCDPSession(page);
+  const on = new Map<number, Finger>();
+  const send = (type: "touchStart" | "touchMove" | "touchEnd") =>
+    cdp.send("Input.dispatchTouchEvent", { type, touchPoints: [...on.values()].map((f) => ({ id: f.id, x: f.x, y: f.y })) });
+  const frame = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  return {
+    async down(f: Finger) {
+      on.set(f.id, f);
+      await send("touchStart");
+    },
+    async drag(to: Record<number, Vec2>, steps = 8) {
+      const from = new Map([...on].map(([id, f]) => [id, { ...f }]));
+      for (let i = 1; i <= steps; i++) {
+        for (const [id, p] of Object.entries(to)) {
+          const a = from.get(Number(id))!;
+          on.set(Number(id), { id: Number(id), x: a.x + ((p.x - a.x) * i) / steps, y: a.y + ((p.y - a.y) * i) / steps });
+        }
+        await send("touchMove");
+      }
+      await frame();
+    },
+    async up(id: number) {
+      on.delete(id);
+      await send(on.size ? "touchMove" : "touchEnd");
+      await frame();
+    },
+    frame,
+  };
+}
+const myBall = async (page: Page) => {
+  const me = await meOn(page);
+  return (await balls(page)).find((b) => b.id === me)!;
+};
+
+test("pinching zooms out and back in as often as you like, and a pinch never shoots", async ({ phones }) => {
+  const player = await createPlayer("Shlok");
+  const page = await phones.open({ player, push: "on" });
+  await intoGolf(page);
+  await teedUp(page);
+  const box = (await page.getByLabel("Driftwood Bay, an open course").boundingBox())!;
+  const cx = box.x + box.width / 2,
+    cy = box.y + box.height / 2;
+  const t = await fingers(page);
+  const scale = async () => (await cameraOn(page)).s;
+  for (let round = 0; round < 3; round++) {
+    const before = await scale();
+    await t.down({ id: 1, x: cx - 120, y: cy });
+    await t.down({ id: 2, x: cx + 120, y: cy });
+    await t.drag({ 1: { x: cx - 40, y: cy }, 2: { x: cx + 40, y: cy } });
+    await t.up(1);
+    await t.up(2);
+    const out = await scale();
+    expect(out).toBeLessThan(before * 0.8);
+    await t.down({ id: 3, x: cx - 30, y: cy + 40 });
+    await t.down({ id: 4, x: cx + 30, y: cy + 40 });
+    await t.drag({ 3: { x: cx - 130, y: cy + 40 }, 4: { x: cx + 130, y: cy + 40 } });
+    await t.up(4);
+    await t.up(3);
+    expect(await scale()).toBeGreaterThan(out * 1.5);
+  }
+  await t.down({ id: 5, x: cx, y: cy });
+  await t.down({ id: 6, x: cx + 60, y: cy });
+  await t.down({ id: 7, x: cx - 60, y: cy - 60 });
+  await t.drag({ 5: { x: cx - 150, y: cy + 200 }, 6: { x: cx + 150, y: cy + 200 }, 7: { x: cx - 150, y: cy + 250 } });
+  await t.up(5);
+  await t.drag({ 7: { x: cx - 160, y: cy + 300 } });
+  await t.up(7);
+  await t.up(6);
+  expect((await myBall(page)).mode).toBe("aim");
+
+  await t.down({ id: 8, x: cx, y: cy });
+  await t.drag({ 8: { x: cx, y: cy + 200 } });
+  const slot = (await page.getByRole("button", { name: "Empty slot" }).first().boundingBox())!;
+  await t.down({ id: 9, x: slot.x + slot.width / 2, y: slot.y + slot.height / 2 });
+  await t.up(9);
+  await t.drag({ 8: { x: cx + 20, y: cy + 220 } });
+  await t.up(8);
+  expect((await myBall(page)).mode).toBe("aim");
+
+  await t.down({ id: 10, x: cx, y: cy });
+  await t.drag({ 10: { x: cx, y: cy + 60 } });
+  await t.up(10);
+  await expect.poll(async () => (await myBall(page)).mode).toBe("roll");
+});
+
 test("moving obstacles keep moving while your ball sits still", async ({ phones }) => {
   const player = await createPlayer("Shlok");
   const page = await phones.open({ player, push: "on" });
