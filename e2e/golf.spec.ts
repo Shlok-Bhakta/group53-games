@@ -367,6 +367,29 @@ test("pinching zooms out and back in as often as you like, and a pinch never sho
   await t.up(8);
   expect((await myBall(page)).mode).toBe("aim");
 
+  await t.down({ id: 11, x: slot.x + slot.width / 2, y: slot.y + slot.height / 2 });
+  await t.down({ id: 12, x: cx, y: cy });
+  await t.drag({ 12: { x: cx + 10, y: cy + 220 } });
+  await t.up(12);
+  await t.up(11);
+  expect((await myBall(page)).mode).toBe("aim");
+
+  await page.getByLabel("Driftwood Bay, an open course").evaluate(
+    (cv, [x, y]) => {
+      const at = (type: string, dy: number) =>
+        cv.dispatchEvent(
+          new PointerEvent(type, { pointerId: 99, isPrimary: true, pointerType: "touch", clientX: x, clientY: y + dy, bubbles: true }),
+        );
+      at("pointerdown", 0);
+      for (let i = 1; i <= 8; i++) at("pointermove", i * 30);
+    },
+    [cx, cy],
+  );
+  await t.frame();
+  await t.down({ id: 13, x: cx, y: cy });
+  await t.up(13);
+  expect((await myBall(page)).mode).toBe("aim");
+
   await t.down({ id: 10, x: cx, y: cy });
   await t.drag({ 10: { x: cx, y: cy + 60 } });
   await t.up(10);

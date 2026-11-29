@@ -202,7 +202,12 @@ export default function GolfWorld({ course: COURSE, hole, round }: { course: Cou
 
   const down = (e: RPointerEvent) => {
     sound.unlock();
-    if (e.isPrimary) pointers.current.clear();
+    if (e.isPrimary) {
+      pointers.current.clear();
+      gesture.current = null;
+      aim.current = null;
+      targetAt.current = null;
+    }
     capture(e.pointerId);
     const p = local(e);
     pointers.current.set(e.pointerId, p);
@@ -212,7 +217,7 @@ export default function GolfWorld({ course: COURSE, hole, round }: { course: Cou
       return;
     }
     const m = mine();
-    if (!m) {
+    if (!m || !e.isPrimary) {
       gesture.current = { kind: "pan" };
       return;
     }
