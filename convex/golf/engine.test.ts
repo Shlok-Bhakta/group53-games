@@ -242,6 +242,22 @@ describe("the shape of the ground", () => {
   test("rolling into a cross slope through its side is no drop, so no hop", () => {
     const cross = plain({ zones: [{ kind: "slope", poly: box(5, 30, 25, 42), dir: v(1, 0), strength: 7 }] });
     for (const lean of [-0.5, 0.5]) expect(fly(cross, 0.7, -Math.PI / 2 + lean).top).toBe(0);
+    const inset = plain({ zones: [{ kind: "slope", poly: box(8, 30, 22, 42), dir: v(1, 0), strength: 7 }] });
+    for (const x of [7.3, 7.6, 20.6, 20.9]) expect(fly({ ...inset, tee: v(x, 60) }, 0.7, -Math.PI / 2 + 0.05).top, `from x ${x}`).toBe(0);
+  });
+
+  test("a ball loaded from before balls kept their tilt starts from the ground it's on", () => {
+    const world = compile(uphill);
+    const sim = newSim(uphill);
+    Object.assign(sim, { y: 38, vy: 6, mode: "roll", rollT: 1 });
+    delete sim.tilt;
+    let top = 0;
+    for (let i = 0; i < 2 / DT && sim.mode === "roll"; i++) {
+      step(sim, world);
+      top = Math.max(top, sim.z);
+    }
+    expect(top).toBe(0);
+    expect(sim.tilt).toBeDefined();
   });
 
   test("a rise that ends at the water's edge throws a fast ball over it; a slow one still splashes", () => {

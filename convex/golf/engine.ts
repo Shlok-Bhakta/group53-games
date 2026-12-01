@@ -289,7 +289,7 @@ export type Sim = {
   knocked: boolean;
   knockFree: boolean;
   safe: Vec;
-  tilt: Vec;
+  tilt?: Vec;
   lucky: boolean;
 };
 
@@ -722,17 +722,17 @@ function grade(c: Course, p: Vec) {
 }
 const climbing = (hx: number, hy: number, sim: Sim) => -(hx * sim.vx + hy * sim.vy) / GRAVITY;
 const KINK = 1;
-const LIP = 0.6;
+const BESIDE = 0.5;
 function crests(c: Course, p: Vec, was: Vec, hx: number, hy: number) {
   const jx = was.x - hx,
     jy = was.y - hy;
   const jump = hyp(jx, jy);
   if (jump < KINK) return true;
-  for (const s of [LIP, -LIP]) {
-    const g = grade(c, { x: p.x + (jx / jump) * s, y: p.y + (jy / jump) * s });
-    if (hyp(g.x - was.x, g.y - was.y) < jump / 2) return true;
+  for (const s of [BESIDE, -BESIDE]) {
+    const g = grade(c, { x: p.x - (jy / jump) * s, y: p.y + (jx / jump) * s });
+    if (hyp(g.x - hx, g.y - hy) > jump / 2) return false;
   }
-  return false;
+  return true;
 }
 
 export function step(sim: Sim, world: World, dt = DT) {
@@ -848,6 +848,7 @@ export function stepBall(sim: Sim, world: World, dt = DT) {
   const hill = grade(c, p);
   const hx = hill.x,
     hy = hill.y;
+  const tilt = (sim.tilt ??= v(hx, hy));
   if (c.wind) {
     const gust = gustOf(c.wind, sim.t) * (grounded ? WIND_ON_GROUND : 1);
     ax += c.wind.dir.x * gust;
@@ -857,8 +858,8 @@ export function stepBall(sim: Sim, world: World, dt = DT) {
   if (grounded) {
     const g = groundUnder(world, sim, p);
     const climb = climbing(hx, hy, sim);
-    const free = climbing(sim.tilt.x, sim.tilt.y, sim) - GRAVITY * dt;
-    const lifts = sim.rollT > dt && free > climb && crests(c, p, sim.tilt, hx, hy);
+    const free = climbing(tilt.x, tilt.y, sim) - GRAVITY * dt;
+    const lifts = sim.rollT > dt && free > climb && crests(c, p, tilt, hx, hy);
     if (HAZARDS.includes(g) && !lifts) return hazard(sim, g);
     let inRamp = false;
     ax += hx;
@@ -921,8 +922,8 @@ export function stepBall(sim: Sim, world: World, dt = DT) {
       sim.z = (free - climb) * dt;
       if (free - climb > LIFT_OFF) sim.events.push({ type: "launch", x: p.x, y: p.y, power: Math.min(1, (free - climb) / 13) });
     }
-    sim.tilt.x = hx;
-    sim.tilt.y = hy;
+    tilt.x = hx;
+    tilt.y = hy;
   } else {
     sim.vx += ax * dt;
     sim.vy += ay * dt;
@@ -936,8 +937,8 @@ export function stepBall(sim: Sim, world: World, dt = DT) {
       const up = hard > 5 ? hard * 0.3 : 0;
       sim.z = up > 0 ? 0.001 : 0;
       sim.vz = up > 0 ? climb + up : 0;
-      sim.tilt.x = hx;
-      sim.tilt.y = hy;
+      tilt.x = hx;
+      tilt.y = hy;
       if (hard > LANDING) sim.events.push({ type: "land", x: sim.x, y: sim.y, power: Math.min(1, hard / 15) });
     }
   }
@@ -1046,8 +1047,8 @@ export function stepBall(sim: Sim, world: World, dt = DT) {
         sim.y = to.y;
         sim.portalLock = out;
         const there = grade(c, to);
-        sim.tilt.x = there.x;
-        sim.tilt.y = there.y;
+        tilt.x = there.x;
+        tilt.y = there.y;
         sim.events.push({ type: "warp", x: to.x, y: to.y, power: 1 });
         break;
       }
