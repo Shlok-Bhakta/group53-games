@@ -38,7 +38,7 @@ const pushes = (t: T) =>
       .map((s) => s.args[0] as { userId: Id<"users">; title: string; body: string }),
   );
 
-async function game(t: T, n: number, mode: "golf:turns" | "golf:live", settings: Record<string, number>, build = true) {
+async function game(t: T, n: number, mode: "golf:turns" | "golf:live" | "golf:marathon", settings: Record<string, number>, build = true) {
   const names = ["Shlok", "Chris", "Sam", "Alex"];
   const players: Player[] = [];
   for (let i = 0; i < n; i++) players.push(await signedIn(t, names[i]));
@@ -339,6 +339,26 @@ describe("a live round", () => {
       ]),
     );
   });
+});
+
+describe("a marathon", () => {
+  test("is played in turns, and every hole after the first is its room joined to the one before", async () => {
+    const t = setup();
+    const { id, seats } = await game(t, 2, "golf:marathon", { holes: 3, seed: 3 });
+    const m = await get(t, id);
+    expect(seats.map((p) => p.userId)).toContain(m.turn);
+    const holes = await Promise.all([0, 1, 2].map((n) => courseOfHole(t, id, n)));
+    expect(holes.map((c) => c.gates?.length ?? 0)).toEqual([0, 1, 1]);
+    expect(holes.every((c) => c.greens.every((g) => g.rim !== false))).toBe(true);
+    const st = await stateOf(t, id);
+    expect(st.total).toBe(3);
+    expect(st.holes.map((h) => h?.par)).toEqual(holes.map((c) => c.par));
+    const { s } = await worldNow(t, id);
+    expect(s.rules?.turns).toBe(true);
+    const shown = (await seats[0].as.query(api.golf.preview, { mode: "golf:marathon", settings: { holes: 3, seed: 3 } }))!;
+    expect(shown.total).toBe(3);
+    expect(shown.holes.every((c) => c === null || c.gates === undefined)).toBe(true);
+  }, 240_000);
 });
 
 describe("seeds", () => {

@@ -186,6 +186,7 @@ export function Dock({
   onReset: () => void;
 }) {
   const found = useFound(hud.bag);
+  const tip = hud.armed ?? found;
   return (
     <div
       ref={ref}
@@ -194,6 +195,14 @@ export function Dock({
         "phone-landscape:right-[max(12px,var(--safe-right))] phone-landscape:left-[calc(max(12px,var(--safe-left))+var(--rail-width)+8px)] phone-landscape:px-0 phone-landscape:pb-[max(12px,var(--safe-bottom))]",
       )}
     >
+      {tip && (
+        <span
+          className="pointer-events-none absolute inset-x-3 bottom-full pb-1 text-center font-display text-footnote text-foreground [text-shadow:0_1px_3px_var(--background)]"
+          aria-live="polite"
+        >
+          {ITEMS[tip].name}: {ITEMS[tip].does}
+        </span>
+      )}
       <div className="flex gap-2">
         {Array.from({ length: BAG_SIZE }, (_, i) => {
           const p = hud.bag[i];
@@ -231,7 +240,7 @@ export function Dock({
       >
         {hud.slow && <span className="block truncate">Slow connection</span>}
         {hud.status && <span className="block truncate">{hud.status}</span>}
-        {(hud.armed ?? found) && <span className="line-clamp-2">{ITEMS[(hud.armed ?? found)!].does}</span>}
+        {hud.armed && <span className="block truncate">{ITEMS[hud.armed].name} next shot</span>}
       </span>
       {hud.mode === "roll" && (hud.shot === "brake" || hud.shot === "jump") ? (
         <Button size="xl" onPointerDown={onRolling} className="border-0 px-5 font-display text-callout shadow-md">

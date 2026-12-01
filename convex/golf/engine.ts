@@ -115,6 +115,7 @@ export type Course = {
   boxes: Vec[];
   mines?: Vec[];
   powers?: Power[];
+  gates?: [Vec, Vec][];
 };
 
 export const BALL_R = 0.38;

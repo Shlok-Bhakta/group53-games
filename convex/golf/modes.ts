@@ -116,6 +116,39 @@ const golf = (holes: number): Setting[] => [
   },
 ];
 
+const NEVER_SHOWN = { key: "chain", is: [0] } as const;
+const always = (key: string, value: number): Setting => ({
+  key,
+  label: key,
+  short: "{}",
+  options: [{ value, label: String(value) }],
+  default: value,
+  when: NEVER_SHOWN,
+});
+const SHOT_TIME: Setting = {
+  key: "shotTime",
+  label: "Time to shoot",
+  short: "{} to shoot",
+  options: [
+    { value: 0, label: "No limit" },
+    { value: 60, label: "1 hour" },
+    { value: 240, label: "4 hours" },
+    { value: 480, label: "8 hours" },
+    { value: 1440, label: "1 day" },
+  ],
+  default: 0,
+};
+const ROOMS_IN_A_MARATHON = 6;
+const marathon = (): Setting[] => [
+  always("course", 0),
+  always("style", 0),
+  always("chain", 1),
+  ...golf(ROOMS_IN_A_MARATHON)
+    .filter((s) => s.key !== "course" && s.key !== "style")
+    .map((s) => (s.key === "holes" ? { ...s, label: "Rooms", short: "{} rooms", options: s.options.filter((o) => o.value <= 9) } : s)),
+  SHOT_TIME,
+];
+
 const HOLES_FOR_A_DAY_OF_TURNS = 6;
 const HOLES_LIVE = 9;
 
@@ -132,22 +165,21 @@ export const GOLF_MODES = {
     blurb:
       "One course, one shot at a time: whoever's farthest from the cup goes next. Knock each other about, and keep your items from hole to hole.",
     wants: "a round of golf",
-    settings: [
-      ...golf(HOLES_FOR_A_DAY_OF_TURNS),
-      {
-        key: "shotTime",
-        label: "Time to shoot",
-        short: "{} to shoot",
-        options: [
-          { value: 0, label: "No limit" },
-          { value: 60, label: "1 hour" },
-          { value: 240, label: "4 hours" },
-          { value: 480, label: "8 hours" },
-          { value: 1440, label: "1 day" },
-        ],
-        default: 0,
-      },
-    ],
+    settings: [...golf(HOLES_FOR_A_DAY_OF_TURNS), SHOT_TIME],
+  },
+  "golf:marathon": {
+    game: "golf",
+    name: "Marathon",
+    title: "golf marathon",
+    kind: "async",
+    players: 8,
+    minPlayers: 2,
+    board: "golf",
+    slug: "marathon",
+    blurb:
+      "One long course, room after room. When everyone's in, the wall opens and you all play on from the last cup into the next room, one shot at a time.",
+    wants: "a golf marathon",
+    settings: marathon(),
   },
   "golf:live": {
     game: "golf",

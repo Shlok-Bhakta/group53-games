@@ -61,7 +61,7 @@ function GolfGame({ match, meId }: { match: MatchView; meId: Id<"users"> | undef
   const holeRef = useRef(hole);
   holeRef.current = hole;
   const finished = match.status === "finished";
-  const canCatchUp = match.mode === "golf:turns" && (active || finished) && hole >= 0;
+  const canCatchUp = match.mode !== "golf:live" && (active || finished) && hole >= 0;
   const pending = useRef(false);
   useEffect(() => {
     if (!canCatchUp) return;
@@ -164,7 +164,7 @@ function Hole({
   onSeen?: (tick: number) => void;
   onMenu: () => void;
 }) {
-  const turns = match.mode === "golf:turns";
+  const turns = match.mode !== "golf:live";
   const turn = catchUp ? null : ((match.turn as string | undefined) ?? null);
   const myTurn = turns && turn === meId;
   const was = useRef(myTurn);

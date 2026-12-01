@@ -17,11 +17,14 @@ export const golf = {
     tileSize: 118,
     blurb: "One ball at a time, farthest from the cup first. Knock each other into the water.",
   },
-  modeTitles: { "golf:turns": "Golf", "golf:live": "Live golf" },
+  modeTitles: { "golf:turns": "Golf", "golf:live": "Live golf", "golf:marathon": "Golf marathon" },
   text(m, { names, title }) {
     const g = m.golf;
     if (m.status === "waiting")
-      return { title: `${names[0]} wants ${m.mode === "golf:live" ? "a live round of golf" : "a round of golf"}`, status: seatsSoFar(m) };
+      return {
+        title: `${names[0]} wants ${m.mode === "golf:live" ? "a live round of golf" : m.mode === "golf:marathon" ? "a golf marathon" : "a round of golf"}`,
+        status: seatsSoFar(m),
+      };
     if (m.status === "finished") {
       const best = Math.min(...(g?.totals ?? [0]));
       return { title, status: m.result.draw ? `Tied on ${best}.` : `${m.result.winner} won on ${best} (${vsPar(best, g?.par0 ?? best)}).` };

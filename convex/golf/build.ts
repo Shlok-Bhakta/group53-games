@@ -2,6 +2,7 @@ import { POWERS, groundAt, HAZARDS, inPoly, rng, type Course, type Power, type V
 import { hyp } from "./dmath";
 import { COURSES, worldOf } from "./holes";
 import { generateHole } from "./gen";
+import { joinRooms } from "./chain";
 import { maskOn, type Settings } from "../modes";
 
 export const holeKey = (matchId: string, n: number) => `m:${matchId}:${n}`;
@@ -63,9 +64,13 @@ export const genKey = (s: Settings) => {
   return `${o.seed}:${o.terrain}:${o.style}:${o.hazards}`;
 };
 
-export function buildHole(s: Settings, n: number, key: string, made?: Course): Course {
+export const roomOf = (s: Settings, n: number) => generateHole(genOpts(s, n));
+export const chained = (s: Settings, n: number) => s.chain === 1 && s.course === 0 && n > 0;
+
+export function buildHole(s: Settings, n: number, key: string, made?: Course, before?: Course): Course {
   const seed = s.seed ?? 1;
-  const base = s.course === 0 ? (made ?? generateHole(genOpts(s, n))) : handmade(s, n);
+  const room = s.course === 0 ? (made ?? roomOf(s, n)) : handmade(s, n);
+  const base = chained(s, n) ? joinRooms(before ?? roomOf(s, n - 1), room) : room;
   const powers = powersOf(s);
   const out: Course = { ...base, id: key, boxes: boxesFor(base, s.boxes ?? 2, seed * 31 + n), ...(powers ? { powers } : {}) };
   return out;

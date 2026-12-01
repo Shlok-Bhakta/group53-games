@@ -5,9 +5,17 @@ const COURSE = ["holes generated from the seed", "Bumper Plains, made by hand", 
 
 export function golfRules(mode: ModeKey, s: Settings): string[] {
   const live = mode === "golf:live";
+  const marathon = mode === "golf:marathon";
   const hits = s.collide !== 0;
   return [
-    `2 to 8 players, ${s.holes ?? 9} holes on ${COURSE[s.course ?? 0]}. Fewest strokes over the round wins.`,
+    marathon
+      ? `2 to 8 players, ${s.holes ?? 6} rooms in a row, generated from the seed. Fewest strokes over the lot wins.`
+      : `2 to 8 players, ${s.holes ?? 9} holes on ${COURSE[s.course ?? 0]}. Fewest strokes over the round wins.`,
+    ...(marathon
+      ? [
+          "When everyone's in, the wall by the cup opens. The next hole starts right where the last one ended: play through the gap into the next room and find its cup.",
+        ]
+      : []),
     "Drag back from anywhere and let go to putt: the further you pull, the harder you hit. Water and the void cost a stroke and put you back where you hit from.",
     "Chevrons on the ground point downhill. A ball rolls back down a slope it can't climb, and one going fast over the top takes off, sometimes clean over the wall.",
     live

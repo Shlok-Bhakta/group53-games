@@ -987,6 +987,26 @@ function drawProp(ctx: Ctx, pr: Prop) {
     }
 }
 
+const GATE = { waits: 0.5, opens: 0.9, post: 0.42 };
+function drawGate(ctx: Ctx, a: Vec, b: Vec, k: number) {
+  const shut = 1 - ease(k);
+  const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  if (shut > 0)
+    for (const post of [a, b])
+      drawRail(ctx, [post, { x: post.x + (mid.x - post.x) * shut, y: post.y + (mid.y - post.y) * shut }], false, 0.6);
+  for (const post of [a, b]) {
+    circ(ctx, post.x + SHADOW.x, post.y + SHADOW.y, GATE.post);
+    ctx.fillStyle = FX.shadow;
+    ctx.fill();
+    circ(ctx, post.x, post.y, GATE.post);
+    ctx.fillStyle = C.rail;
+    ctx.fill();
+    circ(ctx, post.x, post.y, GATE.post * 0.5);
+    ctx.fillStyle = C.railLine;
+    ctx.fill();
+  }
+}
+
 function drawMine(ctx: Ctx, at: Vec, t: number) {
   circ(ctx, at.x, at.y, 0.55);
   ctx.fillStyle = C.mine;
@@ -1194,6 +1214,7 @@ function drawScene(ctx: Ctx, f: Frame) {
   ctx.restore();
   for (const g of c.greens) if (g.rim !== false) drawRail(ctx, g.poly, true, 0.6);
   for (const w of c.walls) drawRail(ctx, w.pts, !!w.closed, Math.max(0.5, w.w));
+  for (const [a, b] of c.gates ?? []) drawGate(ctx, a, b, (t - J.start - GATE.waits) / GATE.opens);
   for (const pr of c.props) if (pr.solid) drawProp(ctx, pr);
   for (const m of c.movers) drawMover(ctx, m, sim.t);
   for (const z of c.zones) if (z.kind === "wind") drawWind(ctx, z.poly, z.dir, t);

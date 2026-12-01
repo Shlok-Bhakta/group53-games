@@ -558,6 +558,7 @@ function shift(c: Course, dx: number, dy: number): Course {
     ),
     portals: c.portals.map((p) => ({ a: m(p.a), b: m(p.b) })),
     props: c.props.map((p) => ({ ...p, at: m(p.at) })),
+    ...(c.gates ? { gates: c.gates.map(([a, b]) => [m(a), m(b)] as [Vec, Vec]) } : {}),
     boxes: mp(c.boxes),
     mines: mp(c.mines ?? []),
   };
@@ -691,7 +692,7 @@ function placeBoxes(b: Build, len: number) {
   }
 }
 
-function polySdf(polys: Vec[][], x: number, y: number) {
+export function polySdf(polys: Vec[][], x: number, y: number) {
   let inside = false,
     d = Infinity;
   const p = v(x, y);
@@ -735,7 +736,7 @@ function clipZones(c: Course): Course {
   return { ...c, zones };
 }
 
-function framed(c: Course): Course {
+export function framed(c: Course): Course {
   let x0 = Infinity,
     y0 = Infinity,
     x1 = -Infinity,

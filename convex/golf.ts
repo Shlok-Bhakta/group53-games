@@ -22,7 +22,7 @@ import {
   type Rules,
   type WorldState,
 } from "./golf/world";
-import { buildHole, genKey, genOpts, holeCount, holeKey } from "./golf/build";
+import { buildHole, chained, genKey, genOpts, holeCount, holeKey, roomOf } from "./golf/build";
 import { generateHole } from "./golf/gen";
 import { bestShot } from "./golf/bot";
 import { distanceField } from "./golf/distance";
@@ -360,7 +360,7 @@ export const tick = internalMutation({
   },
 });
 
-const isTurns = (m: Doc<"matches">) => m.mode === "golf:turns";
+const isTurns = (m: Doc<"matches">) => m.mode !== "golf:live";
 const nameOf = async (ctx: QueryCtx, id: Id<"users">) => (await displayName(ctx, id)).split(" ")[0];
 async function stateNow(ctx: QueryCtx, w: Doc<"golfWorlds">, course: Course, settled: WorldState, now: number) {
   const s = unpack(pack(settled));
@@ -711,12 +711,14 @@ export const build = internalAction({
   handler: async (ctx, { id }) => {
     const info = await ctx.runQuery(internal.golf.buildInfo, { id });
     if (!info) return;
+    const s = info.settings;
+    const room = async (n: number) =>
+      s.course === 0 ? ((await ctx.runQuery(internal.golf.previewHole, { key: genKey(s), n })) ?? roomOf(s, n)) : undefined;
+    let before = chained(s, info.built) ? await room(info.built - 1) : undefined;
     for (let n = info.built; n < info.total; n++) {
-      const made =
-        info.settings.course === 0
-          ? ((await ctx.runQuery(internal.golf.previewHole, { key: genKey(info.settings), n })) ?? undefined)
-          : undefined;
-      const course = buildHole(info.settings, n, holeKey(id, n), made);
+      const made = await room(n);
+      const course = buildHole(s, n, holeKey(id, n), made, before);
+      before = made;
       if (!(await ctx.runMutation(internal.golf.addHole, { id, n, course }))) return;
     }
   },
@@ -830,6 +832,7 @@ export const preview = query({
     if (s.course !== 0) return { total, holes: Array.from({ length: total }, (_, n) => buildHole(s, n, `preview-${s.course}-${n}`)) };
     if (!s.seed) return { total, holes: Array.from({ length: total }, () => null) };
     const key = genKey(s);
+    const rooms = { ...s, chain: 0 };
     const rows = await ctx.db
       .query("golfPreviews")
       .withIndex("by_key", (q) => q.eq("key", key))
@@ -837,7 +840,7 @@ export const preview = query({
     const made = new Map(rows.map((r) => [r.n, r.course as Course]));
     return {
       total,
-      holes: Array.from({ length: total }, (_, n) => (made.has(n) ? buildHole(s, n, `preview-${key}-${n}`, made.get(n)) : null)),
+      holes: Array.from({ length: total }, (_, n) => (made.has(n) ? buildHole(rooms, n, `preview-${key}-${n}`, made.get(n)) : null)),
     };
   },
 });
