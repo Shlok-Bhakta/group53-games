@@ -22,12 +22,12 @@ describe("share texts", () => {
     ["Minellion #25\r\n118 blocks · Y -54 (Ancient City)\r\n🟦🟨🟦⬜🟪🟪🟨\r\nhttps://minellion.io", { game: "minellion", score: 118 }],
     ["Minellion #4\n96 blocks · Nether Y 31 (The Nether)\n🟫🟫⬛🟨🟫⬜🟦\nhttps://minellion.io", { game: "minellion", score: 96 }],
     [
-      "Quarkillion #1 🔬\n155\n\n🍃🍃🧬🧬🦠🧬🍃\n\nhttps://shlok-bhakta.github.io/quarkillion",
-      { game: "quarkillion", puzzle: 1, display: "155", score: 155, solved: true },
+      "Quarkillion #1 🔬\n140\n\n🍃🍃🍃🧬⚛️🍃🍃\n\nhttps://shlok-bhakta.github.io/quarkillion",
+      { game: "quarkillion", puzzle: 1, date: "2026-12-01", display: "140", score: 140, solved: true },
     ],
     [
       "Quarkillion #12 🔬\n300\n\n🧬💥🍃🦠⬛⚛️✨\n\nhttps://shlok-bhakta.github.io/quarkillion",
-      { game: "quarkillion", puzzle: 12, score: 300 },
+      { game: "quarkillion", puzzle: 12, date: "2026-12-12", score: 300 },
     ],
     ["Quarkillion #12 🔬\r\n300\r\n\r\n🧬💥🍃🦠⬛⚛✨\r\n", { game: "quarkillion", score: 300 }],
     ["Quarkillion #40 🔬\n0\n\n⬛⬛⬛⬛⬛⬛⬛", { game: "quarkillion", puzzle: 40, display: "0", score: 0 }],
@@ -98,6 +98,8 @@ describe("share texts", () => {
     expect(share(700, "🍃🍃🍃🍃🍃🍃🍃")).toBeNull();
     expect(share(600, "✨✨✨✨✨✨")).toBeNull();
     expect(share(800, "✨✨✨✨✨✨✨✨")).toBeNull();
+    expect(share(300, "🧬💥🍃🦠⬛⚛️✨ ✨")).toBeNull();
+    expect(share(300, "🧬💥🍃🦠⬛⚛️✨\nnice one ✨")).toMatchObject({ score: 300 });
     expect(parseShare("Quarkillion #12\n300\n\n🧬💥🍃🦠⬛⚛️✨")).toBeNull();
     expect(parseShare("my Quarkillion #12 🔬\n300\n\n🧬💥🍃🦠⬛⚛️✨")).toBeNull();
   });

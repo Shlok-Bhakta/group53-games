@@ -1,3 +1,5 @@
+import { addDays } from "./days";
+
 export const SHARE_MAX = 2000;
 
 export type Parsed = {
@@ -93,19 +95,21 @@ const minellion: DailyGame = {
 };
 
 const QUARK = { "🍃": 10, "🦠": 20, "🧬": 35, "⚛": 55, "💥": 80, "✨": 100, "⬛": 0 } as const;
-const QUARK_DEPTHS = /[🍃🦠🧬⚛💥✨⬛]/gu;
+const QUARKILLION_FIRST_DAY = "2026-12-01";
 const quarkillion: DailyGame = {
   key: "quarkillion",
   name: "Quarkillion",
   url: "https://shlok-bhakta.github.io/quarkillion/",
   blurb: "Seven science prompts, obscure answers dive deeper",
   read: (text) => {
-    const m = text.replace(VS, "").match(/^Quarkillion #(\d+) 🔬[ \t]*\r?\n\s*(\d+)\s+([🍃🦠🧬⚛💥✨⬛]+)/mu);
+    const m = text.replace(VS, "").match(/^Quarkillion #(\d{1,5}) 🔬[ \t]*\r?\n\s*(\d+)\s+([🍃🦠🧬⚛💥✨⬛]+)[ \t\r]*$/mu);
     if (!m) return null;
-    const depths = emojiOf(m[3], QUARK_DEPTHS);
+    const depths = [...m[3]];
     const score = depths.reduce((t, e) => t + QUARK[e as keyof typeof QUARK], 0);
     if (depths.length !== 7 || score !== Number(m[2])) return null;
-    return { puzzle: Number(m[1]), score, display: String(score), solved: true, grid: m[3].replaceAll("⚛", "⚛\uFE0F") };
+    const puzzle = Number(m[1]);
+    const date = addDays(QUARKILLION_FIRST_DAY, puzzle - 1);
+    return { puzzle, date, score, display: String(score), solved: true, grid: m[3].replaceAll("⚛", "⚛\uFE0F") };
   },
 };
 
