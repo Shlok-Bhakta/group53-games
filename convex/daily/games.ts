@@ -92,6 +92,23 @@ const minellion: DailyGame = {
   },
 };
 
+const QUARK = { "🍃": 10, "🦠": 20, "🧬": 35, "⚛": 55, "💥": 80, "✨": 100, "⬛": 0 } as const;
+const QUARK_DEPTHS = /[🍃🦠🧬⚛💥✨⬛]/gu;
+const quarkillion: DailyGame = {
+  key: "quarkillion",
+  name: "Quarkillion",
+  url: "https://shlok-bhakta.github.io/quarkillion/",
+  blurb: "Seven science prompts, obscure answers dive deeper",
+  read: (text) => {
+    const m = text.replace(VS, "").match(/^Quarkillion #(\d+) 🔬[ \t]*\r?\n\s*(\d+)\s+([🍃🦠🧬⚛💥✨⬛]+)/mu);
+    if (!m) return null;
+    const depths = emojiOf(m[3], QUARK_DEPTHS);
+    const score = depths.reduce((t, e) => t + QUARK[e as keyof typeof QUARK], 0);
+    if (depths.length !== 7 || score !== Number(m[2])) return null;
+    return { puzzle: Number(m[1]), score, display: String(score), solved: true, grid: m[3].replaceAll("⚛", "⚛\uFE0F") };
+  },
+};
+
 const CONNECTIONS_SQUARES = /[🟨🟩🟦🟪]/gu;
 const connections: DailyGame = {
   key: "connections",
@@ -362,6 +379,7 @@ export const DAILY_GAMES: readonly DailyGame[] = [
   scrandle,
   krillion,
   minellion,
+  quarkillion,
   connections,
   strands,
   mini,
