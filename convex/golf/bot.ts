@@ -10,6 +10,13 @@ export type Shot = { from: Packed; a: number; p: number };
 const BOT = "bot";
 const TRAIL_EVERY = 8;
 const ON_THE_GROUND = 0.15;
+const STEADY = {
+  keep: 5,
+  wobble: [
+    [0.07, 1.07],
+    [-0.07, 0.93],
+  ],
+};
 
 export function trailOf(w: World, { from, a, p }: Shot): Vec[] {
   const s = unpack(from);
@@ -61,19 +68,39 @@ export function bestShot(
   const d = hyp(c.cup.x - me.x, c.cup.y - me.y);
   const near = Math.min(1, Math.sqrt(d / 60) + 0.05);
   const mayHole = opts.sinkWithin === undefined || d <= opts.sinkWithin;
-  let best = null as Try | null;
-  const consider = (a: number, p: number) => {
+  const rate = (a: number, p: number): Try => {
     const { s, sunk } = tryShot(w, from, id, a, p);
-    if (sunk && !mayHole) return false;
     const b = s.balls.find((x) => x.id === id);
     const penalty = b ? Math.max(0, b.strokes - me.strokes - 1) * 6 : 0;
-    const score = sunk ? -1 : b ? field(b.x, b.y) + penalty : 1e9;
-    if (!best || score < best.score) best = { a, p, score, sunk };
-    return sunk;
+    return { a, p, score: sunk ? -1 : b ? field(b.x, b.y) + penalty : 1e9, sunk };
   };
-  for (const p of [near * 0.9, near, near * 1.12]) if (consider(toCup, Math.min(1, p))) return best;
-  for (const a of angles) for (const p of powers) if (consider(a, p)) return best;
-  return best;
+  const tried: Try[] = [];
+  const holes = (a: number, p: number) => {
+    const t = rate(a, p);
+    if (t.sunk && !mayHole) return null;
+    tried.push(t);
+    return t.sunk ? t : null;
+  };
+  for (const p of [near * 0.9, near, near * 1.12]) {
+    const t = holes(toCup, Math.min(1, p));
+    if (t) return t;
+  }
+  for (const a of angles)
+    for (const p of powers) {
+      const t = holes(a, p);
+      if (t) return t;
+    }
+  let pick: Try | null = null,
+    safest = Infinity;
+  for (const t of tried.sort((x, y) => x.score - y.score).slice(0, STEADY.keep)) {
+    let worst = t.score;
+    for (const [da, kp] of STEADY.wobble) worst = Math.max(worst, rate(t.a + da, Math.min(1, t.p * kp)).score);
+    if (worst < safest) {
+      safest = worst;
+      pick = t;
+    }
+  }
+  return pick;
 }
 
 export function playHole(

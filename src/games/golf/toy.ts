@@ -10,11 +10,12 @@ import {
   type Course,
   type Mover,
   type Patch,
+  type Prop,
   type Sim,
   type Vec,
 } from "../../../convex/golf/engine";
 import type { Missile, Storm } from "../../../convex/golf/world";
-import { FX, ICE_PALETTE, PALETTE, VOID_FALLBACK, type CoursePalette } from "./palette";
+import { DESERT_PALETTE, FX, ICE_PALETTE, PALETTE, VOID_FALLBACK, type CoursePalette } from "./palette";
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -913,6 +914,79 @@ function drawMound(ctx: Ctx, center: Vec, to: Vec | undefined, radius: number, s
   ctx.restore();
 }
 
+function drawPit(ctx: Ctx, poly: Vec[]) {
+  path(ctx, poly);
+  ctx.fillStyle = C.pit;
+  ctx.fill();
+  ctx.save();
+  ctx.clip();
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = C.pitEdge;
+  ctx.lineWidth = 1.1;
+  ctx.translate(-SHADOW.x * 2, -SHADOW.y * 2);
+  path(ctx, poly);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawProp(ctx: Ctx, pr: Prop) {
+  const { x, y } = pr.at,
+    r = pr.r;
+  circ(ctx, x + SHADOW.x * 1.6, y + SHADOW.y * 1.6, r);
+  ctx.fillStyle = FX.shadow;
+  ctx.fill();
+  const rand = rng(pr.seed ?? 1);
+  if (pr.kind === "rock") {
+    const n = 8;
+    const stone = Array.from({ length: n }, (_, i) => {
+      const a = (i / n) * Math.PI * 2,
+        k = 0.84 + rand() * 0.16;
+      return { x: x + Math.cos(a) * r * k, y: y + Math.sin(a) * r * k };
+    });
+    path(ctx, stone);
+    ctx.fillStyle = C.rock;
+    ctx.fill();
+    path(
+      ctx,
+      stone.map((p) => ({ x: x - r * 0.14 + (p.x - x) * 0.58, y: y - r * 0.18 + (p.y - y) * 0.58 })),
+    );
+    ctx.fillStyle = C.rockLight;
+    ctx.fill();
+    return;
+  }
+  circ(ctx, x, y, r);
+  ctx.fillStyle = C.bush;
+  ctx.fill();
+  ctx.fillStyle = C.bushLight;
+  ctx.strokeStyle = C.bushLight;
+  if (pr.kind === "cactus") {
+    ctx.lineWidth = r * 0.12;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * Math.PI * 2 + rand();
+      ctx.moveTo(x + Math.cos(a) * r * 0.25, y + Math.sin(a) * r * 0.25);
+      ctx.lineTo(x + Math.cos(a) * r * 0.82, y + Math.sin(a) * r * 0.82);
+    }
+    ctx.stroke();
+    circ(ctx, x, y, r * 0.2);
+    ctx.fillStyle = C.sand;
+    ctx.fill();
+  } else if (pr.kind === "snowman") {
+    circ(ctx, x - r * 0.08, y - r * 0.1, r * 0.58);
+    ctx.lineWidth = r * 0.1;
+    ctx.stroke();
+    circ(ctx, x - r * 0.08, y - r * 0.1, r * 0.13);
+    ctx.fillStyle = C.pad;
+    ctx.fill();
+  } else
+    for (let k = 0; k < 4; k++) {
+      const a = (k / 4) * Math.PI * 2 + rand() * 1.5;
+      circ(ctx, x + Math.cos(a) * r * 0.4 - r * 0.08, y + Math.sin(a) * r * 0.4 - r * 0.1, r * 0.3);
+      ctx.fill();
+    }
+}
+
 function drawMine(ctx: Ctx, at: Vec, t: number) {
   circ(ctx, at.x, at.y, 0.55);
   ctx.fillStyle = C.mine;
@@ -986,7 +1060,7 @@ const nearestCup = (c: Course, p: Vec) =>
   allCups(c).reduce((a, k) => (Math.hypot(k.x - p.x, k.y - p.y) < Math.hypot(a.x - p.x, a.y - p.y) ? k : a));
 
 export function drawFrame(ctx: Ctx, f: Frame) {
-  C = f.c.theme === "ice" ? ICE_PALETTE : PALETTE;
+  C = f.c.theme === "ice" ? ICE_PALETTE : f.c.theme === "desert" ? DESERT_PALETTE : PALETTE;
   drawScene(ctx, f);
   C = PALETTE;
 }
@@ -1067,6 +1141,7 @@ function drawScene(ctx: Ctx, f: Frame) {
       ctx.fillStyle = C.sand;
       ctx.fill();
     } else if (z.kind === "water") drawPond(ctx, z.poly, t, view);
+    else if (z.kind === "void" || z.kind === "lava") drawPit(ctx, z.poly);
     else if (z.kind === "bridge") drawBridge(ctx, z.poly);
     else if (z.kind === "ice") drawIce(ctx, z.poly, Math.round(z.poly[0].x * 7));
     else if (z.kind === "boost" || z.kind === "ramp") drawPad(ctx, z.poly, z.dir, z.kind, t);
@@ -1119,6 +1194,7 @@ function drawScene(ctx: Ctx, f: Frame) {
   ctx.restore();
   for (const g of c.greens) if (g.rim !== false) drawRail(ctx, g.poly, true, 0.6);
   for (const w of c.walls) drawRail(ctx, w.pts, !!w.closed, Math.max(0.5, w.w));
+  for (const pr of c.props) if (pr.solid) drawProp(ctx, pr);
   for (const m of c.movers) drawMover(ctx, m, sim.t);
   for (const z of c.zones) if (z.kind === "wind") drawWind(ctx, z.poly, z.dir, t);
   ctx.globalAlpha = 1;

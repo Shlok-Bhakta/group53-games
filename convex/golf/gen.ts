@@ -12,6 +12,8 @@ import {
   type Ground,
   type Mover,
   type Portal,
+  type Prop,
+  type PropKind,
   type Theme,
   type Vec,
   type Wall,
@@ -24,569 +26,17 @@ import { blob, circle, rect } from "./shapes";
 import { withTees } from "./holes";
 import { distanceField, reachable } from "./distance";
 import { playHole, trailOf, type Shot } from "./bot";
+import { G, Field, along, capsule, curve, disk, mix, randOf, trace, type Layout, type Rand, type Sample } from "./field";
+import { LAYOUTS, MINI, pill } from "./layouts";
 
 export type GenOpts = { seed: number; n: number; terrain: number; style: number; hazards: number };
-type Rand = { r: () => number; R: (a: number, b: number) => number; pick: <T>(xs: readonly T[]) => T; chance: (p: number) => boolean };
-const randOf = (seed: number): Rand => {
-  const r = rng(seed);
-  return { r, R: (a, b) => a + r() * (b - a), pick: (xs) => xs[Math.floor(r() * xs.length)], chance: (p) => r() < p };
-};
-const mix = (...n: number[]) => {
-  let h = 2166136261;
-  for (const x of n) h = Math.imul(h ^ (x >>> 0), 16777619) >>> 0;
-  return h >>> 0;
-};
-
-const G = 0.25;
-type Sdf = (x: number, y: number) => number;
-class Field {
-  readonly a: Float32Array;
-  constructor(
-    readonly x0: number,
-    readonly y0: number,
-    readonly nx: number,
-    readonly ny: number,
-  ) {
-    this.a = new Float32Array(nx * ny).fill(-99);
-  }
-  apply(bb: [number, number, number, number], f: Sdf, cut = false) {
-    const i0 = Math.max(0, Math.floor((bb[0] - 1 - this.x0) / G)),
-      i1 = Math.min(this.nx - 1, Math.ceil((bb[2] + 1 - this.x0) / G));
-    const j0 = Math.max(0, Math.floor((bb[1] - 1 - this.y0) / G)),
-      j1 = Math.min(this.ny - 1, Math.ceil((bb[3] + 1 - this.y0) / G));
-    for (let j = j0; j <= j1; j++)
-      for (let i = i0; i <= i1; i++) {
-        const k = j * this.nx + i,
-          d = f(this.x0 + i * G, this.y0 + j * G);
-        this.a[k] = cut ? Math.min(this.a[k], -d) : Math.max(this.a[k], d);
-      }
-  }
-}
-
-function box(a: Vec, b: Vec, hw: number, ea: number, eb: number, round = 0): { bb: [number, number, number, number]; f: Sdf } {
-  const dx = b.x - a.x,
-    dy = b.y - a.y,
-    L = hyp(dx, dy) || 1e-9;
-  const ux = dx / L,
-    uy = dy / L;
-  const half = (L + ea + eb) / 2,
-    mid = (eb - ea) / 2 + L / 2;
-  const f: Sdf = (x, y) => {
-    const px = x - a.x,
-      py = y - a.y;
-    const qx = Math.abs(px * ux + py * uy - mid) - (half - round),
-      qy = Math.abs(-px * uy + py * ux) - (hw - round);
-    return -(hyp(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - round);
-  };
-  const r = Math.max(hw, ea, eb) + 1;
-  return { bb: [Math.min(a.x, b.x) - r, Math.min(a.y, b.y) - r, Math.max(a.x, b.x) + r, Math.max(a.y, b.y) + r], f };
-}
-const disk = (c: Vec, rad: number): { bb: [number, number, number, number]; f: Sdf } => ({
-  bb: [c.x - rad, c.y - rad, c.x + rad, c.y + rad],
-  f: (x, y) => rad - hyp(x - c.x, y - c.y),
-});
-const capsule = (a: Vec, b: Vec, ra: number, rb: number): { bb: [number, number, number, number]; f: Sdf } => {
-  const dx = b.x - a.x,
-    dy = b.y - a.y,
-    l2 = dx * dx + dy * dy || 1e-9,
-    m = Math.max(ra, rb);
-  return {
-    bb: [Math.min(a.x, b.x) - m, Math.min(a.y, b.y) - m, Math.max(a.x, b.x) + m, Math.max(a.y, b.y) + m],
-    f: (x, y) => {
-      const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / l2));
-      return ra + (rb - ra) * t - hyp(x - a.x - dx * t, y - a.y - dy * t);
-    },
-  };
-};
-
-function trace(F: Field, minArea = 4): Vec[][] {
-  const { nx, ny, a } = F;
-  const val = (i: number, j: number) => a[j * nx + i];
-  const H = (i: number, j: number) => j * nx + i,
-    V = (i: number, j: number) => nx * ny + j * nx + i;
-  const pts = new Map<number, Vec>();
-  const links = new Map<number, number[]>();
-  const point = (e: number) => {
-    let p = pts.get(e);
-    if (p) return p;
-    const vert = e >= nx * ny,
-      k = vert ? e - nx * ny : e,
-      i = k % nx,
-      j = Math.floor(k / nx);
-    const v0 = val(i, j),
-      v1 = vert ? val(i, j + 1) : val(i + 1, j);
-    const t = Math.max(0, Math.min(1, -v0 / (v1 - v0 || 1e-9)));
-    p = vert ? v(F.x0 + i * G, F.y0 + (j + t) * G) : v(F.x0 + (i + t) * G, F.y0 + j * G);
-    pts.set(e, p);
-    return p;
-  };
-  const link = (e1: number, e2: number) => {
-    for (const [x, y] of [
-      [e1, e2],
-      [e2, e1],
-    ]) {
-      const l = links.get(x);
-      if (l) l.push(y);
-      else links.set(x, [y]);
-    }
-  };
-  for (let j = 0; j < ny - 1; j++)
-    for (let i = 0; i < nx - 1; i++) {
-      const tl = val(i, j) > 0,
-        tr = val(i + 1, j) > 0,
-        br = val(i + 1, j + 1) > 0,
-        bl = val(i, j + 1) > 0;
-      const c = (+tl << 3) | (+tr << 2) | (+br << 1) | +bl;
-      if (c === 0 || c === 15) continue;
-      const T = H(i, j),
-        B = H(i, j + 1),
-        L = V(i, j),
-        R = V(i + 1, j);
-      const mid = (val(i, j) + val(i + 1, j) + val(i + 1, j + 1) + val(i, j + 1)) / 4 > 0;
-      switch (c) {
-        case 1:
-        case 14:
-          link(L, B);
-          break;
-        case 2:
-        case 13:
-          link(B, R);
-          break;
-        case 3:
-        case 12:
-          link(L, R);
-          break;
-        case 4:
-        case 11:
-          link(T, R);
-          break;
-        case 6:
-        case 9:
-          link(T, B);
-          break;
-        case 7:
-        case 8:
-          link(T, L);
-          break;
-        case 5:
-          if (mid) {
-            link(T, L);
-            link(B, R);
-          } else {
-            link(T, R);
-            link(L, B);
-          }
-          break;
-        case 10:
-          if (mid) {
-            link(T, R);
-            link(L, B);
-          } else {
-            link(T, L);
-            link(B, R);
-          }
-          break;
-      }
-    }
-  const loops: Vec[][] = [];
-  const seen = new Set<number>();
-  for (const start of links.keys()) {
-    if (seen.has(start)) continue;
-    const loop: Vec[] = [];
-    let prev = -1,
-      cur = start;
-    for (let guard = 0; guard < 200000; guard++) {
-      seen.add(cur);
-      loop.push(point(cur));
-      const nexts = links.get(cur) ?? [];
-      const nxt = nexts.find((x) => x !== prev && !seen.has(x)) ?? nexts.find((x) => x !== prev);
-      if (nxt === undefined || nxt === start) break;
-      prev = cur;
-      cur = nxt;
-    }
-    if (loop.length >= 6) loops.push(simplify(loop, 0.04));
-  }
-  return loops.filter((l) => Math.abs(area(l)) > minArea);
-}
-function area(p: Vec[]) {
-  let s = 0;
-  for (let i = 0; i < p.length; i++) {
-    const a = p[i],
-      b = p[(i + 1) % p.length];
-    s += a.x * b.y - b.x * a.y;
-  }
-  return s / 2;
-}
-function simplify(loop: Vec[], eps: number): Vec[] {
-  const rdp = (pts: Vec[]): Vec[] => {
-    if (pts.length < 3) return pts;
-    const a = pts[0],
-      b = pts[pts.length - 1];
-    let best = -1,
-      bi = 0;
-    for (let i = 1; i < pts.length - 1; i++) {
-      const q = closest(pts[i], a, b),
-        d = hyp(pts[i].x - q.x, pts[i].y - q.y);
-      if (d > best) {
-        best = d;
-        bi = i;
-      }
-    }
-    if (best <= eps) return [a, b];
-    return [...rdp(pts.slice(0, bi + 1)).slice(0, -1), ...rdp(pts.slice(bi))];
-  };
-  let far = 0,
-    fd = -1;
-  for (let i = 0; i < loop.length; i++) {
-    const d = hyp(loop[i].x - loop[0].x, loop[i].y - loop[0].y);
-    if (d > fd) {
-      fd = d;
-      far = i;
-    }
-  }
-  const one = rdp(loop.slice(0, far + 1)),
-    two = rdp([...loop.slice(far), loop[0]]);
-  return [...one.slice(0, -1), ...two.slice(0, -1)];
-}
-
-type Sample = Vec & { hw: number; dx: number; dy: number };
-function along(pts: (Vec & { hw: number })[]): Sample[] {
-  const out: Sample[] = [];
-  for (let i = 0; i < pts.length - 1; i++) {
-    const a = pts[i],
-      b = pts[i + 1],
-      L = hyp(b.x - a.x, b.y - a.y);
-    const n = Math.max(1, Math.round(L));
-    for (let k = 0; k < n; k++) {
-      const t = k / n;
-      out.push({
-        x: a.x + (b.x - a.x) * t,
-        y: a.y + (b.y - a.y) * t,
-        hw: a.hw + (b.hw - a.hw) * t,
-        dx: (b.x - a.x) / (L || 1),
-        dy: (b.y - a.y) / (L || 1),
-      });
-    }
-  }
-  const last = pts[pts.length - 1],
-    prev = out[out.length - 1];
-  out.push({ ...last, dx: prev?.dx ?? 0, dy: prev?.dy ?? -1 });
-  return out;
-}
-function curve(ctl: (Vec & { hw: number })[], per = 6): (Vec & { hw: number })[] {
-  const at = (i: number) => ctl[Math.max(0, Math.min(ctl.length - 1, i))];
-  const out: (Vec & { hw: number })[] = [];
-  for (let i = 0; i < ctl.length - 1; i++) {
-    const p0 = at(i - 1),
-      p1 = at(i),
-      p2 = at(i + 1),
-      p3 = at(i + 2);
-    for (let k = 0; k < per; k++) {
-      const t = k / per,
-        t2 = t * t,
-        t3 = t2 * t;
-      const cr = (a: number, b: number, c: number, d: number) =>
-        0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
-      out.push({ x: cr(p0.x, p1.x, p2.x, p3.x), y: cr(p0.y, p1.y, p2.y, p3.y), hw: p1.hw + (p2.hw - p1.hw) * t });
-    }
-  }
-  out.push(ctl[ctl.length - 1]);
-  return out;
-}
-
-type Leg = { a: Vec; b: Vec; hw: number };
-type Layout = {
-  kind: string;
-  path: Sample[];
-  legs: Leg[];
-  rooms: { c: Vec; r: number }[];
-  draw: (F: Field) => void;
-  walls?: Wall[];
-  bumpers?: Bumper[];
-  zones?: Zone[];
-  ramps?: boolean;
-  noObstacles?: boolean;
-};
-
-const L = {
-  straight: ({ R, chance }: Rand, len: number): Layout => {
-    const w = R(3.5, 5),
-      Lh = 18 + len * 16;
-    const bulge = chance(0.5) ? R(1.5, 4) : 0;
-    const legs = [{ a: v(0, 0), b: v(0, -Lh), hw: w }];
-    return {
-      kind: "straight",
-      path: along([
-        { x: 0, y: 0, hw: w },
-        { x: 0, y: -Lh, hw: w },
-      ]),
-      legs,
-      rooms: bulge ? [{ c: v(0, -Lh / 2), r: w + bulge - 1.5 }] : [],
-      draw: (F) => {
-        const b = box(v(0, 0), v(0, -Lh), w, 2.8, 2.8, R(0.5, 1.5));
-        F.apply(b.bb, b.f);
-        if (bulge) {
-          const d = chance(0.5) ? disk(v(0, -Lh / 2), w + bulge) : box(v(0, -Lh / 2 + 4), v(0, -Lh / 2 - 4), w + bulge, 0, 0, 1.5);
-          F.apply(d.bb, d.f);
-        }
-      },
-    };
-  },
-  dogleg: ({ R, pick }: Rand, len: number): Layout => {
-    const w1 = R(3.5, 4.8),
-      w2 = R(3.5, 4.8),
-      side = pick([-1, 1]);
-    const L1 = 14 + len * 12,
-      L2 = 10 + len * 8;
-    const j = v(0, -L1),
-      end = v(side * L2, -L1);
-    const round = R(0.3, 1.2);
-    return {
-      kind: "dogleg",
-      path: along([
-        { x: 0, y: 0, hw: w1 },
-        { ...j, hw: w1 },
-        { ...end, hw: w2 },
-      ]),
-      legs: [
-        { a: v(0, 0), b: j, hw: w1 },
-        { a: j, b: end, hw: w2 },
-      ],
-      rooms: [{ c: j, r: Math.min(w1, w2) }],
-      draw: (F) => {
-        for (const b of [box(v(0, 0), j, w1, 2.8, w2, round), box(j, end, w2, w1, 2.8, round)]) F.apply(b.bb, b.f);
-      },
-    };
-  },
-  zbend: ({ R, pick }: Rand, len: number): Layout => {
-    const w = R(3.4, 4.5),
-      side = pick([-1, 1]);
-    const L1 = 9 + len * 6,
-      L2 = 9 + len * 6,
-      L3 = 9 + len * 6;
-    const a = v(0, 0),
-      b = v(0, -L1),
-      c = v(side * L2, -L1),
-      d = v(side * L2, -L1 - L3);
-    const round = R(0.3, 1);
-    return {
-      kind: "zbend",
-      path: along([
-        { ...a, hw: w },
-        { ...b, hw: w },
-        { ...c, hw: w },
-        { ...d, hw: w },
-      ]),
-      legs: [
-        { a, b, hw: w },
-        { a: b, b: c, hw: w },
-        { a: c, b: d, hw: w },
-      ],
-      rooms: [],
-      draw: (F) => {
-        for (const x of [box(a, b, w, 2.8, w, round), box(b, c, w, w, w, round), box(c, d, w, w, 2.8, round)]) F.apply(x.bb, x.f);
-      },
-    };
-  },
-  hairpin: ({ R, pick }: Rand, len: number): Layout => {
-    const w = R(3.2, 4.2),
-      gap = R(1.5, 4),
-      side = pick([-1, 1]);
-    const Lh = 16 + len * 12,
-      D = (2 * w + gap) * side,
-      top = -Lh;
-    const a = v(0, 0),
-      b = v(0, top),
-      c = v(D, top),
-      d = v(D, -2);
-    return {
-      kind: "hairpin",
-      path: along([
-        { ...a, hw: w },
-        { ...b, hw: w },
-        { ...c, hw: w },
-        { ...d, hw: w },
-      ]),
-      legs: [
-        { a, b, hw: w },
-        { a: c, b: d, hw: w },
-      ],
-      rooms: [{ c: v(D / 2, top), r: w }],
-      draw: (F) => {
-        const r = R(0.5, 2.5);
-        for (const x of [box(a, b, w, 2.8, w, r), box(b, c, w, w, w, r), box(c, d, w, w, 2.8, r)]) F.apply(x.bb, x.f);
-      },
-    };
-  },
-  snake: ({ R, pick }: Rand, len: number): Layout => {
-    const w = R(3.2, 4.2),
-      side = pick([-1, 1]),
-      Lh = 22 + len * 14,
-      sway = R(4, 8);
-    const ctl = [
-      { x: 0, y: 0, hw: w },
-      { x: side * sway, y: -Lh * 0.33, hw: w },
-      { x: -side * sway, y: -Lh * 0.66, hw: w },
-      { x: side * R(0, 3), y: -Lh, hw: w + R(0, 1.5) },
-    ];
-    const pts = curve(ctl);
-    return {
-      kind: "snake",
-      path: along(pts),
-      legs: [],
-      rooms: [],
-      draw: (F) => {
-        for (let i = 1; i < pts.length; i++) {
-          const x = capsule(pts[i - 1], pts[i], pts[i - 1].hw, pts[i].hw);
-          F.apply(x.bb, x.f);
-        }
-        const t = box(v(0, 2.5), v(0, -2), w, 0.5, 0.5, 1);
-        F.apply(t.bb, t.f);
-      },
-    };
-  },
-  crown: ({ R, r }: Rand, len: number): Layout => {
-    const stem = R(2.8, 3.5),
-      Lh = 12 + len * 10,
-      rad = R(7.5, 9.5),
-      c = v(0, -Lh - rad + 1.5);
-    const ring = rad * R(0.38, 0.52),
-      n = [6, 7, 8, 9][Math.floor(r() * 4)],
-      gapAt = Math.PI / 2 + (r() - 0.5) * 1.6,
-      gap = R(0.45, 0.9);
-    const half = r() < 0.25,
-      br = R(0.65, 0.9);
-    const bumpers: Bumper[] = [];
-    for (let k = 0; k < n; k++) {
-      const a = -Math.PI / 2 + (k * Math.PI * 2) / n + (half ? 0 : R(-0.08, 0.08));
-      const da = Math.abs(((a - -gapAt + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
-      if (da < gap || (half && da > Math.PI * 0.62)) continue;
-      bumpers.push({ at: v(c.x + dcos(a) * ring, c.y + dsin(a) * ring), r: br, kick: 5 });
-    }
-    if (r() < 0.4)
-      for (const side of [-1, 1]) {
-        const a = Math.PI / 2 + side * R(0.5, 0.9);
-        bumpers.push({ at: v(c.x + dcos(a) * (rad - 2.4), c.y + dsin(a) * (rad - 2.4)), r: 0.75, kick: 5 });
-      }
-    return {
-      kind: "crown",
-      path: along([
-        { x: 0, y: 0, hw: stem },
-        { x: 0, y: -Lh, hw: stem },
-        { ...c, hw: 3 },
-      ]),
-      legs: [{ a: v(0, 0), b: v(0, -Lh + 2), hw: stem }],
-      rooms: [],
-      bumpers,
-      draw: (F) => {
-        const s = box(v(0, 0), v(0, -Lh), stem, 2.8, 2, 0.8);
-        F.apply(s.bb, s.f);
-        const d = disk(c, rad);
-        F.apply(d.bb, d.f);
-      },
-    };
-  },
-  table: ({ R }: Rand, len: number): Layout => {
-    const hw = R(6.5, 9),
-      Lh = 20 + len * 10;
-    return {
-      kind: "table",
-      path: along([
-        { x: 0, y: 0, hw: 3.5 },
-        { x: 0, y: -Lh, hw: 3.5 },
-      ]),
-      legs: [],
-      rooms: [
-        { c: v(0, -Lh * 0.5), r: hw - 2 },
-        { c: v(0, -Lh * 0.25), r: hw - 2.5 },
-        { c: v(0, -Lh * 0.75), r: hw - 2.5 },
-      ],
-      draw: (F) => {
-        const b = box(v(0, 0), v(0, -Lh), hw, 3, 3, R(2, 4));
-        F.apply(b.bb, b.f);
-      },
-    };
-  },
-  islands: ({ R, pick }: Rand, len: number): Layout => {
-    const n = len > 0.5 ? 3 : 2;
-    const pts: (Vec & { hw: number })[] = [];
-    const isl: { a: Vec; b: Vec; hw: number }[] = [];
-    let y = 0,
-      x = 0;
-    const zones: Zone[] = [];
-    for (let k = 0; k < n; k++) {
-      const hw = R(3.8, 5),
-        Lk = k === n - 1 ? R(9, 12) : R(10, 13);
-      const a = v(x, y),
-        b = v(x, y - Lk);
-      isl.push({ a, b, hw });
-      pts.push({ ...a, hw }, { ...b, hw });
-      if (k < n - 1) {
-        zones.push(
-          { kind: "boost", poly: rect(x - 1.3, b.y + 4.2, 2.6, 2.6), dir: v(0, -1), strength: 45 },
-          { kind: "ramp", poly: rect(x - 1.5, b.y - 1.2, 3, 3), dir: v(0, -1), lift: 0.6 },
-        );
-        y = b.y - R(4, 6) - 2.8 * 2;
-        x += pick([-1, 0, 1]) * R(0, 2.5);
-      }
-    }
-    return {
-      kind: "islands",
-      path: along(pts),
-      legs: [],
-      rooms: [],
-      zones,
-      ramps: true,
-      draw: (F) => {
-        for (const s of isl) {
-          const b = box(s.a, s.b, s.hw, 2.8, 2.8, R(0.5, 2));
-          F.apply(b.bb, b.f);
-        }
-      },
-    };
-  },
-  zigzag: ({ R, pick }: Rand, len: number): Layout => {
-    const w = R(3.3, 4.2),
-      side = pick([-1, 1]),
-      step = 8 + len * 5,
-      legs = len > 0.5 ? 3 : 2;
-    const pts: (Vec & { hw: number })[] = [
-      { x: 0, y: 0, hw: w },
-      { x: 0, y: -4, hw: w },
-    ];
-    let x = 0,
-      y = -4;
-    for (let k = 0; k < legs; k++) {
-      x += (k % 2 ? -side : side) * step;
-      y -= step;
-      pts.push({ x, y, hw: w });
-    }
-    pts.push({ x, y: y - 4, hw: w });
-    return {
-      kind: "zigzag",
-      path: along(pts),
-      legs: pts
-        .slice(1, -1)
-        .map((p, i) => ({ a: p, b: pts[i + 2], hw: w }))
-        .slice(0, legs),
-      rooms: [],
-      draw: (F) => {
-        for (let i = 1; i < pts.length; i++) {
-          const b = box(pts[i - 1], pts[i], w, i === 1 ? 2.8 : 0, i === pts.length - 1 ? 2.8 : 0, 0);
-          F.apply(b.bb, b.f);
-        }
-        for (const p of pts.slice(1, -1)) {
-          const d = disk(p, w);
-          F.apply(d.bb, d.f);
-        }
-      },
-    };
-  },
-};
-const MINI = ["straight", "dogleg", "zbend", "hairpin", "snake", "crown", "table", "islands", "zigzag"] as const;
-
+type Biome = "grass" | "ice" | "canyon";
+const BIOMES: Biome[] = ["grass", "ice", "canyon"];
+const SCENERY: Record<Biome, PropKind> = { grass: "bush", ice: "snowman", canyon: "cactus" };
+const PIT: Record<Biome, Ground> = { grass: "water", ice: "water", canyon: "void" };
 type Build = {
   rand: Rand;
+  biome: Biome;
   ice: boolean;
   open: boolean;
   hazards: number;
@@ -598,10 +48,13 @@ type Build = {
   movers: Mover[];
   mines: Vec[];
   portals: Portal[];
+  props: Prop[];
   boxes: Vec[];
   taken: { c: Vec; r: number }[];
 };
-const free = (b: Build, p: Vec, r: number) => b.taken.every((t) => hyp(t.c.x - p.x, t.c.y - p.y) > t.r + r) && b.inside(p, r);
+const drowned = (b: Build, p: Vec) => b.zones.some((z) => HAZARDS.includes(z.kind as Ground) && inPoly(p, z.poly));
+const free = (b: Build, p: Vec, r: number) =>
+  b.taken.every((t) => hyp(t.c.x - p.x, t.c.y - p.y) > t.r + r) && b.inside(p, r) && !drowned(b, p);
 const take = (b: Build, p: Vec, r: number) => b.taken.push({ c: p, r });
 function onPath(b: Build, t: number, off = 0) {
   const P = b.lay.path,
@@ -693,8 +146,41 @@ const OBSTACLES: Record<string, (b: Build) => boolean> = {
     const poly = blob(0, 0, len / 2, cover / 2, Math.floor(b.rand.R(1, 99)), 0.1, 24).map((q) =>
       v(c.x + q.x * dcos(ang) - q.y * dsin(ang), c.y + q.x * dsin(ang) + q.y * dcos(ang)),
     );
-    b.zones.push({ kind: "water", poly });
+    b.zones.push({ kind: PIT[b.biome], poly });
     take(b, c, Math.max(len, cover) / 2 + 0.6);
+    return true;
+  },
+  pit: (b) => {
+    const { p } = onPath(b, b.rand.R(0.3, 0.75), b.rand.pick([-0.5, 0.5]));
+    const rx = b.rand.R(1.3, 2),
+      ry = b.rand.R(1.1, 1.7);
+    if (b.hazards === 0 || !free(b, p, Math.max(rx, ry) + 1.2)) return false;
+    b.zones.push({ kind: PIT[b.biome], poly: blob(p.x, p.y, rx, ry, Math.floor(b.rand.R(1, 99)), 0.12, 20) });
+    take(b, p, Math.max(rx, ry) + 0.4);
+    return true;
+  },
+  posts: (b) => {
+    const want = b.rand.pick([2, 3, 3, 4]);
+    let made = 0;
+    for (let k = 0; k < 14 && made < want; k++) {
+      const { p } = onPath(b, b.rand.R(0.25, 0.8), b.rand.R(-0.75, 0.75));
+      const r = b.rand.R(0.6, 1.1);
+      if (!free(b, p, r + 1.5)) continue;
+      b.props.push(scenery(b.rand, b.biome, p, r));
+      take(b, p, r + 0.5);
+      made++;
+    }
+    return made > 0;
+  },
+  deflector: (b) => {
+    const { p, s } = onPath(b, b.rand.R(0.3, 0.75), b.rand.R(-0.4, 0.4));
+    const half = b.rand.R(1.4, 2.4),
+      ang = datan2(s.dy, s.dx) + b.rand.pick([-1, 1]) * b.rand.R(0.5, 1.05);
+    const a = v(p.x - dcos(ang) * half, p.y - dsin(ang) * half),
+      z = v(p.x + dcos(ang) * half, p.y + dsin(ang) * half);
+    if (b.open || ![a, p, z].every((q) => free(b, q, 1.5))) return false;
+    b.walls.push({ pts: [a, z], w: 0.5, h: 0.6, style: "wood" });
+    for (const q of [a, p, z]) take(b, q, 1.3);
     return true;
   },
   ice: (b) => {
@@ -794,6 +280,10 @@ const MENU_MINI = [
   "crate",
   "ice",
   "mines",
+  "posts",
+  "posts",
+  "deflector",
+  "deflector",
 ];
 const MENU_ICE = [
   "bumper",
@@ -810,7 +300,37 @@ const MENU_ICE = [
   "mound",
   "crate",
   "spinner",
+  "posts",
+  "deflector",
 ];
+const MENU_CANYON = [
+  "bumper",
+  "baffle",
+  "pad",
+  "sand",
+  "pit",
+  "pit",
+  "cluster",
+  "slope",
+  "rise",
+  "rise",
+  "drop",
+  "valley",
+  "ridge",
+  "mound",
+  "spinner",
+  "crate",
+  "mines",
+  "posts",
+  "posts",
+  "deflector",
+];
+
+const MENU: Record<Biome, readonly string[]> = { grass: MENU_MINI, ice: MENU_ICE, canyon: MENU_CANYON };
+
+function scenery(rand: Rand, biome: Biome, at: Vec, r: number): Prop {
+  return { kind: rand.chance(0.6) ? "rock" : SCENERY[biome], at: v(at.x, at.y), r, h: 1.4, solid: true, seed: Math.floor(rand.R(1, 999)) };
+}
 
 function across(p: Vec, s: { dx: number; dy: number }, len: number, hw: number): Vec[] {
   const ang = datan2(s.dy, s.dx);
@@ -826,12 +346,6 @@ function tilted(b: Build, t: number, len: number, downhill: (s: Sample) => Vec, 
 }
 
 const SPINE_BEND = 1;
-function pill(a: Vec, b: Vec, r: number, n = 10): Vec[] {
-  const ang = datan2(b.y - a.y, b.x - a.x);
-  const arc = (c: Vec, from: number) =>
-    Array.from({ length: n + 1 }, (_, k) => v(c.x + dcos(from + (k * Math.PI) / n) * r, c.y + dsin(from + (k * Math.PI) / n) * r));
-  return [...arc(b, ang - Math.PI / 2), ...arc(a, ang + Math.PI / 2)];
-}
 function spine(b: Build, radiusFor: (hw: number) => number, strength: number) {
   const P = b.lay.path;
   const t0 = b.rand.R(0.2, 0.45),
@@ -851,40 +365,57 @@ function spine(b: Build, radiusFor: (hw: number) => number, strength: number) {
   return true;
 }
 
-function fairway(rand: Rand, len: number, ice: boolean, hazards: number) {
-  const { R, pick, chance } = rand;
+const CAPE = { up: [30, 42], across: [27, 34], inner: 3.4 };
+function fairway(rand: Rand, len: number, hazards: number) {
+  const { R, pick } = rand;
   const Lh = 75 + len * 85,
     hw = R(3.6, 5);
-  const shape = chance(0.15) ? "straight" : chance(0.65) ? "dogleg" : "s";
+  const shape = pick(["straight", "dogleg", "dogleg", "dogleg", "s", "s", "cape", "cape"]);
   const side = pick([-1, 1]);
+  const up = R(CAPE.up[0], CAPE.up[1]) + len * 14,
+    over = R(CAPE.across[0], CAPE.across[1]);
   const ctl: (Vec & { hw: number })[] =
-    shape === "straight"
+    shape === "cape"
       ? [
           { x: 0, y: 0, hw },
-          { x: 0, y: -Lh * 0.5, hw },
-          { x: R(-4, 4), y: -Lh, hw: hw + 0.5 },
+          { x: 0, y: -up * 0.6, hw },
+          { x: side * over * 0.12, y: -up, hw },
+          { x: side * over * 0.5, y: -up - R(6, 10), hw: hw * 0.9 },
+          { x: side * over * 0.88, y: -up, hw },
+          { x: side * over, y: -up * 0.6, hw },
+          { x: side * over, y: -up * R(0.12, 0.26), hw: hw + 0.5 },
         ]
-      : shape === "dogleg"
-        ? (() => {
-            const a = Lh * R(0.5, 0.65),
-              b = R(18, 32),
-              c = R(6, 16);
-            return [
-              { x: 0, y: 0, hw },
-              { x: 0, y: -a * 0.55, hw },
-              { x: side * 2, y: -a, hw },
-              { x: side * b * 0.55, y: -a - c * 0.7, hw: hw * 0.9 },
-              { x: side * b, y: -a - c, hw: hw + 0.5 },
-            ];
-          })()
-        : [
+      : shape === "straight"
+        ? [
             { x: 0, y: 0, hw },
-            { x: 0, y: -Lh * 0.28, hw },
-            { x: side * R(12, 20), y: -Lh * 0.55, hw: hw * 0.9 },
-            { x: side * R(-2, 6), y: -Lh * 0.82, hw },
-            { x: side * R(-4, 4), y: -Lh, hw: hw + 0.5 },
-          ];
+            { x: 0, y: -Lh * 0.5, hw },
+            { x: R(-4, 4), y: -Lh, hw: hw + 0.5 },
+          ]
+        : shape === "dogleg"
+          ? (() => {
+              const a = Lh * R(0.5, 0.65),
+                b = R(18, 32),
+                c = R(6, 16);
+              return [
+                { x: 0, y: 0, hw },
+                { x: 0, y: -a * 0.55, hw },
+                { x: side * 2, y: -a, hw },
+                { x: side * b * 0.55, y: -a - c * 0.7, hw: hw * 0.9 },
+                { x: side * b, y: -a - c, hw: hw + 0.5 },
+              ];
+            })()
+          : [
+              { x: 0, y: 0, hw },
+              { x: 0, y: -Lh * 0.28, hw },
+              { x: side * R(12, 20), y: -Lh * 0.55, hw: hw * 0.9 },
+              { x: side * R(-2, 6), y: -Lh * 0.82, hw },
+              { x: side * R(-4, 4), y: -Lh, hw: hw + 0.5 },
+            ];
   const bends = shape === "straight" ? 0 : shape === "dogleg" ? 1 : 2;
+  const bay =
+    shape === "cape"
+      ? capsule(v((side * over) / 2, 9), v((side * over) / 2, -up * 0.62), over / 2 - hw - CAPE.inner, over / 2 - hw - CAPE.inner)
+      : null;
   const raw = curve(ctl, 8);
   let run = 0;
   const widen = R(1.5, 3);
@@ -895,7 +426,7 @@ function fairway(rand: Rand, len: number, ice: boolean, hazards: number) {
   const path = along(pts);
   const cup = path[path.length - 1];
   const tee = path[0];
-  const rough = R(3.5, 6.5);
+  const rough = shape === "cape" ? R(4, 5.5) : R(4.5, 8.5);
   const zones: Zone[] = [];
   const fw = (F: Field, extra: number, cut = false) => {
     for (let i = 1; i < pts.length; i++) {
@@ -903,7 +434,7 @@ function fairway(rand: Rand, len: number, ice: boolean, hazards: number) {
       F.apply(c.bb, c.f, cut);
     }
   };
-  return { path, pts, rough, zones, tee, cup, fw, Lh, hazards, bends };
+  return { path, pts, rough, zones, tee, cup, fw, Lh, hazards, bends, bay, shape };
 }
 
 function sharpest(path: Sample[]) {
@@ -976,15 +507,34 @@ const ICE_A = [
   "Fjord",
 ];
 const ICE_B = ["Bend", "Run", "Slide", "Shelf", "Pass", "Field", "Drop", "Sheet", "Ridge", "Spill", "Rink", "Trail"];
-function nameOf(o: GenOpts, ice: boolean) {
-  const A = ice ? ICE_A : GRASS_A,
-    B = ice ? ICE_B : GRASS_B;
+const CANYON_A = [
+  "Mesa",
+  "Coyote",
+  "Dusty",
+  "Rattler",
+  "Vulture",
+  "Tumbleweed",
+  "Saguaro",
+  "Copper",
+  "Gulch",
+  "Sunbaked",
+  "Bandit",
+  "Roadrunner",
+  "Sandstone",
+  "Mirage",
+  "Scorpion",
+  "Cinder",
+];
+const CANYON_B = ["Bend", "Run", "Drop", "Ledge", "Pass", "Gap", "Rim", "Wash", "Bluff", "Trail", "Canyon", "Steps"];
+function nameOf(o: GenOpts, biome: Biome) {
+  const A = biome === "ice" ? ICE_A : biome === "canyon" ? CANYON_A : GRASS_A,
+    B = biome === "ice" ? ICE_B : biome === "canyon" ? CANYON_B : GRASS_B;
   const k = (mix(o.seed, 99) + o.n * 37) % (A.length * B.length);
   return `${A[k % A.length]} ${B[Math.floor(k / A.length) % B.length]}`;
 }
 
-const THEME = (ice: boolean): Theme => (ice ? "ice" : "hills");
-const WALL = (ice: boolean): WallStyle => (ice ? "ice" : "wood");
+const THEME: Record<Biome, Theme> = { grass: "hills", ice: "ice", canyon: "desert" };
+const WALL: Record<Biome, WallStyle> = { grass: "wood", ice: "ice", canyon: "adobe" };
 
 function shift(c: Course, dx: number, dy: number): Course {
   const m = (p: Vec) => v(p.x + dx, p.y + dy);
@@ -1007,6 +557,7 @@ function shift(c: Course, dx: number, dy: number): Course {
           : { ...mv, hub: m(mv.hub), mouth: [m(mv.mouth[0]), m(mv.mouth[1])] as [Vec, Vec] },
     ),
     portals: c.portals.map((p) => ({ a: m(p.a), b: m(p.b) })),
+    props: c.props.map((p) => ({ ...p, at: m(p.at) })),
     boxes: mp(c.boxes),
     mines: mp(c.mines ?? []),
   };
@@ -1014,15 +565,16 @@ function shift(c: Course, dx: number, dy: number): Course {
 
 function candidate(seed: number, o: GenOpts, kindIndex: number): { c: Course; ramps: boolean; kind: string; thin?: boolean } {
   const rand = randOf(seed);
-  const ice = o.terrain === 1 || (o.terrain === 2 && rand.chance(0.5));
+  const biome = o.terrain === 2 ? rand.pick(BIOMES) : (BIOMES[o.terrain === 3 ? 2 : o.terrain] ?? "grass");
+  const ice = biome === "ice";
   const open = o.style === 1 || (o.style === 2 && rand.chance(0.35));
   const pos = o.n % 9;
   const len = Math.max(0, Math.min(1, (pos <= 1 ? 0.15 : pos >= 6 ? 0.7 : 0.45) + rand.R(-0.2, 0.25)));
   const budget = [1, 2, 3][o.hazards] + (rand.chance(0.5) ? 1 : 0) + (len > 0.6 ? 1 : 0);
-  if (open) return { ...fairwayHole(rand, o, len, ice, budget + 3), kind: "fairway" };
+  if (open) return fairwayHole(rand, o, len, biome, budget + 3);
 
   const kind = MINI[kindIndex % MINI.length];
-  const lay = L[kind](rand, len);
+  const lay = LAYOUTS[kind](rand, len);
   let x0 = Infinity,
     y0 = Infinity,
     x1 = -Infinity,
@@ -1055,6 +607,7 @@ function candidate(seed: number, o: GenOpts, kindIndex: number): { c: Course; ra
   };
   const b: Build = {
     rand,
+    biome,
     ice,
     open: false,
     hazards: o.hazards,
@@ -1066,20 +619,24 @@ function candidate(seed: number, o: GenOpts, kindIndex: number): { c: Course; ra
     movers: [],
     mines: [],
     portals: [],
+    props: [],
     boxes: [],
     taken: [
       { c: tee, r: 3.2 },
       { c: cup, r: 2.6 },
       ...(lay.bumpers ?? []).map((x) => ({ c: x.at, r: x.r + 0.6 })),
-      ...(lay.zones ?? []).map((z) => ({ c: v(z.poly[0].x + 1.4, z.poly[0].y + 1.4), r: 2.2 })),
+      ...(lay.zones ?? []).flatMap((z) =>
+        z.kind === "boost" || z.kind === "ramp" ? [{ c: v(z.poly[0].x + 1.4, z.poly[0].y + 1.4), r: 2.2 }] : [],
+      ),
+      ...(lay.keep ?? []),
     ],
   };
   let made = 0;
   if (!lay.noObstacles) {
-    const menu = ice ? MENU_ICE : MENU_MINI;
+    const menu = lay.menu ?? MENU[biome];
     const used = new Set<string>();
     if (kind === "table") for (let k = 0; k < 6 && !used.has("cluster"); k++) if (OBSTACLES.cluster(b)) used.add("cluster");
-    const want = kind === "crown" ? Math.min(1, budget) : budget;
+    const want = kind === "crown" ? Math.min(1, budget) : budget + (lay.extra ?? 0);
     for (let k = 0; k < 90 && made < want; k++) {
       const what = rand.pick(menu);
       if (what === "mines" && o.hazards < 2) continue;
@@ -1095,9 +652,9 @@ function candidate(seed: number, o: GenOpts, kindIndex: number): { c: Course; ra
   const thin = !lay.noObstacles && made + (lay.bumpers?.length ? 1 : 0) + (lay.ramps ? 1 : 0) < floor;
   const course: Course = {
     id: `gen-${seed}`,
-    name: nameOf(o, ice),
+    name: nameOf(o, biome),
     course: "Generated",
-    theme: THEME(ice),
+    theme: THEME[biome],
     ...(ice ? { surface: "packed" as Ground } : {}),
     par: 3,
     w: 0,
@@ -1107,9 +664,9 @@ function candidate(seed: number, o: GenOpts, kindIndex: number): { c: Course; ra
     off: "oob",
     greens: boards.map((poly) => ({ poly })),
     zones: b.zones,
-    walls: b.walls.map((w) => ({ ...w, style: WALL(ice) })),
+    walls: b.walls.map((w) => ({ ...w, style: WALL[biome] })),
     blocks: [],
-    props: [],
+    props: b.props,
     bumpers: b.bumpers,
     movers: b.movers,
     portals: b.portals,
@@ -1195,8 +752,11 @@ function framed(c: Course): Course {
   return { ...out, w: x1 - x0 + m * 2, h: y1 - y0 + m * 2 };
 }
 
-function fairwayHole(rand: Rand, o: GenOpts, len: number, ice: boolean, budget: number): { c: Course; ramps: boolean } {
-  const f = fairway(rand, len, ice, o.hazards);
+const MOAT = { green: 6.4, wide: [3, 4.2], neck: 2.3 };
+function fairwayHole(rand: Rand, o: GenOpts, len: number, biome: Biome, budget: number): { c: Course; ramps: boolean; kind: string } {
+  const ice = biome === "ice";
+  const wet: Ground = PIT[biome];
+  const f = fairway(rand, len, o.hazards);
   const { path, pts, tee, cup } = f;
   let x0 = Infinity,
     y0 = Infinity,
@@ -1211,9 +771,9 @@ function fairwayHole(rand: Rand, o: GenOpts, len: number, ice: boolean, budget: 
   const pad = 22;
   const land = new Field(x0 - pad, y0 - pad, Math.ceil((x1 - x0 + pad * 2) / G), Math.ceil((y1 - y0 + pad * 2) / G));
   f.fw(land, f.rough);
-  for (let k = 0; k < 3; k++) {
+  for (let k = 0; k < 5; k++) {
     const s = path[Math.floor(rand.R(0.15, 0.85) * (path.length - 1))];
-    const d = disk(v(s.x + rand.R(-2, 2), s.y + rand.R(-2, 2)), s.hw + f.rough + rand.R(0.5, 2.5));
+    const d = disk(v(s.x + rand.R(-3, 3), s.y + rand.R(-3, 3)), s.hw + f.rough + rand.R(0.5, 4.5));
     land.apply(d.bb, d.f);
   }
   for (const [c, r0] of [
@@ -1222,6 +782,23 @@ function fairwayHole(rand: Rand, o: GenOpts, len: number, ice: boolean, budget: 
   ] as const) {
     const d = disk(c, r0 + rand.R(0, 2));
     land.apply(d.bb, d.f);
+  }
+  if (f.bay) land.apply(f.bay.bb, f.bay.f, true);
+  const island = !f.bay && o.hazards > 0 && rand.chance(0.3);
+  const moat = MOAT.green + rand.R(MOAT.wide[0], MOAT.wide[1]);
+  const neckFrom = [...path].reverse().find((q) => hyp(q.x - cup.x, q.y - cup.y) > moat + 1.5) ?? tee;
+  if (island) {
+    const r1 = MOAT.green,
+      r2 = moat;
+    const neck = capsule(neckFrom, cup, MOAT.neck, MOAT.neck);
+    land.apply(
+      [cup.x - r2, cup.y - r2, cup.x + r2, cup.y + r2],
+      (x, y) => {
+        const d = hyp(x - cup.x, y - cup.y);
+        return Math.min(d - r1, r2 - d, -neck.f(x, y));
+      },
+      true,
+    );
   }
   const boards = trace(land);
   const fairwayF = new Field(land.x0, land.y0, land.nx, land.ny);
@@ -1249,7 +826,8 @@ function fairwayHole(rand: Rand, o: GenOpts, len: number, ice: boolean, budget: 
   const overlapsAny = (poly: Vec[], others: Vec[][], margin: number) =>
     others.some((o2) => poly.some((p) => inPoly(p, o2) || o2.some((q) => hyp(q.x - p.x, q.y - p.y) < margin)));
   let made = 0;
-  if (rand.chance(0.45 + 0.15 * o.hazards)) {
+  if (island) taken.push({ c: neckFrom, r: 3.5 });
+  if (!f.bay && rand.chance(0.45 + 0.15 * o.hazards)) {
     const at = path[Math.floor(rand.R(0.35, 0.6) * (path.length - 1))];
     const nx = -at.dy,
       ny = at.dx,
@@ -1268,7 +846,7 @@ function fairwayHole(rand: Rand, o: GenOpts, len: number, ice: boolean, budget: 
     }
     for (let k = 0; k < river.a.length; k++) river.a[k] = Math.min(river.a[k], land.a[k] - 0.3);
     const loops = trace(river);
-    if (loops.length && clear(at, half + 2)) {
+    if (loops.length && clear(at, half + 2) && (!island || hyp(at.x - cup.x, at.y - cup.y) > 18)) {
       water.push(...loops);
       const bw = rand.R(2.2, 3),
         bl = half + 1.6;
@@ -1337,6 +915,7 @@ function fairwayHole(rand: Rand, o: GenOpts, len: number, ice: boolean, budget: 
       const poly = blob(c.x, c.y, rx, ry, Math.floor(rand.R(1, 99)), 0.12, 24);
       if (!clear(c, Math.max(rx, ry) + 1) || overlapsAny(poly, sand, 1.2)) continue;
       if (inPoly(tee, poly) || inPoly(cup, poly)) continue;
+      if (island && hyp(c.x - cup.x, c.y - cup.y) < 16) continue;
       if (ice && rand.chance(0.4)) zones.push({ kind: "ice", poly });
       else water.push(poly);
       taken.push({ c, r: Math.max(rx, ry) });
@@ -1390,8 +969,50 @@ function fairwayHole(rand: Rand, o: GenOpts, len: number, ice: boolean, budget: 
     }
   }
   zones.push(...sand.map((poly) => ({ kind: (ice ? "snow" : "sand") as Ground, poly })));
-  zones.push(...water.map((poly) => ({ kind: "water" as Ground, poly })));
+  zones.push(...water.map((poly) => ({ kind: wet, poly })));
   zones.push(...bridges.map((br) => ({ kind: "bridge" as Ground, poly: br.poly })));
+  const dry = (p: Vec) => inLand(p) && !water.some((w) => inPoly(p, w)) && !sand.some((w) => inPoly(p, w));
+  const props: Prop[] = [];
+  for (let k = 0; k < 60 && props.length < 4 + Math.round(len * 4) + o.hazards; k++) {
+    const s = path[Math.floor(rand.R(0.1, 0.92) * (path.length - 1))];
+    const side = rand.pick([-1, 1]),
+      off = rand.chance(0.15) ? s.hw - rand.R(0.2, 1) : s.hw + rand.R(0.8, f.rough);
+    const r = rand.R(0.6, 1.2);
+    const p = v(s.x - s.dy * side * off, s.y + s.dx * side * off);
+    if (
+      !clear(p, r + 1.1) ||
+      !dry(p) ||
+      ![0, 1, 2, 3].every((q) => dry(v(p.x + (q < 2 ? (q ? 2 : -2) : 0), p.y + (q > 1 ? (q > 2 ? 2 : -2) : 0))))
+    )
+      continue;
+    props.push(scenery(rand, biome, p, r));
+    taken.push({ c: p, r: r + 0.6 });
+  }
+  const walls: Wall[] = [];
+  if (bend && rand.chance(0.7)) {
+    const s = path[bend.i];
+    const out = -bend.turn,
+      d = s.hw + rand.R(1.4, 2.6),
+      half = rand.R(3, 5);
+    const m = v(s.x - s.dy * out * d, s.y + s.dx * out * d);
+    const a = v(m.x - s.dx * half, m.y - s.dy * half),
+      z = v(m.x + s.dx * half, m.y + s.dy * half);
+    if ([a, m, z].every((q) => dry(q) && clear(q, 1.2))) {
+      walls.push({ pts: [a, z], w: 0.6, h: 0.6, style: WALL[biome] });
+      for (const q of [a, m, z]) taken.push({ c: q, r: 1.4 });
+    }
+  }
+  for (let k = 0; k < 8 && walls.length < 1 + Math.min(1, o.hazards); k++) {
+    const s = path[Math.floor(rand.R(0.25, 0.8) * (path.length - 1))];
+    const side = rand.pick([-1, 1]),
+      reach = s.hw * rand.R(0.9, 1.3);
+    const a = v(s.x - s.dy * side * (s.hw + f.rough * 0.7), s.y + s.dx * side * (s.hw + f.rough * 0.7)),
+      z = v(s.x - s.dy * side * (s.hw - reach), s.y + s.dx * side * (s.hw - reach));
+    const m = v((a.x + z.x) / 2, (a.y + z.y) / 2);
+    if (![a, m, z].every((q) => dry(q) && clear(q, 1.4))) continue;
+    walls.push({ pts: [a, z], w: 0.6, h: 0.6, style: WALL[biome] });
+    for (const q of [a, m, z]) taken.push({ c: q, r: 1.6 });
+  }
   const boxes: Vec[] = [];
   for (let k = 0; k < 30 && boxes.length < 1 + (rand.chance(0.6) ? 1 : 0) + (len > 0.6 ? 1 : 0); k++) {
     const s = path[Math.floor(rand.R(0.2, 0.85) * (path.length - 1))];
@@ -1402,12 +1023,12 @@ function fairwayHole(rand: Rand, o: GenOpts, len: number, ice: boolean, budget: 
     boxes.push(p);
     taken.push({ c: p, r: 1.5 });
   }
-  const off: Ground = rand.chance(0.65) ? "water" : "oob";
+  const off: Ground = biome !== "canyon" && rand.chance(0.65) ? "water" : "oob";
   const course: Course = {
     id: `gen-${o.seed}-${o.n}`,
-    name: nameOf(o, ice),
+    name: nameOf(o, biome),
     course: "Generated",
-    theme: THEME(ice),
+    theme: THEME[biome],
     surface: ice ? "snow" : "rough",
     par: 4,
     w: 0,
@@ -1417,9 +1038,9 @@ function fairwayHole(rand: Rand, o: GenOpts, len: number, ice: boolean, budget: 
     off,
     greens: boards.map((poly) => ({ poly, rim: false })),
     zones,
-    walls: [],
+    walls,
     blocks: [],
-    props: [],
+    props,
     bumpers: [],
     movers: [],
     portals: [],
@@ -1429,7 +1050,7 @@ function fairwayHole(rand: Rand, o: GenOpts, len: number, ice: boolean, budget: 
     mines: [],
   };
   void inFair;
-  return { c: framed(clipZones(course)), ramps: false };
+  return { c: framed(clipZones(course)), ramps: false, kind: `fairway-${island ? "island" : f.shape}` };
 }
 
 const playable = (g: Ground) => !HAZARDS.includes(g);
@@ -1489,6 +1110,7 @@ function boxesOnLine(c: Course, shots: Shot[]): Vec[] {
     ...[c.tee, ...(c.tees ?? [])].map((at) => ({ at, r: 3.5 })),
     { at: c.cup, r: 2.6 },
     ...c.bumpers.map((b) => ({ at: b.at, r: b.r + 1.3 })),
+    ...c.props.filter((pr) => pr.solid).map((pr) => ({ at: pr.at, r: pr.r + 1.3 })),
     ...(c.mines ?? []).map((at) => ({ at, r: 1.9 })),
     ...c.movers.map((m) =>
       m.kind === "spinner"
@@ -1545,7 +1167,7 @@ export function problems(c: Course, ramps = false): string | null {
   if (ground(c.tee) === "sand" || (ground(c.tee) === "snow" && c.surface !== "snow")) return "tee in the sand";
   for (const t of [c.tee, ...(c.tees ?? [])]) if (wallDist(t) < 0.9) return "tee against a wall";
   const sands = c.zones.filter((z) => z.kind === "sand" || z.kind === "snow");
-  const waters = c.zones.filter((z) => z.kind === "water");
+  const waters = c.zones.filter((z) => z.kind === "water" || z.kind === "void");
   for (const s of sands) for (const p of s.poly) if (waters.some((wz) => inPoly(p, wz.poly))) return "sand in the water";
   for (const wz of waters) for (const p of wz.poly) if (sands.some((s) => inPoly(p, s.poly))) return "water in the sand";
   for (const sz of sands) for (const wz of waters) if (edgesCross(sz.poly, wz.poly)) return "sand across the water";
@@ -1566,6 +1188,16 @@ export function problems(c: Course, ramps = false): string | null {
       if (g2 > 0.05 && g2 < 0.95) return "a ball could wedge between bumpers";
     }
   }
+  for (const pr of c.props) {
+    if (!pr.solid) continue;
+    if (!onBoard(pr.at) || !playable(ground(pr.at))) return "scenery off the board";
+    const gap = wallDist(pr.at) - pr.r;
+    if (gap > 0.15 && gap < 1.15) return "a ball could wedge by a rock";
+    for (const o of [...c.props.filter((x) => x.solid && x !== pr), ...c.bumpers]) {
+      const g2 = hyp(o.at.x - pr.at.x, o.at.y - pr.at.y) - o.r - pr.r;
+      if (g2 > 0.05 && g2 < 0.95) return "a ball could wedge between rocks";
+    }
+  }
   for (const m of c.mines ?? []) if (!onBoard(m) || !playable(ground(m)) || ground(m) === "ice") return "mine off the board, or on ice";
   for (const b of c.boxes) if (ground(b) === "ice" && c.surface !== "snow") return "box on the ice";
   for (const b of c.boxes) {
@@ -1576,8 +1208,7 @@ export function problems(c: Course, ramps = false): string | null {
   for (const m of c.movers) if (m.kind === "spinner" && wallDist(m.at) < m.L + 0.7) return "spinner hits the wall";
   if ((c.tees?.length ?? 0) < 3) return "no room on the tee";
   if (!ramps) {
-    const f = distanceField(c, w);
-    if (!reachable(f, c, c.tee.x, c.tee.y)) return "no way round on the ground";
+    if (!reachable(c, w, c.tee.x, c.tee.y)) return "no way round on the ground";
   }
   return null;
 }
@@ -1595,21 +1226,21 @@ function edgesCross(a: Vec[], b: Vec[]) {
   return false;
 }
 
-function judge(c: Course): { par: number; shots: Shot[] } | null {
+function judge(c: Course): { par: number; shots: Shot[] } | string {
   const w = compile(c);
   const runs: number[] = [];
   const shots: Shot[] = [];
   for (const sd of [1, 2, 3, 4]) {
     const n = shakyRound(c, w, sd, sd === 1 ? (shot) => shots.push(shot) : undefined);
-    if (n === null && sd < 4) return null;
+    if (n === null && sd < 4) return "the bot couldn't sink it";
     runs.push(n ?? 11);
   }
   const avg = runs.reduce((a, b) => a + b, 0) / runs.length;
-  if (avg < 1.34) return null;
+  if (avg < 1.34) return "too easy";
   const fair = c.surface === "rough" || c.surface === "snow";
   const length = distanceField(c, w)(c.tee.x, c.tee.y);
   const most = fair ? Math.ceil(length / 60) + 3 : Math.ceil(length / 9) + 1;
-  if (avg > most + 1.5) return null;
+  if (avg > most + 1.5) return "a slog";
   return { par: Math.max(2, Math.min(fair ? 7 : 6, most, Math.round(avg))), shots };
 }
 
@@ -1626,18 +1257,18 @@ export function generateHole(o: GenOpts, debug?: (msg: string) => void): Course 
     const kindIndex = MINI.indexOf(order[(o.n + Math.floor(attempt / 3)) % order.length]);
     const { c: raw, ramps, kind, thin } = candidate(seed, o, kindIndex);
     if (thin) {
-      debug?.(`${raw.name}: too empty`);
+      debug?.(`${kind} ${raw.name}: too empty`);
       continue;
     }
     const c = withTees({ ...raw, id: `${idOf(o)}-${attempt}` });
     const why = problems(c, ramps);
     if (why) {
-      debug?.(`${c.name}: ${why}`);
+      debug?.(`${kind} ${c.name}: ${why}`);
       continue;
     }
     const judged = judge(c);
-    if (judged === null) {
-      debug?.(`${c.name}: the bot couldn't play it`);
+    if (typeof judged === "string") {
+      debug?.(`${kind} ${c.name}: ${judged}`);
       continue;
     }
     debug?.(`kept ${kind} on attempt ${attempt + 1}`);
@@ -1652,7 +1283,7 @@ function fallback(o: GenOpts): Course {
     id: idOf(o),
     name: ice ? "Plain Sailing" : "Easy Does It",
     course: "Generated",
-    theme: THEME(ice),
+    theme: THEME[ice ? "ice" : "grass"],
     ...(ice ? { surface: "packed" as Ground } : {}),
     par: 2,
     w: 22,

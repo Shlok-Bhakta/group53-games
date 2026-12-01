@@ -34,6 +34,12 @@ export const PALETTE = {
   shield: "#8cc4e3",
   stun: "#f3d35b",
   steam: "#efe6d6",
+  rock: "#8b8d86",
+  rockLight: "#a8aaa2",
+  bush: "#3d7534",
+  bushLight: "#4f8f44",
+  pit: "#16211a",
+  pitEdge: "#2f4a33",
 } as const;
 
 export const ICE_PALETTE: CoursePalette = {
@@ -56,6 +62,37 @@ export const ICE_PALETTE: CoursePalette = {
   woodLine: "#3f667e",
   ice: "#c7e0ea",
   iceLine: "#a4c9d9",
+  rock: "#a9c6d3",
+  rockLight: "#cfe2ea",
+  bush: "#f4f8fa",
+  bushLight: "#d3e1e8",
+  pit: "#17262f",
+  pitEdge: "#3b6077",
+};
+
+export const DESERT_PALETTE: CoursePalette = {
+  ...PALETTE,
+  grass: "#b9744c",
+  mow: "#c17e55",
+  putting: "#a86541",
+  rough: "#9a5b3b",
+  rail: "#f1e6d2",
+  railLine: "#d9c7a8",
+  bumper: "#2f8f8a",
+  bumperRing: "#f1e6d2",
+  cup: "#2a1712",
+  flag: "#1f8a8c",
+  box: "#e8bf4d",
+  pad: "#e0a03a",
+  sand: "#ead9b0",
+  wood: "#d6b07a",
+  woodLine: "#b08a55",
+  rock: "#7a3f2c",
+  rockLight: "#96553b",
+  bush: "#4c8a59",
+  bushLight: "#6aa672",
+  pit: "#22110d",
+  pitEdge: "#5e3122",
 };
 export type CoursePalette = Record<keyof typeof PALETTE, string>;
 

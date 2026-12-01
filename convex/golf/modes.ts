@@ -41,7 +41,8 @@ const golf = (holes: number): Setting[] => [
     options: [
       { value: 0, label: "Grass" },
       { value: 1, label: "Ice" },
-      { value: 2, label: "Both" },
+      { value: 3, label: "Canyon" },
+      { value: 2, label: "Mixed" },
     ],
     default: 0,
     when: GENERATED_COURSE,

@@ -32,7 +32,7 @@ export const golf = {
   },
   board(m, { side }) {
     const g = m.golf;
-    const theme = g?.theme === "ice" ? "ice" : "hills";
+    const theme = g?.theme === "ice" || g?.theme === "desert" ? g.theme : "hills";
     const grass = GOLF.grass[theme];
     const mow = GOLF.mow[theme];
     return h(

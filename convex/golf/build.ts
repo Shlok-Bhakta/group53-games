@@ -28,7 +28,7 @@ function boxesFor(c: Course, level: number, seed: number): Vec[] {
   const r = rng(seed);
   const extra: Vec[] = [];
   const want = Math.max(2, c.boxes.length);
-  const busy = [c.tee, c.cup, ...c.boxes, ...(c.mines ?? []), ...c.bumpers.map((b) => b.at)];
+  const busy = [c.tee, c.cup, ...c.boxes, ...(c.mines ?? []), ...c.bumpers.map((b) => b.at), ...c.props.map((p) => p.at)];
   for (let i = 0; i < 400 && extra.length < want; i++) {
     const p = { x: r() * c.w, y: r() * c.h };
     const g = groundAt(w, p);
