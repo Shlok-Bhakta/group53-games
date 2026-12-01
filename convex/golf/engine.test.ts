@@ -188,3 +188,68 @@ describe("golf physics", () => {
     expect(states).toEqual(new Set([true, false]));
   });
 });
+
+describe("the shape of the ground", () => {
+  const uphill = plain({ zones: [{ kind: "slope", poly: box(5, 36, 25, 42), dir: v(0, 1), strength: 12 }] });
+  const fly = (c: Course, power: number, angle = -Math.PI / 2) => {
+    const world = compile(c);
+    const sim = newSim(c);
+    shoot(sim, angle, power);
+    let top = 0,
+      launches = 0;
+    for (let i = 0; i < 20 / DT && sim.mode === "roll"; i++) {
+      step(sim, world);
+      top = Math.max(top, sim.z);
+      launches += sim.events.filter((e) => e.type === "launch").length;
+      sim.events.length = 0;
+    }
+    return { sim, top, launches };
+  };
+
+  test("hit hard up a slope, the ball leaves the ground at the top and comes down past it", () => {
+    const { sim, top, launches } = fly(uphill, 0.9);
+    expect(top).toBeGreaterThan(0.5);
+    expect(launches).toBe(1);
+    expect(sim.y).toBeLessThan(36);
+    expect(sim.z).toBe(0);
+  });
+
+  test("a ball that can't make it up rolls back down to the bottom", () => {
+    const { sim, top } = fly(uphill, 0.42);
+    expect(top).toBe(0);
+    expect(sim.mode).toBe("aim");
+    expect(sim.y).toBeGreaterThan(42);
+  });
+
+  test("going fast off the top of a drop, it sails out over the slope", () => {
+    const drop = plain({ zones: [{ kind: "slope", poly: box(5, 30, 25, 42), dir: v(0, -1), strength: 9 }] });
+    const { top, launches } = fly(drop, 0.8);
+    expect(top).toBeGreaterThan(0.3);
+    expect(launches).toBe(1);
+  });
+
+  test("flat ground, and a wall bounce on a slope, never throw it in the air", () => {
+    expect(fly(plain(), 1).top).toBe(0);
+    const tilted = plain({ zones: [{ kind: "slope", poly: box(5, 5, 25, 65), dir: v(0, 1), strength: 3 }] });
+    expect(fly(tilted, 1).top).toBe(0);
+    expect(fly(tilted, 0.6, Math.PI / 2).top).toBe(0);
+  });
+
+  test("a long bowl is a valley: a ball rolling down it is drawn to its middle line", () => {
+    const valley = plain({
+      zones: [{ kind: "mound", poly: box(8, 20, 22, 55), center: v(15, 55), to: v(15, 20), radius: 7, strength: -6 }],
+      tee: v(19, 58),
+    });
+    const { sim } = fly(valley, 0.5);
+    expect(Math.abs(sim.x - 15)).toBeLessThan(1.5);
+  });
+
+  test("a hill's crest sends a fast ball airborne and lets a slow one roll over", () => {
+    const hill = plain({
+      zones: [{ kind: "mound", poly: box(11, 31, 19, 39), center: v(15, 35), radius: 4, strength: 9 }],
+      tee: v(15.02, 60),
+    });
+    expect(fly(hill, 1).top).toBeGreaterThan(0.02);
+    expect(fly(hill, 0.5).top).toBeLessThan(0.02);
+  });
+});

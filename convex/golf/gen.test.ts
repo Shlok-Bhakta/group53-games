@@ -36,6 +36,15 @@ describe("generated holes", () => {
       expect(onLine.some((b) => c.boxes.some((o) => o !== b && Math.hypot(o.x - b.x, o.y - b.y) < 2.01))).toBe(true);
     }, 60_000);
 
+  test("a long hill keeps both its ends on the board when the hole is framed", () => {
+    const c = generateHole({ seed: 1, n: 5, terrain: 0, style: 0, hazards: 1 });
+    const long = c.zones.flatMap((z) => (z.kind === "mound" && z.to ? [z] : []));
+    expect(long.length).toBe(1);
+    const onBoard = (p: { x: number; y: number }) => p.x > 0 && p.x < c.w && p.y > 0 && p.y < c.h;
+    expect(onBoard(long[0].center) && onBoard(long[0].to!)).toBe(true);
+    expect(Math.hypot(long[0].to!.x - long[0].center.x, long[0].to!.y - long[0].center.y)).toBeGreaterThan(5);
+  }, 60_000);
+
   test("a course's holes aren't all the same shape", () => {
     const names = new Set<string>();
     const shapes = new Set<string>();

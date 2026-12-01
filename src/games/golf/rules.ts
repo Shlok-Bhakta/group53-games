@@ -9,6 +9,7 @@ export function golfRules(mode: ModeKey, s: Settings): string[] {
   return [
     `2 to 8 players, ${s.holes ?? 9} holes on ${COURSE[s.course ?? 0]}. Fewest strokes over the round wins.`,
     "Drag back from anywhere and let go to putt: the further you pull, the harder you hit. Water and the void cost a stroke and put you back where you hit from.",
+    "Chevrons on the ground point downhill. A ball rolls back down a slope it can't climb, and one going fast over the top takes off, sometimes clean over the wall.",
     live
       ? `Everyone plays the hole at once. You've ${s.holeTime ?? 3} minutes: whoever's still out when the clock runs out picks up and takes par plus four.`
       : "One shot at a time. Whoever's farthest from the cup goes next, like real golf; on the tee, whoever did best on the last hole goes first.",

@@ -20,6 +20,8 @@ type Ctx = CanvasRenderingContext2D;
 
 let C: CoursePalette = PALETTE;
 const v0: Vec = { x: 0, y: 0 };
+const SHADOW: Vec = { x: 0.1, y: 0.16 };
+const BOARD_SHADOW: Vec = { x: 0.3, y: 0.45 };
 const CONFETTI = [PALETTE.flag, PALETTE.box, FX.confettiGreen, PALETTE.ramp, PALETTE.rail];
 
 let theme: { bg: string; dot: string } | null = null;
@@ -139,12 +141,30 @@ export function drawBoard(
   }
 }
 
-function drawWater(ctx: Ctx, poly: Vec[], t: number, view: { x0: number; y0: number; x1: number; y1: number }, edge = true) {
-  path(ctx, poly);
-  ctx.fillStyle = C.water;
-  ctx.fill();
-  ctx.save();
-  ctx.clip();
+const POND_BANDS = [
+  ["water", 1, 1.7],
+  ["waterLight", 0.45, 0.65],
+] as const;
+const SEA_BANDS = [
+  ["water", 1, 5],
+  ["waterLight", 0.3, 2.6],
+  ["waterLight", 0.45, 1.2],
+] as const;
+function bands(ctx: Ctx, poly: Vec[], list: readonly (readonly ["water" | "waterLight", number, number])[]) {
+  const base = ctx.globalAlpha;
+  ctx.lineJoin = "round";
+  for (const [color, alpha, reach] of list) {
+    ctx.strokeStyle = C[color];
+    ctx.globalAlpha = base * alpha;
+    ctx.lineWidth = reach * 2;
+    path(ctx, poly);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = base;
+}
+
+function ripples(ctx: Ctx, t: number, view: { x0: number; y0: number; x1: number; y1: number }) {
+  const base = ctx.globalAlpha;
   ctx.strokeStyle = C.waterLight;
   ctx.lineWidth = 0.16;
   ctx.lineCap = "round";
@@ -157,20 +177,39 @@ function drawWater(ctx: Ctx, poly: Vec[], t: number, view: { x0: number; y0: num
         ph = r() * 6.28;
       const k = 0.5 + 0.5 * Math.sin(t * 0.9 + ph);
       const x = px + Math.sin(t * 0.35 + ph) * 0.5;
-      ctx.globalAlpha = 0.35 + 0.45 * k;
+      ctx.globalAlpha = base * (0.35 + 0.45 * k);
       ctx.beginPath();
       ctx.arc(x, py + 0.5, 0.55 + 0.15 * k, Math.PI * 1.2, Math.PI * 1.8);
       ctx.stroke();
     }
+  ctx.globalAlpha = base;
+}
+
+function drawPond(ctx: Ctx, poly: Vec[], t: number, view: { x0: number; y0: number; x1: number; y1: number }) {
+  const base = ctx.globalAlpha;
+  path(ctx, poly);
+  ctx.fillStyle = C.waterDeep;
+  ctx.fill();
+  ctx.save();
+  ctx.clip();
+  bands(ctx, poly, POND_BANDS);
+  ripples(ctx, t, view);
   ctx.restore();
-  if (edge) {
-    path(ctx, poly);
-    ctx.strokeStyle = C.foam;
-    ctx.lineWidth = 0.22;
-    ctx.globalAlpha = 0.8;
-    ctx.stroke();
-    ctx.globalAlpha = 1;
-  }
+  path(ctx, poly);
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = C.foam;
+  ctx.lineWidth = 0.22;
+  ctx.globalAlpha = base * 0.8;
+  ctx.stroke();
+  ctx.globalAlpha = base;
+}
+
+function drawSea(ctx: Ctx, lands: Vec[][], t: number, view: { x0: number; y0: number; x1: number; y1: number }) {
+  ctx.fillStyle = C.waterDeep;
+  ctx.fillRect(view.x0, view.y0, view.x1 - view.x0, view.y1 - view.y0);
+  for (const land of lands) bands(ctx, land, SEA_BANDS);
+  ripples(ctx, t, view);
+  for (const land of lands) drawShore(ctx, land, t);
 }
 
 function drawShore(ctx: Ctx, poly: Vec[], t: number) {
@@ -179,12 +218,12 @@ function drawShore(ctx: Ctx, poly: Vec[], t: number) {
   ctx.lineJoin = "round";
   ctx.strokeStyle = C.foam;
   ctx.globalAlpha = base * (0.35 + 0.15 * Math.sin(t * 1.2));
-  ctx.lineWidth = 1.3 + 0.25 * Math.sin(t * 1.2);
-  ctx.stroke();
-  ctx.globalAlpha = base * 0.9;
-  ctx.lineWidth = 0.45;
+  ctx.lineWidth = 1.5 + 0.25 * Math.sin(t * 1.2);
   ctx.stroke();
   ctx.globalAlpha = base;
+  ctx.strokeStyle = C.sand;
+  ctx.lineWidth = 0.9;
+  ctx.stroke();
 }
 
 function drawBridge(ctx: Ctx, poly: Vec[]) {
@@ -820,26 +859,56 @@ function drawSlope(ctx: Ctx, poly: Vec[], dir: Vec, strength: number) {
   ctx.restore();
 }
 
-function drawMound(ctx: Ctx, center: Vec, radius: number, strength: number) {
+function moundShade(g: CanvasGradient, hill: boolean, from: number, to: number) {
+  const stops: [number, string][] = [
+    [0, hill ? FX.uphill : FX.downhill],
+    [0.55, hill ? FX.uphillFade : FX.downhillFade],
+    [0.55, hill ? FX.downhillFade : FX.uphillFade],
+    [0.85, hill ? FX.downhill : FX.uphill],
+    [1, hill ? FX.downhillFade : FX.uphillFade],
+  ];
+  for (const [k, color] of to < from ? stops.reverse() : stops) g.addColorStop(from + (to - from) * k, color);
+}
+
+function drawMound(ctx: Ctx, center: Vec, to: Vec | undefined, radius: number, strength: number) {
   const hill = strength > 0;
-  const shade = ctx.createRadialGradient(center.x, center.y, 0, center.x, center.y, radius);
-  shade.addColorStop(0, hill ? FX.uphill : FX.downhill);
-  shade.addColorStop(0.55, hill ? FX.uphillFade : FX.downhillFade);
-  shade.addColorStop(0.55, hill ? FX.downhillFade : FX.uphillFade);
-  shade.addColorStop(0.85, hill ? FX.downhill : FX.uphill);
-  shade.addColorStop(1, hill ? FX.downhillFade : FX.uphillFade);
+  const end = to ?? center;
+  const along = Math.hypot(end.x - center.x, end.y - center.y);
+  const turn = along > 0 ? Math.atan2(end.y - center.y, end.x - center.x) : 0;
   ctx.save();
-  circ(ctx, center.x, center.y, radius);
-  ctx.fillStyle = shade;
-  ctx.fill();
+  ctx.translate(center.x, center.y);
+  ctx.rotate(turn);
+  for (const [x, a0, a1] of [
+    [0, Math.PI / 2, Math.PI * 1.5],
+    [along, -Math.PI / 2, Math.PI / 2],
+  ]) {
+    const cap = ctx.createRadialGradient(x, 0, 0, x, 0, radius);
+    moundShade(cap, hill, 0, 1);
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.arc(x, 0, radius, a0, a1);
+    ctx.closePath();
+    ctx.fillStyle = cap;
+    ctx.fill();
+  }
+  if (along > 0) {
+    const side = ctx.createLinearGradient(0, -radius, 0, radius);
+    moundShade(side, hill, 0.5, 0);
+    moundShade(side, hill, 0.5, 1);
+    ctx.fillStyle = side;
+    ctx.fillRect(0, -radius, along, radius * 2);
+  }
   fallLines(ctx);
   const gap = chevronGap(strength);
   for (let ring = radius * 0.55; ring > 0.6; ring -= gap) {
     const n = Math.max(4, Math.round((Math.PI * 2 * ring) / gap));
     for (let k = 0; k < n; k++) {
       const a = (k / n) * Math.PI * 2 + ring;
-      chevron(ctx, center.x + Math.cos(a) * ring, center.y + Math.sin(a) * ring, hill ? a : a + Math.PI);
+      const x = Math.cos(a) * ring;
+      chevron(ctx, x < 0 ? x : x + along, Math.sin(a) * ring, hill ? a : a + Math.PI);
     }
+    for (let x = gap / 2; x < along; x += gap)
+      for (const side of [-1, 1]) chevron(ctx, x, side * ring, (side * Math.PI) / 2 + (hill ? 0 : Math.PI));
   }
   ctx.restore();
 }
@@ -947,21 +1016,24 @@ function drawScene(ctx: Ctx, f: Frame) {
   const intro = ease((t - J.start) / 0.4);
   ctx.globalAlpha = intro;
   if (c.off === "water") {
-    const { x0, y0, x1, y1 } = view;
-    drawWater(
+    drawSea(
       ctx,
-      [
-        { x: x0, y: y0 },
-        { x: x1, y: y0 },
-        { x: x1, y: y1 },
-        { x: x0, y: y1 },
-      ],
+      c.greens.filter((g) => g.rim === false).map((g) => g.poly),
       t,
       view,
-      false,
     );
-    for (const g of c.greens) if (g.rim === false) drawShore(ctx, g.poly, t);
     ctx.globalAlpha = intro;
+  } else if (!c.open) {
+    ctx.save();
+    ctx.translate(BOARD_SHADOW.x, BOARD_SHADOW.y);
+    ctx.beginPath();
+    for (const g of c.greens) {
+      g.poly.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+      ctx.closePath();
+    }
+    ctx.fillStyle = FX.shadow;
+    ctx.fill("evenodd");
+    ctx.restore();
   }
   const rough = c.surface === "rough" || c.surface === "snow";
   drawBoard(
@@ -994,14 +1066,12 @@ function drawScene(ctx: Ctx, f: Frame) {
       path(ctx, z.poly);
       ctx.fillStyle = C.sand;
       ctx.fill();
-    } else if (z.kind === "water") {
-      drawWater(ctx, z.poly, t, view);
-      ctx.globalAlpha = intro;
-    } else if (z.kind === "bridge") drawBridge(ctx, z.poly);
+    } else if (z.kind === "water") drawPond(ctx, z.poly, t, view);
+    else if (z.kind === "bridge") drawBridge(ctx, z.poly);
     else if (z.kind === "ice") drawIce(ctx, z.poly, Math.round(z.poly[0].x * 7));
     else if (z.kind === "boost" || z.kind === "ramp") drawPad(ctx, z.poly, z.dir, z.kind, t);
     else if (z.kind === "slope") drawSlope(ctx, z.poly, z.dir, z.strength);
-    else if (z.kind === "mound") drawMound(ctx, z.center, z.radius, z.strength);
+    else if (z.kind === "mound") drawMound(ctx, z.center, z.to, z.radius, z.strength);
   }
   if (!c.open) ctx.restore();
   ctx.globalAlpha = intro;
@@ -1030,6 +1100,23 @@ function drawScene(ctx: Ctx, f: Frame) {
   }
   for (const k of allCups(c)) drawCup(ctx, k, CUP_R * (k === nearestCup(c, sim) ? sim.cupScale : 1));
   drawFx(ctx, f.fx, t, true);
+  ctx.save();
+  ctx.translate(SHADOW.x, SHADOW.y);
+  ctx.strokeStyle = FX.shadow;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  for (const g of c.greens) {
+    if (g.rim === false) continue;
+    path(ctx, g.poly);
+    ctx.lineWidth = 0.6;
+    ctx.stroke();
+  }
+  for (const w of c.walls) {
+    path(ctx, w.pts, !!w.closed);
+    ctx.lineWidth = Math.max(0.5, w.w);
+    ctx.stroke();
+  }
+  ctx.restore();
   for (const g of c.greens) if (g.rim !== false) drawRail(ctx, g.poly, true, 0.6);
   for (const w of c.walls) drawRail(ctx, w.pts, !!w.closed, Math.max(0.5, w.w));
   for (const m of c.movers) drawMover(ctx, m, sim.t);
@@ -1098,6 +1185,9 @@ function drawScene(ctx: Ctx, f: Frame) {
     if (sim.gone[i]) return;
     const g = grow(i);
     if (g <= 0) return;
+    circ(ctx, b.at.x + SHADOW.x, b.at.y + SHADOW.y, b.r * g);
+    ctx.fillStyle = FX.shadow;
+    ctx.fill();
     drawBumper(ctx, b.at, b.r * g, Math.min(1, (t - (f.hits.get(i) ?? -9)) / 0.45));
   });
   c.boxes.forEach((b, i) => {
@@ -1107,6 +1197,10 @@ function drawScene(ctx: Ctx, f: Frame) {
     ctx.save();
     ctx.translate(b.x, b.y);
     ctx.scale(g, g);
+    ctx.fillStyle = FX.shadow;
+    ctx.beginPath();
+    ctx.roundRect(SHADOW.x - 0.575, SHADOW.y - 0.575, 1.15, 1.15, 0.18);
+    ctx.fill();
     drawBox(ctx, v0, t, i);
     ctx.restore();
   });

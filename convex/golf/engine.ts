@@ -45,7 +45,7 @@ export const DECEL: Record<Ground, number> = {
 export type Zone =
   | { kind: Ground; poly: Vec[] }
   | { kind: "slope"; poly: Vec[]; dir: Vec; strength: number }
-  | { kind: "mound"; poly: Vec[]; center: Vec; radius: number; strength: number }
+  | { kind: "mound"; poly: Vec[]; center: Vec; to?: Vec; radius: number; strength: number }
   | { kind: "boost"; poly: Vec[]; dir: Vec; strength: number }
   | { kind: "ramp"; poly: Vec[]; dir: Vec; lift: number }
   | { kind: "conveyor"; poly: Vec[]; dir: Vec; speed: number }
@@ -267,6 +267,7 @@ export type Sim = {
   knocked: boolean;
   knockFree: boolean;
   safe: Vec;
+  tilt: Vec;
 };
 
 export const v = (x: number, y: number): Vec => ({ x, y });
@@ -435,6 +436,7 @@ export function newSim(course: Course, seed = 53): Sim {
     knocked: false,
     knockFree: false,
     safe: { ...course.tee },
+    tilt: v(0, 0),
     gone: course.bumpers.map(() => false),
     mines: (course.mines ?? []).map((m) => ({ ...m, live: true })),
     strikes: [],
@@ -642,6 +644,33 @@ function hazard(sim: Sim, g: Ground) {
   sim.events.push({ type: "splash", x: sim.x, y: sim.y, power: 1 });
 }
 
+const LIFT_OFF = 1.5;
+const LANDING = 1;
+const pull = v(0, 0);
+function grade(c: Course, p: Vec) {
+  pull.x = 0;
+  pull.y = 0;
+  for (const z of c.zones) {
+    if (z.kind === "slope") {
+      if (!inPoly(p, z.poly)) continue;
+      pull.x += z.dir.x * z.strength;
+      pull.y += z.dir.y * z.strength;
+    } else if (z.kind === "mound") {
+      const q = z.to ? closest(p, z.center, z.to) : z.center;
+      const dx = p.x - q.x,
+        dy = p.y - q.y;
+      const d = hyp(dx, dy);
+      if (d < z.radius && d > 0.05) {
+        const f = z.strength * dsin((d / z.radius) * Math.PI);
+        pull.x += (dx / d) * f;
+        pull.y += (dy / d) * f;
+      }
+    }
+  }
+  return pull;
+}
+const climbing = (hill: Vec, sim: Sim) => -(hill.x * sim.vx + hill.y * sim.vy) / GRAVITY;
+
 export function step(sim: Sim, world: World, dt = DT) {
   landStrikes(world.course, sim.t + dt, [sim], sim.strikes, sim.gone, sim.mines, sim.events);
   stepBall(sim, world, dt);
@@ -752,25 +781,19 @@ export function stepBall(sim: Sim, world: World, dt = DT) {
     ay += z.dir.y * gust * k;
   }
 
+  const hill = grade(c, p);
   if (grounded) {
     const g = groundUnder(world, sim, p);
     if (HAZARDS.includes(g)) return hazard(sim, g);
     let inRamp = false;
+    ax += hill.x;
+    ay += hill.y;
     for (let zi = 0; zi < c.zones.length; zi++) {
       const z = c.zones[zi];
-      if (z.kind === "slope" || z.kind === "boost") {
+      if (z.kind === "boost") {
         if (!inPoly(p, z.poly)) continue;
         ax += z.dir.x * z.strength;
         ay += z.dir.y * z.strength;
-      } else if (z.kind === "mound") {
-        const dx = p.x - z.center.x,
-          dy = p.y - z.center.y;
-        const d = hyp(dx, dy);
-        if (d < z.radius && d > 0.05) {
-          const f = z.strength * dsin((d / z.radius) * Math.PI);
-          ax += (dx / d) * f;
-          ay += (dy / d) * f;
-        }
       } else if (z.kind === "conveyor") {
         if (!inPoly(p, z.poly)) continue;
         svx += z.dir.x * z.speed;
@@ -818,19 +841,31 @@ export function stepBall(sim: Sim, world: World, dt = DT) {
       setMode(sim, "aim");
       return;
     }
+    const climb = climbing(hill, sim);
+    const free = climbing(sim.tilt, sim) - GRAVITY * dt;
+    if (free > climb && sim.z <= 0 && sim.rollT > dt) {
+      sim.vz = free;
+      sim.z = (free - climb) * dt;
+      if (free - climb > LIFT_OFF) sim.events.push({ type: "launch", x: p.x, y: p.y, power: Math.min(1, (free - climb) / 13) });
+    }
+    sim.tilt.x = hill.x;
+    sim.tilt.y = hill.y;
   } else {
     sim.vx += ax * dt;
     sim.vy += ay * dt;
     sim.vz -= GRAVITY * dt;
-    sim.z += sim.vz * dt;
     sim.vx *= 1 - 0.05 * dt;
     sim.vy *= 1 - 0.05 * dt;
+    const climb = climbing(hill, sim);
+    sim.z += (sim.vz - climb) * dt;
     if (sim.z <= 0) {
-      const hard = -sim.vz;
-      sim.z = 0;
-      sim.vz = hard > 5 ? hard * 0.3 : 0;
-      if (sim.vz > 0) sim.z = 0.001;
-      sim.events.push({ type: "land", x: sim.x, y: sim.y, power: Math.min(1, hard / 15) });
+      const hard = climb - sim.vz;
+      const up = hard > 5 ? hard * 0.3 : 0;
+      sim.z = up > 0 ? 0.001 : 0;
+      sim.vz = up > 0 ? climb + up : 0;
+      sim.tilt.x = hill.x;
+      sim.tilt.y = hill.y;
+      if (hard > LANDING) sim.events.push({ type: "land", x: sim.x, y: sim.y, power: Math.min(1, hard / 15) });
     }
   }
 
@@ -934,6 +969,9 @@ export function stepBall(sim: Sim, world: World, dt = DT) {
         sim.x = to.x;
         sim.y = to.y;
         sim.portalLock = out;
+        const there = grade(c, to);
+        sim.tilt.x = there.x;
+        sim.tilt.y = there.y;
         sim.events.push({ type: "warp", x: to.x, y: to.y, power: 1 });
         break;
       }

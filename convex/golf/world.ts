@@ -635,6 +635,7 @@ export function unpack(p: Packed): WorldState {
     b.knocked ??= false;
     b.knockFree ??= false;
     b.safe ??= { x: b.rest.x, y: b.rest.y };
+    b.tilt ??= { x: 0, y: 0 };
     link(s, b);
     s.balls.push(b);
   }

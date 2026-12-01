@@ -743,18 +743,13 @@ const OBSTACLES: Record<string, (b: Build) => boolean> = {
     return true;
   },
   slope: (b) => {
-    const { p, s } = onPath(b, b.rand.R(0.3, 0.7), 0);
-    if (!b.taken.every((t) => hyp(t.c.x - p.x, t.c.y - p.y) > t.r + 1)) return false;
-    const side = b.rand.pick([-1, 1]),
-      len = b.rand.R(5, 9),
-      hw = s.hw + 1,
-      ang = datan2(s.dy, s.dx);
-    const poly = [v(-len / 2, -hw), v(len / 2, -hw), v(len / 2, hw), v(-len / 2, hw)].map((q) =>
-      v(p.x + q.x * dcos(ang) - q.y * dsin(ang), p.y + q.x * dsin(ang) + q.y * dcos(ang)),
-    );
-    b.zones.push({ kind: "slope", poly, dir: v(-s.dy * side, s.dx * side), strength: b.rand.R(4, 7) });
-    return true;
+    const side = b.rand.pick([-1, 1]);
+    return tilted(b, b.rand.R(0.3, 0.7), b.rand.R(5, 9), (s) => v(-s.dy * side, s.dx * side), b.rand.R(4, 7));
   },
+  rise: (b) => tilted(b, b.rand.R(0.3, 0.7), b.rand.R(4, 7), (s) => v(-s.dx, -s.dy), b.rand.R(6, 10)),
+  drop: (b) => tilted(b, b.rand.R(0.25, 0.6), b.rand.R(5, 9), (s) => v(s.dx, s.dy), b.rand.R(6, 10)),
+  valley: (b) => spine(b, (hw) => Math.min(hw, 4.5), -b.rand.R(4, 7)),
+  ridge: (b) => spine(b, (hw) => hw * 0.75, b.rand.R(5, 8)),
   mound: (b) => {
     const bowl = b.rand.chance(0.5);
     const { p } = bowl ? { p: b.lay.path[b.lay.path.length - 1] } : onPath(b, b.rand.R(0.4, 0.7), b.rand.R(-0.3, 0.3));
@@ -781,8 +776,80 @@ const OBSTACLES: Record<string, (b: Build) => boolean> = {
     return n > 0;
   },
 };
-const MENU_MINI = ["bumper", "bumper", "baffle", "pad", "sand", "pond", "cluster", "slope", "mound", "spinner", "crate", "ice", "mines"];
-const MENU_ICE = ["bumper", "ice", "ice", "baffle", "sand", "pond", "slope", "cluster", "pad", "mound", "crate", "spinner"];
+const MENU_MINI = [
+  "bumper",
+  "bumper",
+  "baffle",
+  "pad",
+  "sand",
+  "pond",
+  "cluster",
+  "slope",
+  "rise",
+  "drop",
+  "valley",
+  "ridge",
+  "mound",
+  "spinner",
+  "crate",
+  "ice",
+  "mines",
+];
+const MENU_ICE = [
+  "bumper",
+  "ice",
+  "ice",
+  "baffle",
+  "sand",
+  "pond",
+  "slope",
+  "rise",
+  "valley",
+  "cluster",
+  "pad",
+  "mound",
+  "crate",
+  "spinner",
+];
+
+function across(p: Vec, s: { dx: number; dy: number }, len: number, hw: number): Vec[] {
+  const ang = datan2(s.dy, s.dx);
+  return [v(-len / 2, -hw), v(len / 2, -hw), v(len / 2, hw), v(-len / 2, hw)].map((q) =>
+    v(p.x + q.x * dcos(ang) - q.y * dsin(ang), p.y + q.x * dsin(ang) + q.y * dcos(ang)),
+  );
+}
+function tilted(b: Build, t: number, len: number, downhill: (s: Sample) => Vec, strength: number) {
+  const { p, s } = onPath(b, t, 0);
+  if (!b.taken.every((k) => hyp(k.c.x - p.x, k.c.y - p.y) > k.r + 1)) return false;
+  b.zones.push({ kind: "slope", poly: across(p, s, len, s.hw + 1), dir: downhill(s), strength });
+  return true;
+}
+
+const SPINE_BEND = 1;
+function pill(a: Vec, b: Vec, r: number, n = 10): Vec[] {
+  const ang = datan2(b.y - a.y, b.x - a.x);
+  const arc = (c: Vec, from: number) =>
+    Array.from({ length: n + 1 }, (_, k) => v(c.x + dcos(from + (k * Math.PI) / n) * r, c.y + dsin(from + (k * Math.PI) / n) * r));
+  return [...arc(b, ang - Math.PI / 2), ...arc(a, ang + Math.PI / 2)];
+}
+function spine(b: Build, radiusFor: (hw: number) => number, strength: number) {
+  const P = b.lay.path;
+  const t0 = b.rand.R(0.2, 0.45),
+    t1 = t0 + b.rand.R(0.2, 0.35);
+  const i0 = Math.round(t0 * (P.length - 1)),
+    i1 = Math.round(t1 * (P.length - 1));
+  const a = P[i0],
+    z = P[i1];
+  if (hyp(z.x - a.x, z.y - a.y) < 5) return false;
+  for (let i = i0; i <= i1; i++) {
+    const q = closest(P[i], a, z);
+    if (hyp(P[i].x - q.x, P[i].y - q.y) > SPINE_BEND) return false;
+  }
+  if (b.zones.some((k) => k.kind === "mound" || k.kind === "slope")) return false;
+  const radius = radiusFor(Math.min(a.hw, z.hw));
+  b.zones.push({ kind: "mound", poly: pill(a, z, radius), center: v(a.x, a.y), to: v(z.x, z.y), radius, strength });
+  return true;
+}
 
 function fairway(rand: Rand, len: number, ice: boolean, hazards: number) {
   const { R, pick, chance } = rand;
@@ -927,7 +994,9 @@ function shift(c: Course, dx: number, dy: number): Course {
     tee: m(c.tee),
     cup: m(c.cup),
     greens: c.greens.map((g) => ({ ...g, poly: mp(g.poly) })),
-    zones: c.zones.map((z) => (z.kind === "mound" ? { ...z, poly: mp(z.poly), center: m(z.center) } : { ...z, poly: mp(z.poly) })),
+    zones: c.zones.map((z) =>
+      z.kind === "mound" ? { ...z, poly: mp(z.poly), center: m(z.center), ...(z.to ? { to: m(z.to) } : {}) } : { ...z, poly: mp(z.poly) },
+    ),
     walls: c.walls.map((w) => ({ ...w, pts: mp(w.pts) })),
     bumpers: c.bumpers.map((b) => ({ ...b, at: m(b.at) })),
     movers: c.movers.map((mv) =>
@@ -1257,7 +1326,7 @@ function fairwayHole(rand: Rand, o: GenOpts, len: number, ice: boolean, budget: 
     made++;
   }
   for (let k = 0; k < 12 && made < budget; k++) {
-    const what = rand.pick(["pond", "bunker", "bunker", "green-bunker", "pond", "mound", "wind"]);
+    const what = rand.pick(["pond", "bunker", "bunker", "green-bunker", "pond", "mound", "wind", "rise", "valley"]);
     if (what === "pond") {
       const s = path[Math.floor(rand.R(0.2, 0.85) * (path.length - 1))];
       const side = rand.pick([-1, 1]),
@@ -1291,6 +1360,26 @@ function fairwayHole(rand: Rand, o: GenOpts, len: number, ice: boolean, budget: 
       const radius = rand.R(3, 4.5);
       zones.push({ kind: "mound", poly: circle(s.x, s.y, radius, 20), center: v(s.x, s.y), radius, strength: rand.R(4, 7) });
       taken.push({ c: s, r: radius - 1 });
+      made++;
+    } else if (what === "rise") {
+      const s = path[Math.floor(rand.R(0.3, 0.75) * (path.length - 1))];
+      if (!clear(s, 2) || zones.some((z) => z.kind === "slope")) continue;
+      const up = rand.chance(0.5);
+      zones.push({
+        kind: "slope",
+        poly: across(s, s, rand.R(6, 10), s.hw + f.rough + 1),
+        dir: up ? v(-s.dx, -s.dy) : v(s.dx, s.dy),
+        strength: rand.R(6, 10),
+      });
+      made++;
+    } else if (what === "valley") {
+      const i0 = Math.floor(rand.R(0.2, 0.5) * (path.length - 1)),
+        i1 = Math.min(path.length - 8, i0 + Math.floor(rand.R(10, 18)));
+      const a = path[i0],
+        z = path[i1];
+      if (!z || i1 <= i0 || zones.some((k) => k.kind === "mound")) continue;
+      const radius = Math.min(a.hw, z.hw) + 1.5;
+      zones.push({ kind: "mound", poly: pill(a, z, radius), center: v(a.x, a.y), to: v(z.x, z.y), radius, strength: -rand.R(4, 7) });
       made++;
     } else if (what === "wind" && o.hazards > 0) {
       const s = path[Math.floor(rand.R(0.35, 0.7) * (path.length - 1))];
