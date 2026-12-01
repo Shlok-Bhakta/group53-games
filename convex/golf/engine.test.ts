@@ -239,6 +239,34 @@ describe("the shape of the ground", () => {
     expect(fly(tilted, 0.6, Math.PI / 2).top).toBe(0);
   });
 
+  test("rolling into a cross slope through its side is no drop, so no hop", () => {
+    const cross = plain({ zones: [{ kind: "slope", poly: box(5, 30, 25, 42), dir: v(1, 0), strength: 7 }] });
+    for (const lean of [-0.5, 0.5]) expect(fly(cross, 0.7, -Math.PI / 2 + lean).top).toBe(0);
+  });
+
+  test("a rise that ends at the water's edge throws a fast ball over it; a slow one still splashes", () => {
+    const lip = plain({
+      zones: [
+        { kind: "slope", poly: box(5, 36, 25, 42), dir: v(0, 1), strength: 12 },
+        { kind: "water", poly: box(5, 31, 25, 36) },
+      ],
+    });
+    const fast = fly(lip, 1);
+    expect(fast.top).toBeGreaterThan(0.5);
+    expect(fast.sim.mode).not.toBe("out");
+    expect(fast.sim.y).toBeLessThan(31);
+    expect(fast.sim.strokes).toBe(1);
+    const world = compile(lip);
+    const splashes = [0.46, 0.5, 0.54, 0.58, 0.62].some((power) => {
+      const slow = newSim(lip);
+      Object.assign(slow, { y: 43, rest: v(15, 43) });
+      shoot(slow, -Math.PI / 2, power);
+      for (let i = 0; i < 6 / DT && slow.mode === "roll"; i++) step(slow, world);
+      return slow.mode === "out";
+    });
+    expect(splashes).toBe(true);
+  });
+
   test("a long bowl is a valley: a ball rolling down it is drawn to its middle line", () => {
     const valley = plain({
       zones: [{ kind: "mound", poly: box(8, 20, 22, 55), center: v(15, 55), to: v(15, 20), radius: 7, strength: -6 }],

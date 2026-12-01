@@ -720,7 +720,20 @@ function grade(c: Course, p: Vec) {
   }
   return pull;
 }
-const climbing = (hill: Vec, sim: Sim) => -(hill.x * sim.vx + hill.y * sim.vy) / GRAVITY;
+const climbing = (hx: number, hy: number, sim: Sim) => -(hx * sim.vx + hy * sim.vy) / GRAVITY;
+const KINK = 1;
+const LIP = 0.6;
+function crests(c: Course, p: Vec, was: Vec, hx: number, hy: number) {
+  const jx = was.x - hx,
+    jy = was.y - hy;
+  const jump = hyp(jx, jy);
+  if (jump < KINK) return true;
+  for (const s of [LIP, -LIP]) {
+    const g = grade(c, { x: p.x + (jx / jump) * s, y: p.y + (jy / jump) * s });
+    if (hyp(g.x - was.x, g.y - was.y) < jump / 2) return true;
+  }
+  return false;
+}
 
 export function step(sim: Sim, world: World, dt = DT) {
   landStrikes(world.course, sim.t + dt, [sim], sim.strikes, sim.gone, sim.mines, sim.events);
@@ -833,6 +846,8 @@ export function stepBall(sim: Sim, world: World, dt = DT) {
   }
 
   const hill = grade(c, p);
+  const hx = hill.x,
+    hy = hill.y;
   if (c.wind) {
     const gust = gustOf(c.wind, sim.t) * (grounded ? WIND_ON_GROUND : 1);
     ax += c.wind.dir.x * gust;
@@ -841,10 +856,13 @@ export function stepBall(sim: Sim, world: World, dt = DT) {
 
   if (grounded) {
     const g = groundUnder(world, sim, p);
-    if (HAZARDS.includes(g)) return hazard(sim, g);
+    const climb = climbing(hx, hy, sim);
+    const free = climbing(sim.tilt.x, sim.tilt.y, sim) - GRAVITY * dt;
+    const lifts = sim.rollT > dt && free > climb && crests(c, p, sim.tilt, hx, hy);
+    if (HAZARDS.includes(g) && !lifts) return hazard(sim, g);
     let inRamp = false;
-    ax += hill.x;
-    ay += hill.y;
+    ax += hx;
+    ay += hy;
     for (let zi = 0; zi < c.zones.length; zi++) {
       const z = c.zones[zi];
       if (z.kind === "boost") {
@@ -898,30 +916,28 @@ export function stepBall(sim: Sim, world: World, dt = DT) {
       setMode(sim, "aim");
       return;
     }
-    const climb = climbing(hill, sim);
-    const free = climbing(sim.tilt, sim) - GRAVITY * dt;
-    if (free > climb && sim.z <= 0 && sim.rollT > dt) {
+    if (lifts && sim.z <= 0) {
       sim.vz = free;
       sim.z = (free - climb) * dt;
       if (free - climb > LIFT_OFF) sim.events.push({ type: "launch", x: p.x, y: p.y, power: Math.min(1, (free - climb) / 13) });
     }
-    sim.tilt.x = hill.x;
-    sim.tilt.y = hill.y;
+    sim.tilt.x = hx;
+    sim.tilt.y = hy;
   } else {
     sim.vx += ax * dt;
     sim.vy += ay * dt;
     sim.vz -= GRAVITY * dt;
     sim.vx *= 1 - 0.05 * dt;
     sim.vy *= 1 - 0.05 * dt;
-    const climb = climbing(hill, sim);
+    const climb = climbing(hx, hy, sim);
     sim.z += (sim.vz - climb) * dt;
     if (sim.z <= 0) {
       const hard = climb - sim.vz;
       const up = hard > 5 ? hard * 0.3 : 0;
       sim.z = up > 0 ? 0.001 : 0;
       sim.vz = up > 0 ? climb + up : 0;
-      sim.tilt.x = hill.x;
-      sim.tilt.y = hill.y;
+      sim.tilt.x = hx;
+      sim.tilt.y = hy;
       if (hard > LANDING) sim.events.push({ type: "land", x: sim.x, y: sim.y, power: Math.min(1, hard / 15) });
     }
   }
