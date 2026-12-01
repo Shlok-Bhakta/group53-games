@@ -321,6 +321,24 @@ describe("a live round", () => {
     await t.mutation(internal.golf.nextHole, { id, hole: 1 });
     expect((await stateOf(t, id)).hole).toBe(1);
   });
+
+  test("whoever's three or more behind starts the next hole marked for better draws", async () => {
+    const t = setup();
+    const { id, seats } = await game(t, 2, "golf:live", { course: 1, holes: 3, holeTime: 2 });
+    await t.run(async (ctx) => {
+      const m = (await ctx.db.get(id))!;
+      await ctx.db.patch(id, { state: { ...(m.state as GolfState), scores: [[2, 6]] } });
+    });
+    await t.mutation(internal.golf.nextHole, { id, hole: 1 });
+    const { s } = await worldNow(t, id);
+    expect(s.rules?.behind).toEqual([seats[1].userId]);
+    expect(s.balls.map((b) => [b.id, b.lucky])).toEqual(
+      expect.arrayContaining([
+        [seats[0].userId, false],
+        [seats[1].userId, true],
+      ]),
+    );
+  });
 });
 
 describe("seeds", () => {

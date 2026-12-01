@@ -58,7 +58,7 @@ export type Cmd = {
 
 export type Mine = { x: number; y: number; live: boolean; fixed: boolean; back: number };
 export type Ball = Sim & { id: string; holes: number; color: number; startBag: Power[]; carry: Power[] | null; turnShots?: number };
-export type Rules = { cap: number; turns: boolean; knockFree: boolean; markR: number };
+export type Rules = { cap: number; turns: boolean; knockFree: boolean; markR: number; behind?: string[] };
 export type Done = { id: string; strokes: number; bag: Power[]; how: "sunk" | "picked"; tick: number };
 export const UNTIL_NEXT_TURN = 1e9;
 export type Missile = { x: number; y: number; vx: number; vy: number; target: string; by: string; until: number };
@@ -185,6 +185,7 @@ export function applyCmd(s: WorldState, c: Course, cmd: Cmd) {
     if (s.rules) {
       b.knockFree = s.rules.knockFree;
       b.turnShots = 0;
+      b.lucky = !!s.rules.behind?.includes(b.id);
     }
     link(s, b);
     place(b, freeTee(s, c, s.balls.length));
@@ -247,6 +248,29 @@ export function applyCmd(s: WorldState, c: Course, cmd: Cmd) {
           until: t + MISSILE.life,
         });
         s.events.push({ tick: s.tick, id: b.id, ev: { type: "missile", x: b.x, y: b.y, power: 1 } });
+      } else if (item === "swap") {
+        const cup = (o: Ball) => Math.min(...[c.cup, ...(c.cups ?? [])].map((k) => hyp(k.x - o.x, k.y - o.y)));
+        let target: Ball | null = null;
+        for (const o of s.balls)
+          if (o !== b && o.mode === "aim" && !shielded(o, t) && cup(o) < cup(b) && (!target || cup(o) < cup(target))) target = o;
+        if (!target) {
+          s.events.push({ tick: s.tick, id: b.id, ev: { type: "fizzle", x: b.x, y: b.y, power: 1 } });
+          break;
+        }
+        b.bag.splice(i, 1);
+        const mine = { x: b.x, y: b.y },
+          theirs = { x: target.x, y: target.y };
+        for (const [o, to] of [
+          [b, theirs],
+          [target, mine],
+        ] as const) {
+          o.x = to.x;
+          o.y = to.y;
+          o.rest = { ...to };
+          o.safe = { ...to };
+          o.history = [];
+          s.events.push({ tick: s.tick, id: o.id, ev: { type: "warp", x: to.x, y: to.y, power: 1 } });
+        }
       } else if (item === "horn" || item === "flash") {
         b.bag.splice(i, 1);
         for (const o of s.balls) {
@@ -636,6 +660,7 @@ export function unpack(p: Packed): WorldState {
     b.knockFree ??= false;
     b.safe ??= { x: b.rest.x, y: b.rest.y };
     b.tilt ??= { x: 0, y: 0 };
+    b.lucky ??= false;
     link(s, b);
     s.balls.push(b);
   }

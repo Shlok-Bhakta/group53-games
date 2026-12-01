@@ -26,7 +26,7 @@ import { buildHole, genKey, genOpts, holeCount, holeKey } from "./golf/build";
 import { generateHole } from "./golf/gen";
 import { bestShot } from "./golf/bot";
 import { distanceField } from "./golf/distance";
-import { activeSeats, capOf, honors, IDLE_OUT, MARK_R, newRound, nextUp, standings, type GolfState } from "./golf/round";
+import { activeSeats, capOf, honors, IDLE_OUT, MARK_R, newRound, nextUp, standings, totals, type GolfState } from "./golf/round";
 import { ONLINE_WINDOW_MS } from "./presenceConfig";
 import { isMode, settingsOf, type ModeKey } from "./modes";
 import type { GameHooks } from "./games";
@@ -643,6 +643,7 @@ async function endHole(ctx: MutationCtx, match: Doc<"matches">, st: GolfState, c
   else if (ready) await startHole(ctx, (await ctx.db.get(match._id))!, n + 1);
 }
 const NEXT_HOLE_MS = 6000;
+const TRAILING = 3;
 
 export const nextHole = internalMutation({
   args: { id: v.id("matches"), hole: v.number() },
@@ -666,7 +667,16 @@ async function startHole(ctx: MutationCtx, match: Doc<"matches">, n: number) {
   const now = Date.now();
   const collide = settings.collide !== 0;
   const turns = isTurns(match);
-  const rules: Rules = { cap: capOf(course.par), turns, knockFree: true, markR: collide && settings.mark !== 0 ? MARK_R : 0 };
+  const sofar = totals(st, match.players.length);
+  const lead = Math.min(...activeSeats(st, match.players.length).map((seat) => sofar[seat]));
+  const behind = match.players.filter((_, seat) => !st.out.includes(seat) && sofar[seat] - lead >= TRAILING).map((p) => p.userId as string);
+  const rules: Rules = {
+    cap: capOf(course.par),
+    turns,
+    knockFree: true,
+    markR: collide && settings.mark !== 0 ? MARK_R : 0,
+    ...(behind.length ? { behind } : {}),
+  };
   const key = holeKey(match._id, n);
   const worldId = await ctx.db.insert("golfWorlds", { key, startAt: now, awake: false, collide, matchId: match._id, hole: n });
   const order = honors(st, n, match.players.length);

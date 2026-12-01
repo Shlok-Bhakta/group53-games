@@ -1,5 +1,19 @@
 import { describe, expect, test } from "vitest";
-import { blast, canShoot, compile, groundAt, groundUnder, HAZARDS, ICE_S, poseOf, rng, standable, type Power } from "./engine";
+import {
+  blast,
+  canShoot,
+  compile,
+  groundAt,
+  groundUnder,
+  HAZARDS,
+  ICE_S,
+  poseOf,
+  POWERS,
+  rng,
+  SOLO_POWERS,
+  standable,
+  type Power,
+} from "./engine";
 import { datan, datan2, dcos, dexp, dlog, dpow, dsin, hyp } from "./dmath";
 import { courseOf, worldOf } from "./holes";
 import { SANDBOX } from "./sandbox";
@@ -271,6 +285,62 @@ const moved = (s: WorldState, id: string, from: { x: number; y: number }) => hyp
 const evs = (s: WorldState, type: string, id?: string) => s.events.filter((e) => e.ev.type === type && (id === undefined || e.id === id));
 let seq = 100;
 const cmd = (tick: number, by: string, kind: Cmd["kind"], extra: Partial<Cmd> = {}): Cmd => ({ tick, by, seq: seq++, kind, ...extra });
+
+describe("the item pool", () => {
+  const RETIRED: Power[] = ["coffee", "cart", "smoke", "horn", "flash", "elephant"];
+
+  test("boxes give twenty items, and none of the ones that were cut", () => {
+    expect(POWERS).toHaveLength(20);
+    for (const p of RETIRED) expect(POWERS).not.toContain(p);
+    expect(new Set(POWERS).size).toBe(POWERS.length);
+    for (const p of SOLO_POWERS) expect(POWERS).toContain(p);
+  });
+
+  const drawn = (lucky: boolean) => {
+    const hole = courseOf("plains-1")!;
+    const w = worldOf(hole);
+    const got: Power[] = [];
+    for (let k = 0; k < 150; k++) {
+      const s = newWorld(hole, { rules: { cap: 9, turns: false, knockFree: true, markR: 0, behind: lucky ? [`p${k}`] : [] } });
+      applyCmd(s, hole, { tick: 0, by: `p${k}`, seq: 0, kind: "join" });
+      const b = at(s, `p${k}`);
+      Object.assign(b, { x: hole.boxes[0].x, y: hole.boxes[0].y + 2, vx: 0, vy: -6, mode: "roll" });
+      for (let i = 0; i < TPS && b.bag.length === 0; i++) stepWorld(s, w);
+      got.push(b.bag[0]);
+    }
+    return got;
+  };
+  const SABOTAGE: Power[] = ["missile", "swap", "laser", "storm", "freeze", "railgun", "pistol"];
+  const share = (items: Power[]) => items.filter((p) => SABOTAGE.includes(p)).length / items.length;
+
+  test("whoever's trailing draws catch-up items far more often", () => {
+    const even = drawn(false),
+      behind = drawn(true);
+    expect(even.every(Boolean) && behind.every(Boolean)).toBe(true);
+    expect(share(behind)).toBeGreaterThan(share(even) + 0.12);
+    expect(new Set(even).size).toBeGreaterThan(12);
+  });
+
+  test("Swap trades places with the ball nearest the cup, and only if it's ahead", () => {
+    const s = crowd(["a", "b", "c"], { a: ["swap"], c: ["swap"] }, [52, 40, 46]);
+    advance(s, W, 30, [cmd(5, "a", "use", { i: 0 })]);
+    expect([at(s, "a").x, at(s, "b").x, at(s, "c").x]).toEqual([40, 52, 46]);
+    expect(at(s, "a").bag).toEqual([]);
+    expect(at(s, "b").rest).toEqual({ x: 52, y: 61 });
+    advance(s, W, 60, [cmd(40, "a", "use", { i: 0 })]);
+    const ahead = crowd(["a", "b"], { a: ["swap"] }, [40, 52]);
+    advance(ahead, W, 30, [cmd(5, "a", "use", { i: 0 })]);
+    expect([at(ahead, "a").x, at(ahead, "b").x]).toEqual([40, 52]);
+    expect(at(ahead, "a").bag).toEqual(["swap"]);
+    expect(evs(ahead, "fizzle", "a")).toHaveLength(1);
+  });
+
+  test("an Electromagnet keeps a Swap off you", () => {
+    const s = crowd(["a", "b", "c"], { a: ["swap"], b: ["shield"] }, [52, 40, 46]);
+    advance(s, W, 30, [cmd(2, "b", "use", { i: 0 }), cmd(5, "a", "use", { i: 0 })]);
+    expect([at(s, "a").x, at(s, "b").x, at(s, "c").x]).toEqual([46, 40, 52]);
+  });
+});
 
 describe("Super Battle Golf's items, on other players", () => {
   test("a Rocket Launcher homes in on the nearest player and throws them", () => {

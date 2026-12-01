@@ -16,7 +16,7 @@ export function golfRules(mode: ModeKey, s: Settings): string[] {
     `Take par plus four and you pick up. Your ball's done once it's in; watch everyone else finish.`,
     s.boxes === 0
       ? "No item boxes this game."
-      : `Roll through a box for an item. You hold three, and ${live ? "they" : "whatever you hold"} come with you to the next hole. Use them before your shot${live ? "" : " on your turn"}.`,
+      : `Roll through a box for an item. You hold three, and ${live ? "they" : "whatever you hold"} come with you to the next hole. Use them before your shot${live ? "" : " on your turn"}; the menu says what each one does. Three or more strokes behind the leader, your boxes lean toward the ones that hit other players.`,
     hits
       ? `Balls knock into each other, and a hard hit steals an item. Getting knocked never costs you a stroke, but knocked off the course you drop where you went out, not where you were.${s.mark !== 0 ? " Balls sitting close to the cup are marked, so nobody can knock them away (items still can)." : ""}`
       : "Balls roll straight through each other this game. Items still reach other players.",

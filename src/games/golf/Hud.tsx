@@ -1,4 +1,4 @@
-import type { Ref } from "react";
+import { useEffect, useRef, useState, type Ref } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { CaretLeftIcon, CornersInIcon, CornersOutIcon, FlagPennantIcon, GolfIcon, ListIcon, XIcon } from "@phosphor-icons/react";
 import { BAG_SIZE, type Course, type Power } from "../../../convex/golf/engine";
@@ -142,6 +142,22 @@ export function TargetHint({ target, onCancel }: { target: Target | null; onCanc
   );
 }
 
+const FOUND_MS = 5000;
+function useFound(bag: Power[]) {
+  const [found, setFound] = useState<Power | null>(null);
+  const held = useRef(bag.length);
+  const newest = bag.at(-1);
+  useEffect(() => {
+    const grew = bag.length > held.current;
+    held.current = bag.length;
+    if (!grew || !newest) return;
+    setFound(newest);
+    const timer = setTimeout(() => setFound(null), FOUND_MS);
+    return () => clearTimeout(timer);
+  }, [bag.length, newest]);
+  return found;
+}
+
 export function Dock({
   ref,
   hud,
@@ -169,6 +185,7 @@ export function Dock({
   onOverview: () => void;
   onReset: () => void;
 }) {
+  const found = useFound(hud.bag);
   return (
     <div
       ref={ref}
@@ -214,7 +231,7 @@ export function Dock({
       >
         {hud.slow && <span className="block truncate">Slow connection</span>}
         {hud.status && <span className="block truncate">{hud.status}</span>}
-        {hud.armed && <span className="block truncate">{ITEMS[hud.armed].name} next shot</span>}
+        {(hud.armed ?? found) && <span className="line-clamp-2">{ITEMS[(hud.armed ?? found)!].does}</span>}
       </span>
       {hud.mode === "roll" && (hud.shot === "brake" || hud.shot === "jump") ? (
         <Button size="xl" onPointerDown={onRolling} className="border-0 px-5 font-display text-callout shadow-md">

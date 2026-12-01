@@ -150,7 +150,8 @@ export type Power =
   | "freeze"
   | "flash"
   | "storm"
-  | "honey";
+  | "honey"
+  | "swap";
 export const SOLO_POWERS: Power[] = [
   "rocket",
   "ghost",
@@ -161,17 +162,29 @@ export const SOLO_POWERS: Power[] = [
   "jump",
   "bouncy",
   "spring",
-  "cart",
   "jumbo",
-  "smoke",
   "laser",
   "mine",
   "railgun",
-  "coffee",
 ];
-export const POWERS: Power[] = [...SOLO_POWERS, "missile", "horn", "pistol", "elephant", "shield", "freeze", "flash", "storm", "honey"];
+export const POWERS: Power[] = [...SOLO_POWERS, "missile", "pistol", "shield", "freeze", "storm", "honey", "swap"];
+const CATCH_UP: Power[] = [
+  "rocket",
+  "jump",
+  "magnet",
+  "bigcup",
+  "mulligan",
+  "missile",
+  "swap",
+  "laser",
+  "storm",
+  "freeze",
+  "railgun",
+  "pistol",
+];
+const LUCKY = 0.7;
 export const BAG_SIZE = 3;
-export const INSTANT: Power[] = ["mulligan", "bigcup", "coffee", "shield", "missile", "horn", "flash"];
+export const INSTANT: Power[] = ["mulligan", "bigcup", "coffee", "shield", "missile", "horn", "flash", "swap"];
 const WORLD_ONLY_TARGETED: Power[] = ["storm", "pistol", "elephant"];
 export const TARGETED: Power[] = ["laser", "mine", "railgun", "freeze", "storm", "pistol", "elephant", "honey"];
 export const SHIELD_S = 7;
@@ -272,6 +285,7 @@ export type Sim = {
   knockFree: boolean;
   safe: Vec;
   tilt: Vec;
+  lucky: boolean;
 };
 
 export const v = (x: number, y: number): Vec => ({ x, y });
@@ -468,6 +482,7 @@ export function newSim(course: Course, seed = 53): Sim {
     knockFree: false,
     safe: { ...course.tee },
     tilt: v(0, 0),
+    lucky: false,
     gone: course.bumpers.map(() => false),
     mines: (course.mines ?? []).map((m) => ({ ...m, live: true })),
     strikes: [],
@@ -518,7 +533,7 @@ export function activate(sim: Sim, i: number) {
   const p = sim.bag[i];
   if (!p) return;
   if (sim.mode !== "aim" || TARGETED.includes(p)) return;
-  if (p === "missile" || p === "horn" || p === "flash") return;
+  if (p === "missile" || p === "horn" || p === "flash" || p === "swap") return;
   if (p === "coffee" || p === "shield") {
     sim.bag.splice(i, 1);
     if (p === "coffee") sim.coffeeUntil = sim.t + COFFEE_S;
@@ -978,8 +993,11 @@ export function stepBall(sim: Sim, world: World, dt = DT) {
     if (sim.boxes[i] || sim.z > TOUCHING || len(sim.x - b.x, sim.y - b.y) > 1.1) return;
     if (sim.bag.length >= BAG_SIZE) return;
     sim.boxes[i] = true;
-    const r = rng(sim.seed * 977 + i * 131 + sim.strokes * 7 + Math.round(sim.t * 240))();
-    const pool = c.powers?.length ? c.powers : sim.multi ? POWERS : SOLO_POWERS;
+    const draw = rng(sim.seed * 977 + i * 131 + sim.strokes * 7 + Math.round(sim.t * 240));
+    const r = draw();
+    const all = c.powers?.length ? c.powers : sim.multi ? POWERS : SOLO_POWERS;
+    const kind = sim.lucky ? all.filter((p) => CATCH_UP.includes(p)) : [];
+    const pool = kind.length && draw() < LUCKY ? kind : all;
     const item = pool[Math.floor(r * pool.length)];
     sim.bag.push(item);
     sim.events.push({ type: "box", x: b.x, y: b.y, power: 1, item });
