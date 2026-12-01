@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import { generateHole, problems } from "./gen";
+import { botLine, generateHole, problems } from "./gen";
 
 describe("generated holes", () => {
   const cases = [
@@ -30,6 +30,8 @@ describe("generated holes", () => {
       if (o.style === 1) expect(c.greens.every((g) => g.rim === false)).toBe(true);
       if (o.style === 0) expect(c.greens.every((g) => g.rim !== false)).toBe(true);
       expect(generateHole(o)).toEqual(c);
+      const line = botLine(c).flat();
+      expect(c.boxes.filter((b) => line.some((p) => p.x === b.x && p.y === b.y)).length).toBeGreaterThanOrEqual(1);
     }, 60_000);
 
   test("a course's holes aren't all the same shape", () => {

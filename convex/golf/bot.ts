@@ -1,4 +1,4 @@
-import type { Course, World } from "./engine";
+import type { Course, Vec, World } from "./engine";
 import { datan2, hyp } from "./dmath";
 import { distanceField, type Field } from "./distance";
 import { advance, applyCmd, newWorld, pack, TPS, unpack, type Packed, type Rules, type WorldState } from "./world";
@@ -6,6 +6,24 @@ import { advance, applyCmd, newWorld, pack, TPS, unpack, type Packed, type Rules
 const MAX_ROLL_S = 12;
 
 export type Try = { a: number; p: number; score: number; sunk: boolean };
+export type Shot = { from: Packed; a: number; p: number };
+const BOT = "bot";
+const TRAIL_EVERY = 8;
+const ON_THE_GROUND = 0.15;
+
+export function trailOf(w: World, { from, a, p }: Shot): Vec[] {
+  const s = unpack(from);
+  applyCmd(s, w.course, { tick: s.tick, by: BOT, seq: 1, kind: "shot", a, p });
+  const pts: Vec[] = [];
+  const end = s.tick + MAX_ROLL_S * TPS;
+  while (s.tick < end) {
+    advance(s, w, s.tick + TRAIL_EVERY, []);
+    const b = s.balls.find((x) => x.id === BOT);
+    if (!b || b.mode !== "roll") break;
+    if (b.z <= ON_THE_GROUND) pts.push({ x: b.x, y: b.y });
+  }
+  return pts;
+}
 
 export function tryShot(w: World, from: Packed, id: string, a: number, p: number) {
   const s = unpack(from);
@@ -61,20 +79,21 @@ export function bestShot(
 export function playHole(
   c: Course,
   w: World,
-  opts: { limit?: number; shaky?: (k: number) => number; angles?: number; powers?: number[] } = {},
+  opts: { limit?: number; shaky?: (k: number) => number; angles?: number; powers?: number[]; onShot?: (shot: Shot) => void } = {},
 ) {
   const limit = opts.limit ?? 8;
   const field = distanceField(c, w);
   const rules: Rules = { cap: 99, turns: false, knockFree: false, markR: 0 };
   let s: WorldState = newWorld(c, { rules });
-  applyCmd(s, c, { tick: 0, by: "bot", seq: 0, kind: "join" });
+  applyCmd(s, c, { tick: 0, by: BOT, seq: 0, kind: "join" });
   for (let stroke = 1; stroke <= limit; stroke++) {
     const from = pack(s);
-    const shot = bestShot(w, from, "bot", field, opts);
+    const shot = bestShot(w, from, BOT, field, opts);
     if (!shot) return null;
     const a = shot.a + (opts.shaky ? opts.shaky(0) * 0.08 : 0),
       p = Math.min(1, Math.max(0.05, shot.p * (1 + (opts.shaky ? opts.shaky(1) * 0.08 : 0))));
-    const r = tryShot(w, from, "bot", a, p);
+    opts.onShot?.({ from, a, p });
+    const r = tryShot(w, from, BOT, a, p);
     if (r.sunk) return stroke;
     s = r.s;
     if (!s.balls.length) return null;

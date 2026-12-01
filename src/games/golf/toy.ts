@@ -765,6 +765,85 @@ function drawPad(ctx: Ctx, poly: Vec[], dir: Vec, kind: "boost" | "ramp", t: num
   ctx.restore();
 }
 
+function chevron(ctx: Ctx, x: number, y: number, angle: number) {
+  const cs = Math.cos(angle),
+    sn = Math.sin(angle);
+  const at = (u: number, w: number) => [x + u * cs - w * sn, y + u * sn + w * cs] as const;
+  ctx.beginPath();
+  ctx.moveTo(...at(-0.2, -0.36));
+  ctx.lineTo(...at(0.2, 0));
+  ctx.lineTo(...at(-0.2, 0.36));
+  ctx.stroke();
+}
+
+const fallLines = (ctx: Ctx) => {
+  ctx.strokeStyle = FX.fallLine;
+  ctx.lineWidth = 0.15;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+};
+const chevronGap = (strength: number) => Math.max(1.2, Math.min(2.2, 2.6 - Math.abs(strength) * 0.16));
+
+function drawSlope(ctx: Ctx, poly: Vec[], dir: Vec, strength: number) {
+  const l = Math.hypot(dir.x, dir.y) || 1;
+  const dx = dir.x / l,
+    dy = dir.y / l;
+  let u0 = Infinity,
+    u1 = -Infinity,
+    w0 = Infinity,
+    w1 = -Infinity;
+  for (const p of poly) {
+    const u = p.x * dx + p.y * dy,
+      w = -p.x * dy + p.y * dx;
+    u0 = Math.min(u0, u);
+    u1 = Math.max(u1, u);
+    w0 = Math.min(w0, w);
+    w1 = Math.max(w1, w);
+  }
+  const wm = (w0 + w1) / 2;
+  const shade = ctx.createLinearGradient(u0 * dx - wm * dy, u0 * dy + wm * dx, u1 * dx - wm * dy, u1 * dy + wm * dx);
+  shade.addColorStop(0, FX.uphill);
+  shade.addColorStop(0.5, FX.uphillFade);
+  shade.addColorStop(0.5, FX.downhillFade);
+  shade.addColorStop(1, FX.downhill);
+  ctx.save();
+  path(ctx, poly);
+  ctx.fillStyle = shade;
+  ctx.fill();
+  ctx.clip();
+  fallLines(ctx);
+  const gap = chevronGap(strength);
+  const angle = Math.atan2(dy, dx);
+  let row = 0;
+  for (let u = u0 + gap / 2; u < u1; u += gap, row++)
+    for (let w = w0 + (row % 2 ? gap : gap / 2); w < w1; w += gap) chevron(ctx, u * dx - w * dy, u * dy + w * dx, angle);
+  ctx.restore();
+}
+
+function drawMound(ctx: Ctx, center: Vec, radius: number, strength: number) {
+  const hill = strength > 0;
+  const shade = ctx.createRadialGradient(center.x, center.y, 0, center.x, center.y, radius);
+  shade.addColorStop(0, hill ? FX.uphill : FX.downhill);
+  shade.addColorStop(0.55, hill ? FX.uphillFade : FX.downhillFade);
+  shade.addColorStop(0.55, hill ? FX.downhillFade : FX.uphillFade);
+  shade.addColorStop(0.85, hill ? FX.downhill : FX.uphill);
+  shade.addColorStop(1, hill ? FX.downhillFade : FX.uphillFade);
+  ctx.save();
+  circ(ctx, center.x, center.y, radius);
+  ctx.fillStyle = shade;
+  ctx.fill();
+  fallLines(ctx);
+  const gap = chevronGap(strength);
+  for (let ring = radius * 0.55; ring > 0.6; ring -= gap) {
+    const n = Math.max(4, Math.round((Math.PI * 2 * ring) / gap));
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * Math.PI * 2 + ring;
+      chevron(ctx, center.x + Math.cos(a) * ring, center.y + Math.sin(a) * ring, hill ? a : a + Math.PI);
+    }
+  }
+  ctx.restore();
+}
+
 function drawMine(ctx: Ctx, at: Vec, t: number) {
   circ(ctx, at.x, at.y, 0.55);
   ctx.fillStyle = C.mine;
@@ -921,6 +1000,8 @@ function drawScene(ctx: Ctx, f: Frame) {
     } else if (z.kind === "bridge") drawBridge(ctx, z.poly);
     else if (z.kind === "ice") drawIce(ctx, z.poly, Math.round(z.poly[0].x * 7));
     else if (z.kind === "boost" || z.kind === "ramp") drawPad(ctx, z.poly, z.dir, z.kind, t);
+    else if (z.kind === "slope") drawSlope(ctx, z.poly, z.dir, z.strength);
+    else if (z.kind === "mound") drawMound(ctx, z.center, z.radius, z.strength);
   }
   if (!c.open) ctx.restore();
   ctx.globalAlpha = intro;

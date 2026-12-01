@@ -17,7 +17,7 @@ export function golfRules(mode: ModeKey, s: Settings): string[] {
       ? "No item boxes this game."
       : `Roll through a box for an item. You hold three, and ${live ? "they" : "whatever you hold"} come with you to the next hole. Use them before your shot${live ? "" : " on your turn"}.`,
     hits
-      ? `Balls knock into each other. Getting knocked never costs you a stroke: knocked into the water, you go back where you were.${s.mark !== 0 ? " Balls sitting close to the cup are marked, so nobody can knock them away (items still can)." : ""}`
+      ? `Balls knock into each other, and a hard hit steals an item. Getting knocked never costs you a stroke, but knocked off the course you drop where you went out, not where you were.${s.mark !== 0 ? " Balls sitting close to the cup are marked, so nobody can knock them away (items still can)." : ""}`
       : "Balls roll straight through each other this game. Items still reach other players.",
     ...(live
       ? []

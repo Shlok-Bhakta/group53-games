@@ -211,7 +211,7 @@ export type Ev =
       y: number;
       power: number;
     }
-  | { type: "box"; x: number; y: number; power: number; item: Power }
+  | { type: "box" | "steal" | "robbed"; x: number; y: number; power: number; item: Power }
   | { type: "boom" | "smash" | "mine"; x: number; y: number; power: number }
   | { type: "rail" | "tracer"; x: number; y: number; x2: number; y2: number; power: number };
 
@@ -266,6 +266,7 @@ export type Sim = {
   patches: Patch[];
   knocked: boolean;
   knockFree: boolean;
+  safe: Vec;
 };
 
 export const v = (x: number, y: number): Vec => ({ x, y });
@@ -433,6 +434,7 @@ export function newSim(course: Course, seed = 53): Sim {
     patches: [],
     knocked: false,
     knockFree: false,
+    safe: { ...course.tee },
     gone: course.bumpers.map(() => false),
     mines: (course.mines ?? []).map((m) => ({ ...m, live: true })),
     strikes: [],
@@ -519,10 +521,31 @@ export function blast(sim: Sim, x: number, y: number, speed: number) {
   sim.vy = (d < 0.05 ? dsin(a) : dy / d) * speed;
   sim.vz = 8;
   sim.z = 0.02;
-  if (sim.mode === "aim") {
-    sim.knocked = true;
-    setMode(sim, "roll");
+  if (sim.mode === "aim") knock(sim);
+}
+
+export function knock(sim: Sim) {
+  sim.knocked = true;
+  sim.rest = { x: sim.x, y: sim.y };
+  sim.safe = { x: sim.x, y: sim.y };
+  setMode(sim, "roll");
+}
+
+const SAFE_STEP = 0.5;
+const SAFE_PAD = BALL_R * 1.6;
+const AROUND = [v(0, 0), v(SAFE_PAD, 0), v(-SAFE_PAD, 0), v(0, SAFE_PAD), v(0, -SAFE_PAD)];
+export function standable(world: World, p: Vec) {
+  const c = world.course;
+  for (const o of AROUND) if (HAZARDS.includes(groundAt(world, { x: p.x + o.x, y: p.y + o.y }))) return false;
+  for (const s of nearSegs(world, p.x, p.y)) {
+    const q = closest(p, s.a, s.b);
+    if (hyp(p.x - q.x, p.y - q.y) < s.r + SAFE_PAD) return false;
   }
+  for (const bl of c.blocks) if (!bl.roof && inPoly(p, bl.poly)) return false;
+  for (const b of c.bumpers) if (hyp(p.x - b.at.x, p.y - b.at.y) < b.r + SAFE_PAD) return false;
+  for (const pr of c.props) if (pr.solid && hyp(p.x - pr.at.x, p.y - pr.at.y) < pr.r + SAFE_PAD) return false;
+  for (const k of [c.cup, ...(c.cups ?? [])]) if (hyp(p.x - k.x, p.y - k.y) < CUP_R * 2) return false;
+  return true;
 }
 
 export function fireTargeted(sim: Sim, course: Course, i: number, at: Vec) {
@@ -609,6 +632,7 @@ function hazard(sim: Sim, g: Ground) {
   sim.r = BALL_R;
   sim.cartT = 0;
   if (!(sim.knockFree && sim.knocked)) sim.strokes++;
+  if (sim.knocked) sim.rest = { ...sim.safe };
   sim.vx = sim.vy = sim.vz = 0;
   setMode(sim, "out");
   sim.events.push({ type: "splash", x: sim.x, y: sim.y, power: 1 });
@@ -877,6 +901,8 @@ export function stepBall(sim: Sim, world: World, dt = DT) {
     sim.vx *= cap / sp;
     sim.vy *= cap / sp;
   }
+
+  if (sim.knocked && hyp(sim.x - sim.safe.x, sim.y - sim.safe.y) >= SAFE_STEP && standable(world, sim)) sim.safe = { x: sim.x, y: sim.y };
 
   c.boxes.forEach((b, i) => {
     if (sim.boxes[i] || sim.z > TOUCHING || len(sim.x - b.x, sim.y - b.y) > 1.1) return;

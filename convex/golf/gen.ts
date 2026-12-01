@@ -16,13 +16,14 @@ import {
   type Vec,
   type Wall,
   type WallStyle,
+  type World,
   type Zone,
 } from "./engine";
 import { datan2, dcos, dsin, hyp } from "./dmath";
 import { blob, circle, rect } from "./shapes";
 import { withTees } from "./holes";
 import { distanceField, reachable } from "./distance";
-import { playHole } from "./bot";
+import { playHole, trailOf, type Shot } from "./bot";
 
 export type GenOpts = { seed: number; n: number; terrain: number; style: number; hazards: number };
 type Rand = { r: () => number; R: (a: number, b: number) => number; pick: <T>(xs: readonly T[]) => T; chance: (p: number) => boolean };
@@ -1342,8 +1343,8 @@ function fairwayHole(rand: Rand, o: GenOpts, len: number, ice: boolean, budget: 
   return { c: framed(clipZones(course)), ramps: false };
 }
 
-export function problems(c: Course, ramps = false): string | null {
-  const w = compile(c);
+const playable = (g: Ground) => !HAZARDS.includes(g);
+function survey(c: Course, w: World) {
   const ground = (p: Vec) => groundAt(w, p);
   const onBoard = (p: Vec) => {
     let n = 0;
@@ -1359,7 +1360,93 @@ export function problems(c: Course, ramps = false): string | null {
     }
     return d;
   };
-  const playable = (g: Ground) => !HAZARDS.includes(g);
+  const holdsBox = (p: Vec) => {
+    const g = ground(p);
+    if (!onBoard(p) || !playable(g) || g === "sand" || ((g === "snow" || g === "ice") && c.surface !== "snow")) return false;
+    return wallDist(p) >= BOX_FROM_WALL;
+  };
+  return { ground, onBoard, wallDist, holdsBox };
+}
+
+const BOX_FROM_WALL = 1;
+const ROW_GAP = [2, 1.7];
+const ROWS_APART = 5;
+const ROWS_ACROSS = 10;
+const MOST_ROWS = 4;
+const ROLLS = [
+  { shortest: 6, from: 0.2, to: 0.85 },
+  { shortest: 2.5, from: 0.05, to: 0.95 },
+];
+const far = (p: Vec, others: Vec[], d: number) => others.every((q) => hyp(p.x - q.x, p.y - q.y) >= d);
+
+function shakyRound(c: Course, w: World, hands: number, onShot?: (shot: Shot) => void) {
+  const r = rng(hands * 7919 + c.tee.x * 13);
+  return playHole(c, w, { limit: 9, shaky: () => r() * 2 - 1, angles: 24, powers: [0.14, 0.24, 0.36, 0.5, 0.66, 0.84, 1], onShot });
+}
+
+export function botLine(c: Course): Vec[][] {
+  const w = compile(c);
+  const shots: Shot[] = [];
+  shakyRound(c, w, 1, (shot) => shots.push(shot));
+  return shots.map((shot) => trailOf(w, shot));
+}
+
+function boxesOnLine(c: Course, shots: Shot[]): Vec[] {
+  const w = compile(c);
+  const lines = shots.map((shot) => trailOf(w, shot));
+  const { holdsBox } = survey(c, w);
+  const pads = c.zones.filter((z) => z.kind === "boost" || z.kind === "ramp");
+  const keepOff = [
+    ...[c.tee, ...(c.tees ?? [])].map((at) => ({ at, r: 3.5 })),
+    { at: c.cup, r: 2.6 },
+    ...c.bumpers.map((b) => ({ at: b.at, r: b.r + 1.3 })),
+    ...(c.mines ?? []).map((at) => ({ at, r: 1.9 })),
+    ...c.movers.map((m) =>
+      m.kind === "spinner"
+        ? { at: m.at, r: m.L + 1.2 }
+        : m.kind === "windmill"
+          ? { at: m.hub, r: m.L + 1.2 }
+          : { at: v((m.a.x + m.b.x) / 2, (m.a.y + m.b.y) / 2), r: hyp(m.b.x - m.a.x, m.b.y - m.a.y) / 2 + hyp(m.size.x, m.size.y) / 2 + 1 },
+    ),
+  ];
+  const fits = (p: Vec) =>
+    holdsBox(p) && keepOff.every((k) => hyp(p.x - k.at.x, p.y - k.at.y) >= k.r) && !pads.some((z) => inPoly(p, z.poly));
+  const apart = Math.max(ROWS_APART, (c.w + c.h) / ROWS_ACROSS);
+  const out: Vec[] = [];
+  let rows = 0;
+  for (const roll of ROLLS) {
+    if (rows > 0) break;
+    for (const line of lines) {
+      if (rows >= MOST_ROWS || line.length < 3) continue;
+      const run = [0];
+      for (let i = 1; i < line.length; i++) run.push(run[i - 1] + hyp(line[i].x - line[i - 1].x, line[i].y - line[i - 1].y));
+      const total = run[run.length - 1];
+      if (total < roll.shortest) continue;
+      const order = line
+        .map((_, i) => i)
+        .filter((i) => i > 0 && i < line.length - 1 && run[i] > total * roll.from && run[i] < total * roll.to)
+        .sort((i, j) => Math.abs(run[i] / total - 0.5) - Math.abs(run[j] / total - 0.5) || i - j);
+      const at = order.find((i) => fits(line[i]) && far(line[i], out, apart));
+      if (at === undefined) continue;
+      const mid = line[at];
+      const dx = line[at + 1].x - line[at - 1].x,
+        dy = line[at + 1].y - line[at - 1].y,
+        d = hyp(dx, dy) || 1;
+      out.push(mid);
+      for (const side of [-1, 1]) {
+        const spot = ROW_GAP.map((gap) => v(mid.x - (dy / d) * gap * side, mid.y + (dx / d) * gap * side)).find(fits);
+        if (spot) out.push(spot);
+      }
+      rows++;
+    }
+  }
+  for (const p of c.boxes) if (far(p, out, 3)) out.push(p);
+  return out;
+}
+
+export function problems(c: Course, ramps = false): string | null {
+  const w = compile(c);
+  const { ground, onBoard, wallDist } = survey(c, w);
   if (!onBoard(c.tee) || !playable(ground(c.tee))) return "tee off the board";
   if (!onBoard(c.cup) || !playable(ground(c.cup))) return "cup off the board";
   if (["sand", "snow", "ice", "water"].includes(ground(c.cup))) return "cup in a hazard";
@@ -1416,12 +1503,12 @@ function edgesCross(a: Vec[], b: Vec[]) {
   return false;
 }
 
-function judge(c: Course): number | null {
+function judge(c: Course): { par: number; shots: Shot[] } | null {
   const w = compile(c);
   const runs: number[] = [];
+  const shots: Shot[] = [];
   for (const sd of [1, 2, 3, 4]) {
-    const r = rng(sd * 7919 + c.tee.x * 13);
-    const n = playHole(c, w, { limit: 9, shaky: () => r() * 2 - 1, angles: 24, powers: [0.14, 0.24, 0.36, 0.5, 0.66, 0.84, 1] });
+    const n = shakyRound(c, w, sd, sd === 1 ? (shot) => shots.push(shot) : undefined);
     if (n === null && sd < 4) return null;
     runs.push(n ?? 11);
   }
@@ -1431,7 +1518,7 @@ function judge(c: Course): number | null {
   const length = distanceField(c, w)(c.tee.x, c.tee.y);
   const most = fair ? Math.ceil(length / 60) + 3 : Math.ceil(length / 9) + 1;
   if (avg > most + 1.5) return null;
-  return Math.max(2, Math.min(fair ? 7 : 6, most, Math.round(avg)));
+  return { par: Math.max(2, Math.min(fair ? 7 : 6, most, Math.round(avg))), shots };
 }
 
 const idOf = (o: GenOpts) => `gen-${o.seed}-${o.n}-t${o.terrain}s${o.style}h${o.hazards}`;
@@ -1456,13 +1543,13 @@ export function generateHole(o: GenOpts, debug?: (msg: string) => void): Course 
       debug?.(`${c.name}: ${why}`);
       continue;
     }
-    const par = judge(c);
-    if (par === null) {
+    const judged = judge(c);
+    if (judged === null) {
       debug?.(`${c.name}: the bot couldn't play it`);
       continue;
     }
     debug?.(`kept ${kind} on attempt ${attempt + 1}`);
-    return { ...c, par, id: idOf(o) };
+    return { ...c, par: judged.par, id: idOf(o), boxes: boxesOnLine(c, judged.shots) };
   }
   return fallback(o);
 }

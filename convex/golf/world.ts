@@ -1,5 +1,6 @@
 import {
   activate,
+  BAG_SIZE,
   BALL_R,
   blast,
   BLIND_S,
@@ -10,6 +11,7 @@ import {
   fireTargeted,
   FREEZE_S,
   hop,
+  knock,
   landStrikes,
   newSim,
   rng,
@@ -38,6 +40,7 @@ export const PISTOL = { range: 22, hit: 18, stun: 3 };
 export const ELEPHANT = { range: 16, hit: 30, stun: 2, recoil: 16 };
 export const STORM = { r: 5, life: 7, every: 0.8, bolt: 1.8, hit: 15, stun: 1.5 };
 export const FREEZE_R = 4.2;
+const STEAL_SPEED = 8;
 
 export type CmdKind = "join" | "leave" | "shot" | "use" | "fire" | "hop" | "brake" | "reset" | "turn" | "pickup";
 export type Cmd = {
@@ -464,16 +467,20 @@ function collideBalls(s: WorldState, c: Course) {
       a.vy -= (imp / ma) * ny;
       b.vx += (imp / mb) * nx;
       b.vy += (imp / mb) * ny;
-      for (const o of [a, b]) {
-        if (o.mode === "aim") {
-          o.rest = { x: o.x, y: o.y };
-          o.knocked = true;
-          setMode(o, "roll");
-        }
-      }
+      if (-vn >= STEAL_SPEED) steal(s, a.mode === "aim" ? b : a, a.mode === "aim" ? a : b.mode === "aim" ? b : null);
+      for (const o of [a, b]) if (o.mode === "aim") knock(o);
       s.events.push({ tick: s.tick, id: a.id, ev: { type: "clack", x: a.x + nx * a.r, y: a.y + ny * a.r, power: Math.min(1, -vn / 32) } });
     }
   }
+}
+
+function steal(s: WorldState, thief: Ball, from: Ball | null) {
+  if (!from || !from.bag.length || thief.bag.length >= BAG_SIZE || shielded(from, T(s))) return;
+  const i = Math.floor(rng(s.seed * 131 + s.tick * 31)() * from.bag.length);
+  const [item] = from.bag.splice(i, 1);
+  thief.bag.push(item);
+  s.events.push({ tick: s.tick, id: thief.id, ev: { type: "steal", x: from.x, y: from.y, power: 1, item } });
+  s.events.push({ tick: s.tick, id: from.id, ev: { type: "robbed", x: from.x, y: from.y, power: 1, item } });
 }
 
 export function stepWorld(s: WorldState, w: World) {
@@ -627,6 +634,7 @@ export function unpack(p: Packed): WorldState {
     b.carry ??= null;
     b.knocked ??= false;
     b.knockFree ??= false;
+    b.safe ??= { x: b.rest.x, y: b.rest.y };
     link(s, b);
     s.balls.push(b);
   }
