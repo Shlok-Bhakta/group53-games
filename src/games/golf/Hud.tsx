@@ -132,7 +132,7 @@ const WIND_NAMES: [number, string][] = [
   [0, "Breeze"],
 ];
 const COMPASS = ["east", "south-east", "south", "south-west", "west", "north-west", "north", "north-east"];
-export function WindVane({ wind }: { wind: Wind }) {
+export function WindVane({ wind, lowered }: { wind: Wind; lowered: boolean }) {
   const turn = Math.atan2(wind.dir.y, wind.dir.x);
   const name = WIND_NAMES.find(([from]) => wind.strength >= from)![1];
   const toward = COMPASS[((Math.round(turn / (Math.PI / 4)) % 8) + 8) % 8];
@@ -141,8 +141,11 @@ export function WindVane({ wind }: { wind: Wind }) {
       role="img"
       aria-label={`${name}, blowing ${toward}`}
       className={cn(
-        "absolute left-3 top-[calc(var(--safe-top)+92px)] z-10 gap-1.5 py-1.5 pl-2.5 pr-3 font-display text-footnote",
-        "phone-landscape:top-[max(12px,var(--safe-top))] phone-landscape:left-[calc(max(12px,var(--safe-left))+var(--rail-width)+8px)]",
+        "absolute left-3 z-10 gap-1.5 py-1.5 pl-2.5 pr-3 font-display text-footnote transition-[top] duration-200",
+        "phone-landscape:left-[calc(max(12px,var(--safe-left))+var(--rail-width)+8px)]",
+        lowered
+          ? "top-[calc(var(--safe-top)+148px)] phone-landscape:top-[calc(max(12px,var(--safe-top))+56px)]"
+          : "top-[calc(var(--safe-top)+92px)] phone-landscape:top-[max(12px,var(--safe-top))]",
       )}
     >
       <ArrowRightIcon size={18} weight="bold" style={{ transform: `rotate(${turn}rad)` }} />
