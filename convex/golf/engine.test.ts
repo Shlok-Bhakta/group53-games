@@ -7,6 +7,8 @@ import {
   activate,
   compile,
   groundAt,
+  inPoly,
+  rng,
   newSim,
   poseOf,
   shoot,
@@ -18,6 +20,8 @@ import {
   type World,
 } from "./engine";
 import { BUMPER_PLAINS } from "./plains";
+import { COLD_START } from "./coldstart";
+import { SANDBOX } from "./sandbox";
 
 const settle = (sim: Sim, world: World, seconds = 40) => {
   for (let i = 0; i < seconds / DT && (sim.mode === "roll" || sim.mode === "out"); i++) step(sim, world);
@@ -251,5 +255,35 @@ describe("the shape of the ground", () => {
     });
     expect(fly(hill, 1).top).toBeGreaterThan(0.02);
     expect(fly(hill, 0.5).top).toBeLessThan(0.02);
+  });
+});
+
+describe("the ground under a ball", () => {
+  const plainly = (c: Course, p: { x: number; y: number }): Ground => {
+    for (let i = c.zones.length - 1; i >= 0; i--) {
+      const z = c.zones[i];
+      if (z.kind in DECEL && inPoly(p, z.poly)) return z.kind as Ground;
+    }
+    let inside = false;
+    for (const g of c.greens) if (inPoly(p, g.poly)) inside = !inside;
+    return inside ? (c.surface ?? "green") : c.off;
+  };
+
+  test("the per-cell cache answers exactly what checking every zone and board would, the second time too", () => {
+    const islands = plain({
+      greens: [{ poly: box(5, 5, 25, 65) }, { poly: box(12, 30, 18, 36) }],
+      zones: [
+        { kind: "water", poly: box(5, 40, 25, 44.5) },
+        { kind: "bridge", poly: box(13.2, 39, 16.8, 45.5) },
+        { kind: "sand", poly: [v(7, 12), v(11.3, 10.1), v(12.6, 15.4), v(8.2, 17.7)] },
+      ],
+    });
+    for (const c of [islands, SANDBOX, ...BUMPER_PLAINS, ...COLD_START]) {
+      const world = compile(c);
+      const r = rng(c.w * 31 + c.h);
+      const spots = Array.from({ length: 3000 }, () => ({ x: -2 + r() * (c.w + 4), y: -2 + r() * (c.h + 4) }));
+      for (let pass = 0; pass < 2; pass++)
+        for (const p of spots) expect(groundAt(world, p), `${c.id} at ${p.x},${p.y}`).toBe(plainly(c, p));
+    }
   });
 });

@@ -216,7 +216,11 @@ export type Ev =
   | { type: "rail" | "tracer"; x: number; y: number; x2: number; y2: number; power: number };
 
 type Seg = { a: Vec; b: Vec; r: number; h: number; bounce: number; rim: boolean };
-export type World = { course: Course; segs: Seg[]; cells: Map<number, Seg[]> };
+export type World = { course: Course; segs: Seg[]; cells: Map<number, Seg[]>; ground: Int8Array; gw: number; gh: number };
+const GROUNDS = Object.keys(DECEL) as Ground[];
+const EDGE = -1;
+const UNSEEN = -2;
+const FINE = 2;
 
 const CELL = 4;
 const cellKey = (i: number, j: number) => i * 4096 + j;
@@ -344,11 +348,38 @@ export function compile(course: Course): World {
         else cells.set(k, [s]);
       }
   }
-  return { course, segs, cells };
+  const gw = Math.max(1, Math.ceil(course.w * FINE)),
+    gh = Math.max(1, Math.ceil(course.h * FINE));
+  const ground = new Int8Array(gw * gh).fill(UNSEEN);
+  const outline = (poly: Vec[]) => {
+    for (const [a, b] of edges(poly)) {
+      const n = Math.max(1, Math.ceil(hyp(b.x - a.x, b.y - a.y) * FINE * 2));
+      for (let k = 0; k <= n; k++) {
+        const x = Math.floor((a.x + ((b.x - a.x) * k) / n) * FINE),
+          y = Math.floor((a.y + ((b.y - a.y) * k) / n) * FINE);
+        for (let j = Math.max(0, y - 1); j <= Math.min(gh - 1, y + 1); j++)
+          for (let i = Math.max(0, x - 1); i <= Math.min(gw - 1, x + 1); i++) ground[j * gw + i] = EDGE;
+      }
+    }
+  };
+  for (const z of course.zones) if (z.kind in DECEL) outline(z.poly);
+  for (const g of course.greens) outline(g.poly);
+  return { course, segs, cells, ground, gw, gh };
 }
 
 export function groundAt(world: World, p: Vec): Ground {
-  const c = world.course;
+  const i = Math.floor(p.x * FINE),
+    j = Math.floor(p.y * FINE);
+  if (!(i >= 0 && j >= 0 && i < world.gw && j < world.gh)) return groundOf(world.course, p);
+  const k = j * world.gw + i,
+    known = world.ground[k];
+  if (known >= 0) return GROUNDS[known];
+  const g = groundOf(world.course, p);
+  if (known === UNSEEN) world.ground[k] = GROUNDS.indexOf(g);
+  return g;
+}
+
+function groundOf(c: Course, p: Vec): Ground {
   for (let i = c.zones.length - 1; i >= 0; i--) {
     const z = c.zones[i];
     if (z.kind in DECEL && inPoly(p, z.poly)) return z.kind as Ground;

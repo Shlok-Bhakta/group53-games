@@ -1091,7 +1091,14 @@ const far = (p: Vec, others: Vec[], d: number) => others.every((q) => hyp(p.x - 
 
 function shakyRound(c: Course, w: World, hands: number, onShot?: (shot: Shot) => void) {
   const r = rng(hands * 7919 + c.tee.x * 13);
-  return playHole(c, w, { limit: 9, shaky: () => r() * 2 - 1, angles: 24, powers: [0.14, 0.24, 0.36, 0.5, 0.66, 0.84, 1], onShot });
+  const open = c.surface === "rough" || c.surface === "snow";
+  return playHole(c, w, {
+    limit: 9,
+    shaky: () => r() * 2 - 1,
+    angles: open ? 16 : 24,
+    powers: [0.14, 0.24, 0.36, 0.5, 0.66, 0.84, 1],
+    onShot,
+  });
 }
 
 export function botLine(c: Course): Vec[][] {
@@ -1239,7 +1246,7 @@ function judge(c: Course): { par: number; shots: Shot[] } | string {
   if (avg < 1.34) return "too easy";
   const fair = c.surface === "rough" || c.surface === "snow";
   const length = distanceField(c, w)(c.tee.x, c.tee.y);
-  const most = fair ? Math.ceil(length / 60) + 3 : Math.ceil(length / 9) + 1;
+  const most = fair ? Math.ceil(length / 45) + 3 : Math.ceil(length / 9) + 1;
   if (avg > most + 1.5) return "a slog";
   return { par: Math.max(2, Math.min(fair ? 7 : 6, most, Math.round(avg))), shots };
 }
