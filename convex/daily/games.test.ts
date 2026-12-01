@@ -19,6 +19,7 @@ describe("share texts", () => {
       "Minellion #3\n140 blocks · fell out of the world\n🟧🟪🟪🟦🟪🟧🟪\nhttps://minellion.io",
       { game: "minellion", puzzle: 3, score: 140 },
     ],
+    ["Minellion #25\r\n118 blocks · Y -54 (Ancient City)\r\n🟦🟨🟦⬜🟪🟪🟨\r\nhttps://minellion.io", { game: "minellion", score: 118 }],
     ["Minellion #4\n96 blocks · Nether Y 31 (The Nether)\n🟫🟫⬛🟨🟫⬜🟦\nhttps://minellion.io", { game: "minellion", score: 96 }],
     [
       "Connections\nPuzzle #1258\n🟪🟪🟪🟪\n🟦🟦🟦🟦\n🟨🟨🟨🟨\n🟩🟩🟩🟩",

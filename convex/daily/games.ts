@@ -79,17 +79,16 @@ const krillion: DailyGame = {
   },
 };
 
-const DIG_TIERS = /[🟧🟪🟦🟨⬜🟫⬛]/gu;
 const minellion: DailyGame = {
   key: "minellion",
   name: "Minellion",
   url: "https://minellion.io",
   blurb: "Krillion, but it's Minecraft",
   read: (text) => {
-    const m = text.replace(VS, "").match(/^Minellion #(\d+)[ \t]*\n\s*(\d+) blocks? · .*\n\s*([🟧🟪🟦🟨⬜🟫⬛]+)/mu);
+    const m = text.replace(VS, "").match(/^Minellion #(\d+)[ \t]*\r?\n\s*(\d+) blocks? · .*\r?\n\s*([🟧🟪🟦🟨⬜🟫⬛]+)/mu);
     if (!m) return null;
     const blocks = Number(m[2]);
-    return { puzzle: Number(m[1]), score: blocks, display: String(blocks), solved: true, grid: emojiOf(m[3], DIG_TIERS).join("") };
+    return { puzzle: Number(m[1]), score: blocks, display: String(blocks), solved: true, grid: m[3] };
   },
 };
 

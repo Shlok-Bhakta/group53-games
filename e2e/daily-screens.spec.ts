@@ -58,7 +58,7 @@ for (const scheme of ["dark", "light"] as const) {
     await page
       .getByRole("dialog", { name: "Paste your result" })
       .getByRole("textbox")
-      .fill(minellion(131, "Y -61 (Bedrock)", "🟧🟪🟦🟦🟪🟨🟪"));
+      .fill(minellion(131, "fell out of the world", "🟧🟪🟦🟦🟪🟨🟪"));
     await shot("sheet");
     await page.goto("/daily/scrandle");
     await expect(page.getByRole("list", { name: "Last 30 days" })).toBeVisible();
