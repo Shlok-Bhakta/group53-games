@@ -18,6 +18,7 @@ import {
   type Vec,
   type Wall,
   type WallStyle,
+  type Wind,
   type World,
   type Zone,
 } from "./engine";
@@ -327,6 +328,13 @@ const MENU_CANYON = [
 ];
 
 const MENU: Record<Biome, readonly string[]> = { grass: MENU_MINI, ice: MENU_ICE, canyon: MENU_CANYON };
+
+const WINDS = { often: [0.3, 0.5, 0.7], inTheOpen: 0.2, blows: [2, 2, 4, 4, 6], points: 16 };
+function windFor(rand: Rand, hazards: number, open: boolean): Wind | null {
+  if (!rand.chance(WINDS.often[hazards] + (open ? WINDS.inTheOpen : 0))) return null;
+  const a = (Math.floor(rand.r() * WINDS.points) * Math.PI * 2) / WINDS.points;
+  return { dir: v(Math.round(dcos(a) * 1e6) / 1e6, Math.round(dsin(a) * 1e6) / 1e6), strength: rand.pick(WINDS.blows) };
+}
 
 function scenery(rand: Rand, biome: Biome, at: Vec, r: number): Prop {
   return { kind: rand.chance(0.6) ? "rock" : SCENERY[biome], at: v(at.x, at.y), r, h: 1.4, solid: true, seed: Math.floor(rand.R(1, 999)) };
@@ -649,6 +657,7 @@ function candidate(seed: number, o: GenOpts, kindIndex: number): { c: Course; ra
     }
   }
   placeBoxes(b, len);
+  const wind = windFor(rand, o.hazards, false);
   const floor = o.hazards === 0 ? 1 : 2;
   const thin = !lay.noObstacles && made + (lay.bumpers?.length ? 1 : 0) + (lay.ramps ? 1 : 0) < floor;
   const course: Course = {
@@ -675,6 +684,7 @@ function candidate(seed: number, o: GenOpts, kindIndex: number): { c: Course; ra
     lamps: [],
     boxes: b.boxes,
     mines: b.mines,
+    ...(wind ? { wind } : {}),
   };
   return { c: framed(clipZones(course)), ramps: !!lay.ramps, kind, thin };
 }
@@ -905,7 +915,7 @@ function fairwayHole(rand: Rand, o: GenOpts, len: number, biome: Biome, budget: 
     made++;
   }
   for (let k = 0; k < 12 && made < budget; k++) {
-    const what = rand.pick(["pond", "bunker", "bunker", "green-bunker", "pond", "mound", "wind", "rise", "valley"]);
+    const what = rand.pick(["pond", "bunker", "bunker", "green-bunker", "pond", "mound", "rise", "valley"]);
     if (what === "pond") {
       const s = path[Math.floor(rand.R(0.2, 0.85) * (path.length - 1))];
       const side = rand.pick([-1, 1]),
@@ -960,12 +970,6 @@ function fairwayHole(rand: Rand, o: GenOpts, len: number, biome: Biome, budget: 
       if (!z || i1 <= i0 || zones.some((k) => k.kind === "mound")) continue;
       const radius = Math.min(a.hw, z.hw) + 1.5;
       zones.push({ kind: "mound", poly: pill(a, z, radius), center: v(a.x, a.y), to: v(z.x, z.y), radius, strength: -rand.R(4, 7) });
-      made++;
-    } else if (what === "wind" && o.hazards > 0) {
-      const s = path[Math.floor(rand.R(0.35, 0.7) * (path.length - 1))];
-      if (!clear(s, 2)) continue;
-      const side = rand.pick([-1, 1]);
-      zones.push({ kind: "wind", poly: rect(s.x - 6, s.y - 4, 12, 8), dir: v(-s.dy * side, s.dx * side), strength: rand.R(5, 9) });
       made++;
     }
   }
@@ -1025,6 +1029,7 @@ function fairwayHole(rand: Rand, o: GenOpts, len: number, biome: Biome, budget: 
     taken.push({ c: p, r: 1.5 });
   }
   const off: Ground = biome !== "canyon" && rand.chance(0.65) ? "water" : "oob";
+  const wind = windFor(rand, o.hazards, true);
   const course: Course = {
     id: `gen-${o.seed}-${o.n}`,
     name: nameOf(o, biome),
@@ -1049,6 +1054,7 @@ function fairwayHole(rand: Rand, o: GenOpts, len: number, biome: Biome, budget: 
     lamps: [],
     boxes,
     mines: [],
+    ...(wind ? { wind } : {}),
   };
   void inFair;
   return { c: framed(clipZones(course)), ramps: false, kind: `fairway-${island ? "island" : f.shape}` };

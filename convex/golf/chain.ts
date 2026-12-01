@@ -36,6 +36,7 @@ function placed(c: Course, k: number, by: Vec): Course {
     tee: at(c.tee),
     cup: at(c.cup),
     tees: [],
+    ...(c.wind ? { wind: { ...c.wind, dir: turned(c.wind.dir, k) } } : {}),
     greens: c.greens.map((g) => ({ ...g, poly: poly(g.poly) })),
     zones: c.zones.map(zone),
     walls: c.walls.map((w) => ({ ...w, pts: poly(w.pts) })),

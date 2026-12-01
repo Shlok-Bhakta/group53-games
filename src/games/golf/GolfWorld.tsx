@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 import { usePlayingIn } from "@/presence";
 import * as sound from "./audio";
 import type { Camera } from "./toy";
-import { BESIDE_RAIL, Dock, RoundBar, TargetHint, TopBar, type Hud } from "./Hud";
+import { BESIDE_RAIL, Dock, RoundBar, TargetHint, TopBar, WindVane, type Hud } from "./Hud";
 import { HoleResult } from "./HoleResult";
 import { useGolfLoop, type Aim, type Box, type History, type Target } from "./useGolfLoop";
 import { useGolfNet } from "./useGolfNet";
@@ -367,6 +367,7 @@ export default function GolfWorld({ course: COURSE, hole, round }: { course: Cou
       ) : (
         <TopBar ref={top} course={COURSE} hole={hole} others={others} hud={hud} onBack={goBack} />
       )}
+      {COURSE.wind && <WindVane wind={COURSE.wind} />}
       <TargetHint target={target} onCancel={() => setTarget(null)} />
       {round?.banner && (
         <div className={cn("absolute inset-x-0 top-[calc(var(--safe-top)+92px)] z-20 flex justify-center", BESIDE_RAIL)}>

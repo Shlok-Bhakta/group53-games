@@ -1,7 +1,16 @@
 import { useEffect, useRef, useState, type Ref } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { CaretLeftIcon, CornersInIcon, CornersOutIcon, FlagPennantIcon, GolfIcon, ListIcon, XIcon } from "@phosphor-icons/react";
-import { BAG_SIZE, type Course, type Power } from "../../../convex/golf/engine";
+import {
+  ArrowRightIcon,
+  CaretLeftIcon,
+  CornersInIcon,
+  CornersOutIcon,
+  FlagPennantIcon,
+  GolfIcon,
+  ListIcon,
+  XIcon,
+} from "@phosphor-icons/react";
+import { BAG_SIZE, type Course, type Power, type Wind } from "../../../convex/golf/engine";
 import type { Ball } from "../../../convex/golf/world";
 import { Button, IconButton } from "@/components/ui/button";
 import { AvatarStack, type Face } from "@/components/PlayerAvatar";
@@ -114,6 +123,31 @@ export function RoundBar({
         <ListIcon size={22} weight="bold" />
       </FloatButton>
     </FloatingTopBar>
+  );
+}
+
+const WIND_NAMES: [number, string][] = [
+  [5, "Gale"],
+  [3, "Windy"],
+  [0, "Breeze"],
+];
+const COMPASS = ["east", "south-east", "south", "south-west", "west", "north-west", "north", "north-east"];
+export function WindVane({ wind }: { wind: Wind }) {
+  const turn = Math.atan2(wind.dir.y, wind.dir.x);
+  const name = WIND_NAMES.find(([from]) => wind.strength >= from)![1];
+  const toward = COMPASS[((Math.round(turn / (Math.PI / 4)) % 8) + 8) % 8];
+  return (
+    <FloatPill
+      role="img"
+      aria-label={`${name}, blowing ${toward}`}
+      className={cn(
+        "absolute left-3 top-[calc(var(--safe-top)+72px)] z-10 gap-1.5 py-1.5 pl-2.5 pr-3 font-display text-footnote",
+        "phone-landscape:top-[max(12px,var(--safe-top))] phone-landscape:left-[calc(max(12px,var(--safe-left))+var(--rail-width)+8px)]",
+      )}
+    >
+      <ArrowRightIcon size={18} weight="bold" style={{ transform: `rotate(${turn}rad)` }} />
+      {name}
+    </FloatPill>
   );
 }
 

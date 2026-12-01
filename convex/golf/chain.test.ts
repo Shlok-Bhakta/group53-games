@@ -62,9 +62,13 @@ describe("joining rooms into a marathon", () => {
 
   test("a cup by a side wall opens that wall, and the next room is turned to meet it, slopes and all", () => {
     const a = room({ cup: v(14.5, 15) });
-    const b = room({ zones: [{ kind: "slope", poly: box(3, 12, 17, 18), dir: v(0, -1), strength: 5 }] });
+    const b = room({
+      zones: [{ kind: "slope", poly: box(3, 12, 17, 18), dir: v(0, -1), strength: 5 }],
+      wind: { dir: v(0, -1), strength: 4 },
+    });
     const c = joinRooms(a, b);
     expect(c.gates).toHaveLength(1);
+    expect(c.wind).toEqual({ dir: { x: 1, y: 0 }, strength: 4 });
     expect(c.cup.x - c.tee.x).toBeGreaterThan(20);
     expect(Math.abs(c.cup.y - c.tee.y)).toBeLessThan(1e-6);
     const slope = c.zones.find((z) => z.kind === "slope");

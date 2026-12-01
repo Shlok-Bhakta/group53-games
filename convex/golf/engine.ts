@@ -116,7 +116,11 @@ export type Course = {
   mines?: Vec[];
   powers?: Power[];
   gates?: [Vec, Vec][];
+  wind?: Wind;
 };
+export type Wind = { dir: Vec; strength: number };
+const WIND_ON_GROUND = 0.1;
+const gustOf = (wind: Wind, t: number) => wind.strength * (0.65 + 0.35 * dsin(t * 1.4 + wind.dir.x * 3 + wind.dir.y));
 
 export const BALL_R = 0.38;
 export const CUP_R = 0.72;
@@ -829,6 +833,12 @@ export function stepBall(sim: Sim, world: World, dt = DT) {
   }
 
   const hill = grade(c, p);
+  if (c.wind) {
+    const gust = gustOf(c.wind, sim.t) * (grounded ? WIND_ON_GROUND : 1);
+    ax += c.wind.dir.x * gust;
+    ay += c.wind.dir.y * gust;
+  }
+
   if (grounded) {
     const g = groundUnder(world, sim, p);
     if (HAZARDS.includes(g)) return hazard(sim, g);

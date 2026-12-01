@@ -45,13 +45,17 @@ describe("generated holes", () => {
   test("a course's holes aren't all the same shape", () => {
     const names = new Set<string>();
     const shapes = new Set<string>();
+    const winds = new Set<string>();
     for (let n = 0; n < 5; n++) {
       const log: string[] = [];
       const c = generateHole({ seed: 7, n, terrain: 0, style: 0, hazards: 1 }, (m) => log.push(m));
+      winds.add(c.wind ? `${c.wind.dir.x},${c.wind.dir.y},${c.wind.strength}` : "calm");
+      if (c.wind) expect(Math.hypot(c.wind.dir.x, c.wind.dir.y)).toBeCloseTo(1, 5);
       names.add(c.name);
       shapes.add(log.find((l) => l.startsWith("kept"))!.split(" ")[1]);
     }
     expect(shapes.size).toBeGreaterThanOrEqual(3);
+    expect(winds.size).toBeGreaterThanOrEqual(2);
     expect(names.size).toBeGreaterThanOrEqual(4);
   }, 120_000);
 

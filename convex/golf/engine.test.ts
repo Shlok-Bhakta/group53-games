@@ -287,3 +287,32 @@ describe("the ground under a ball", () => {
     }
   });
 });
+
+describe("wind over the whole hole", () => {
+  const drift = (c: Course, armed: Sim["armed"] = null) => {
+    const world = compile(c);
+    const sim = newSim(c);
+    sim.armed = armed;
+    shoot(sim, -Math.PI / 2, 0.6);
+    settle(sim, world);
+    return sim.x - c.tee.x;
+  };
+  const windy = plain({ wind: { dir: v(1, 0), strength: 6 } });
+
+  test("a rolling ball is nudged downwind, and one in the air is carried much further", () => {
+    const rolled = drift(windy),
+      flown = drift(windy, "spring");
+    expect(rolled).toBeGreaterThan(0.3);
+    expect(rolled).toBeLessThan(4);
+    expect(flown).toBeGreaterThan(rolled * 1.5);
+    expect(drift(plain())).toBe(0);
+    expect(drift(plain({ wind: { dir: v(-1, 0), strength: 6 } }))).toBeLessThan(-0.3);
+  });
+
+  test("even a gale lets a ball come to rest, on ice too", () => {
+    const rink = plain({ wind: { dir: v(1, 0), strength: 6 }, zones: [{ kind: "ice", poly: box(5, 5, 25, 65) }] });
+    const sim = newSim(rink);
+    shoot(sim, -Math.PI / 2, 0.2);
+    expect(settle(sim, compile(rink)).mode).toBe("aim");
+  });
+});

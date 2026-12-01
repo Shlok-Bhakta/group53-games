@@ -298,7 +298,8 @@ function drawIce(ctx: Ctx, poly: Vec[], seed = 1) {
   ctx.stroke();
 }
 
-function drawWind(ctx: Ctx, poly: Vec[], dir: Vec, t: number) {
+const BREEZE = { faint: 0.5, perStrength: 0.08 };
+function drawWind(ctx: Ctx, poly: Vec[], dir: Vec, t: number, everywhere = 0) {
   const m = poly.reduce((a, p) => ({ x: a.x + p.x / poly.length, y: a.y + p.y / poly.length }), { x: 0, y: 0 });
   const R = Math.max(...poly.map((p) => Math.hypot(p.x - m.x, p.y - m.y)));
   ctx.save();
@@ -318,7 +319,7 @@ function drawWind(ctx: Ctx, poly: Vec[], dir: Vec, t: number) {
       speed = 5 + r() * 3;
     for (let x = -R - span; x <= R; x += span) {
       const px = x + ((off + t * speed * gust) % span);
-      const k = Math.max(0, 1 - Math.abs(px) / R);
+      const k = everywhere || Math.max(0, 1 - Math.abs(px) / R);
       ctx.globalAlpha = base * 0.42 * k * gust;
       ctx.beginPath();
       ctx.moveTo(px, row + Math.sin(px * 0.6 + t) * 0.15);
@@ -1218,6 +1219,21 @@ function drawScene(ctx: Ctx, f: Frame) {
   for (const pr of c.props) if (pr.solid) drawProp(ctx, pr);
   for (const m of c.movers) drawMover(ctx, m, sim.t);
   for (const z of c.zones) if (z.kind === "wind") drawWind(ctx, z.poly, z.dir, t);
+  if (c.wind) {
+    const { x0, y0, x1, y1 } = view;
+    drawWind(
+      ctx,
+      [
+        { x: x0, y: y0 },
+        { x: x1, y: y0 },
+        { x: x1, y: y1 },
+        { x: x0, y: y1 },
+      ],
+      c.wind.dir,
+      t,
+      BREEZE.faint + c.wind.strength * BREEZE.perStrength,
+    );
+  }
   ctx.globalAlpha = 1;
 
   const bx = f.ball?.x ?? sim.x,
