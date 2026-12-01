@@ -412,6 +412,11 @@ async function knockPushes(ctx: MutationCtx, match: Doc<"matches">, st: GolfStat
         title: `${by} knocked your ball`,
         body: b.bag.length < (held ?? 0) ? "It's not where you left it, and you're an item short." : "It's not where you left it.",
       });
+    else if (b && b.bag.length < (held ?? 0))
+      await notifyMatch(ctx, id as Id<"users">, match, {
+        title: `${by} hit your ball`,
+        body: "It barely moved, but you're an item short.",
+      });
   }
 }
 

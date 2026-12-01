@@ -1426,17 +1426,20 @@ function boxesOnLine(c: Course, shots: Shot[]): Vec[] {
         .map((_, i) => i)
         .filter((i) => i > 0 && i < line.length - 1 && run[i] > total * roll.from && run[i] < total * roll.to)
         .sort((i, j) => Math.abs(run[i] / total - 0.5) - Math.abs(run[j] / total - 0.5) || i - j);
-      const at = order.find((i) => fits(line[i]) && far(line[i], out, apart));
-      if (at === undefined) continue;
-      const mid = line[at];
-      const dx = line[at + 1].x - line[at - 1].x,
-        dy = line[at + 1].y - line[at - 1].y,
-        d = hyp(dx, dy) || 1;
-      out.push(mid);
-      for (const side of [-1, 1]) {
-        const spot = ROW_GAP.map((gap) => v(mid.x - (dy / d) * gap * side, mid.y + (dx / d) * gap * side)).find(fits);
-        if (spot) out.push(spot);
-      }
+      const rowAt = (i: number) => {
+        const dx = line[i + 1].x - line[i - 1].x,
+          dy = line[i + 1].y - line[i - 1].y,
+          d = hyp(dx, dy) || 1;
+        const sides = [-1, 1].flatMap((side) => {
+          const spot = ROW_GAP.map((gap) => v(line[i].x - (dy / d) * gap * side, line[i].y + (dx / d) * gap * side)).find(fits);
+          return spot ? [spot] : [];
+        });
+        return [line[i], ...sides];
+      };
+      const open = order.filter((i) => fits(line[i]) && far(line[i], out, apart)).map(rowAt);
+      const row = open.find((r) => r.length > 1) ?? open[0];
+      if (!row) continue;
+      out.push(...row);
       rows++;
     }
   }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { canShoot, compile, groundAt, groundUnder, HAZARDS, ICE_S, poseOf, rng, standable, type Power } from "./engine";
+import { blast, canShoot, compile, groundAt, groundUnder, HAZARDS, ICE_S, poseOf, rng, standable, type Power } from "./engine";
 import { datan, datan2, dcos, dexp, dlog, dpow, dsin, hyp } from "./dmath";
 import { courseOf, worldOf } from "./holes";
 import { SANDBOX } from "./sandbox";
@@ -499,6 +499,19 @@ describe("knocked off the course", () => {
 
   test("it costs a stroke only where knocks aren't free", () => {
     expect(thrown(false).strokes).toBe(1);
+  });
+
+  test("a blast on a ball already rolling from its own shot counts as a knock too", () => {
+    const s = newWorld(hole);
+    applyCmd(s, hole, { tick: 0, by: "a", seq: 0, kind: "join" });
+    const b = at(s, "a");
+    Object.assign(b, { x: 11, y: 20, vx: 0, vy: -3, mode: "roll", rest: sat, safe: sat, strokes: 1, knockFree: true });
+    blast(b, 10, 20, 24);
+    advance(s, WH, TPS * 4, []);
+    expect(b.mode).toBe("aim");
+    expect(b.x).toBeGreaterThan(11.5);
+    expect(Math.abs(b.y - 20)).toBeLessThan(1.5);
+    expect(b.strokes).toBe(1);
   });
 
   test("a ball knocked by another ball remembers where it was last safe", () => {

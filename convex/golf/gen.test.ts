@@ -31,7 +31,9 @@ describe("generated holes", () => {
       if (o.style === 0) expect(c.greens.every((g) => g.rim !== false)).toBe(true);
       expect(generateHole(o)).toEqual(c);
       const line = botLine(c).flat();
-      expect(c.boxes.filter((b) => line.some((p) => p.x === b.x && p.y === b.y)).length).toBeGreaterThanOrEqual(1);
+      const onLine = c.boxes.filter((b) => line.some((p) => p.x === b.x && p.y === b.y));
+      expect(onLine.length).toBeGreaterThanOrEqual(1);
+      expect(onLine.some((b) => c.boxes.some((o) => o !== b && Math.hypot(o.x - b.x, o.y - b.y) < 2.01))).toBe(true);
     }, 60_000);
 
   test("a course's holes aren't all the same shape", () => {

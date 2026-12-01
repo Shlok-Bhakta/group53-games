@@ -522,6 +522,10 @@ export function blast(sim: Sim, x: number, y: number, speed: number) {
   sim.vz = 8;
   sim.z = 0.02;
   if (sim.mode === "aim") knock(sim);
+  else if (!sim.knocked) {
+    sim.knocked = true;
+    sim.safe = { ...sim.rest };
+  }
 }
 
 export function knock(sim: Sim) {
