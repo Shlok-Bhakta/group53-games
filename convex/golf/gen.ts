@@ -1131,10 +1131,9 @@ function boxesOnLine(c: Course, shots: Shot[]): Vec[] {
     holdsBox(p) && keepOff.every((k) => hyp(p.x - k.at.x, p.y - k.at.y) >= k.r) && !pads.some((z) => inPoly(p, z.poly));
   const apart = Math.max(ROWS_APART, (c.w + c.h) / ROWS_ACROSS);
   const out: Vec[] = [];
-  let rows = 0,
-    paired = 0;
-  for (const roll of ROLLS) {
-    if (paired > 0) break;
+  let rows = 0;
+  for (const [lone, roll] of [false, true].flatMap((alone) => ROLLS.map((r) => [alone, r] as const))) {
+    if (rows > 0) break;
     for (const line of lines) {
       if (rows >= MOST_ROWS || line.length < 3) continue;
       const run = [0];
@@ -1156,10 +1155,9 @@ function boxesOnLine(c: Course, shots: Shot[]): Vec[] {
         return [line[i], ...sides];
       };
       const open = order.filter((i) => fits(line[i]) && far(line[i], out, apart)).map(rowAt);
-      const row = open.find((r) => r.length > 1) ?? open[0];
+      const row = open.find((r) => lone || r.length > 1);
       if (!row) continue;
       out.push(...row);
-      if (row.length > 1) paired++;
       rows++;
     }
   }
