@@ -1,6 +1,6 @@
 # Group 53 Games
 
-Small multiplayer games for one friend group from Discord, all in one app. Live: Chess (classic, four-player, and real-time versions of both), Scrabble (2 to 8 players, async or live with a turn timer), Poker (Hold'em, Omaha, Short Deck and 5-Card Draw, async), Golf (turn-based or live, on handmade or generated courses, plus practice holes and an open world), Monopoly (the classic property-trading game, async; `landlord` in the code), Catan (settle an island: roll for resources, build, trade and rob, 2 to 6 players, async), Stonks (a stock-market game: $10,000 each to trade anything on Yahoo Finance, live), Dailies (paste your Scrandle, Krillion, Connections and other daily results and see who beat who), PvP Wordle (the same word for 2 to 8, async, with a shop of sabotage between words), Uno (Classic and No Mercy, 2 to 8, async, with every house rule as a setting) and Journey Across Mereddia (Chris's single-player RPG, hosted outside the bundle).
+Small multiplayer games for one friend group from Discord, all in one app. Live: Chess (classic, four-player, and real-time versions of both), Scrabble (2 to 8 players, async or live with a turn timer), Poker (Hold'em, Omaha, Short Deck and 5-Card Draw, async), Golf (turn-based, live, or a marathon of joined-up rooms, on handmade or generated courses, plus practice holes and an open world), Monopoly (the classic property-trading game, async; `landlord` in the code), Catan (settle an island: roll for resources, build, trade and rob, 2 to 6 players, async), Stonks (a stock-market game: $10,000 each to trade anything on Yahoo Finance, live), Dailies (paste your Scrandle, Krillion, Connections and other daily results and see who beat who), PvP Wordle (the same word for 2 to 8, async, with a shop of sabotage between words), Uno (Classic and No Mercy, 2 to 8, async, with every house rule as a setting) and Journey Across Mereddia (Chris's single-player RPG, hosted outside the bundle).
 
 ## Who this is for
 
@@ -49,7 +49,7 @@ The games:
 - `chess`: `chess:classic`, `chess:four`, `chess:realtime`, `chess:realtime4`.
 - `scrabble`: `scrabble:classic` (async), `scrabble:live`.
 - `poker`: `poker:holdem`, `poker:omaha`, `poker:short`, `poker:draw`.
-- `golf`: `golf:turns`, `golf:live`, plus practice holes and Driftwood Bay, the open world, outside matches.
+- `golf`: `golf:turns`, `golf:live`, `golf:marathon`, plus practice holes and Driftwood Bay, the open world, outside matches.
 - `landlord`: `landlord:classic`, shown as Monopoly at `/monopoly`.
 - `hexhaven`: `hexhaven:classic`, shown as Catan at `/catan`.
 - `stonks`: not in `GAMES`; one shared game with no lobby at `/stonks`, a plain `GameCard`.

@@ -73,7 +73,7 @@ for (const scheme of ["dark", "light"] as const) {
     await expect(a.getByRole("img", { name: "A putt rolling into the cup" })).toHaveAttribute("data-played", "");
     await shot("games");
     await a.goto("/golf");
-    await a.getByRole("link", { name: /^Async/ }).waitFor();
+    await a.getByRole("link", { name: "Marathon" }).waitFor();
     await shot("hub");
     await a.goto("/golf/practice");
     await a.getByRole("heading", { name: "Cold Start" }).waitFor();

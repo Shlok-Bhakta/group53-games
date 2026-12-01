@@ -234,6 +234,14 @@ export function useGolfLoop(props: LoopProps) {
             fx.current.push({ kind: "boxpop", x: ev.x, y: ev.y, t, seed }, { kind: "spark", x: ev.x, y: ev.y, t, seed });
             if (isMe) fx.current.push({ kind: "label", x: ev.x, y: ev.y, t, seed, text: ITEMS[ev.item].name });
             break;
+          case "steal":
+            if (isMe) sound.pickup();
+            fx.current.push({ kind: "spark", x: ev.x, y: ev.y, t, seed });
+            if (isMe) fx.current.push({ kind: "label", x: ev.x, y: ev.y, t, seed, text: `Stole ${ITEMS[ev.item].name}` });
+            break;
+          case "robbed":
+            if (isMe) fx.current.push({ kind: "label", x: ev.x, y: ev.y, t, seed, text: `Lost ${ITEMS[ev.item].name}` });
+            break;
           case "launch":
             if (near) sound.whoosh();
             break;

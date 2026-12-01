@@ -81,7 +81,13 @@ export function GolfModeArt({ mode }: { mode: ModeKey }) {
     <canvas
       ref={cv}
       role="img"
-      aria-label={mode === "golf:live" ? "Everyone putting at once" : "Balls waiting their turn"}
+      aria-label={
+        mode === "golf:live"
+          ? "Everyone putting at once"
+          : mode === "golf:marathon"
+            ? "Balls heading for the next room"
+            : "Balls waiting their turn"
+      }
       className="aspect-[26/14] w-full"
     />
   );

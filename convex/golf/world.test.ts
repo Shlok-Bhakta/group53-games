@@ -1,5 +1,19 @@
 import { describe, expect, test } from "vitest";
-import { canShoot, compile, groundUnder, ICE_S, poseOf, rng, type Power } from "./engine";
+import {
+  blast,
+  canShoot,
+  compile,
+  groundAt,
+  groundUnder,
+  HAZARDS,
+  ICE_S,
+  poseOf,
+  POWERS,
+  rng,
+  SOLO_POWERS,
+  standable,
+  type Power,
+} from "./engine";
 import { datan, datan2, dcos, dexp, dlog, dpow, dsin, hyp } from "./dmath";
 import { courseOf, worldOf } from "./holes";
 import { SANDBOX } from "./sandbox";
@@ -165,6 +179,43 @@ describe("players affect each other", () => {
     expect(at(s, "a").bag).toEqual([]);
   });
 
+  function hit(power: number, setup: (s: WorldState) => void = () => {}) {
+    const s = newWorld(SANDBOX);
+    applyCmd(s, SANDBOX, { tick: 0, by: "a", seq: 0, kind: "join" });
+    applyCmd(s, SANDBOX, { tick: 0, by: "b", seq: 0, kind: "join" });
+    at(s, "b").bag.push("jump", "brake");
+    setup(s);
+    const b = at(s, "b");
+    advance(s, W, TPS * 6, [{ tick: 10, by: "a", seq: 1, kind: "shot", a: angleTo(s, "a", b.x, b.y), p: power }]);
+    return s;
+  }
+
+  test("a hard hit steals an item, and both players hear about it", () => {
+    const s = hit(0.6);
+    expect(at(s, "a").bag).toHaveLength(1);
+    expect(at(s, "b").bag).toHaveLength(1);
+    const took = s.events.find((e) => e.ev.type === "steal" && e.id === "a")?.ev;
+    const lost = s.events.find((e) => e.ev.type === "robbed" && e.id === "b")?.ev;
+    expect(took && "item" in took && took.item).toBe(at(s, "a").bag[0]);
+    expect(lost && "item" in lost && lost.item).toBe(at(s, "a").bag[0]);
+  });
+
+  test("a soft tap, a full bag or an Electromagnet steals nothing", () => {
+    expect(at(hit(0.12), "b").bag).toHaveLength(2);
+    expect(
+      at(
+        hit(0.6, (s) => at(s, "a").bag.push("ghost", "ghost", "ghost")),
+        "b",
+      ).bag,
+    ).toHaveLength(2);
+    expect(
+      at(
+        hit(0.6, (s) => (at(s, "b").shieldUntil = 1e9)),
+        "b",
+      ).bag,
+    ).toHaveLength(2);
+  });
+
   test("a Rail Gun shoves anyone on its line", () => {
     const s = newWorld(SANDBOX);
     applyCmd(s, SANDBOX, { tick: 0, by: "a", seq: 0, kind: "join" });
@@ -234,6 +285,76 @@ const moved = (s: WorldState, id: string, from: { x: number; y: number }) => hyp
 const evs = (s: WorldState, type: string, id?: string) => s.events.filter((e) => e.ev.type === type && (id === undefined || e.id === id));
 let seq = 100;
 const cmd = (tick: number, by: string, kind: Cmd["kind"], extra: Partial<Cmd> = {}): Cmd => ({ tick, by, seq: seq++, kind, ...extra });
+
+describe("the item pool", () => {
+  const RETIRED: Power[] = ["coffee", "cart", "smoke", "horn", "flash", "elephant"];
+
+  test("boxes give twenty items, and none of the ones that were cut", () => {
+    expect(POWERS).toHaveLength(20);
+    for (const p of RETIRED) expect(POWERS).not.toContain(p);
+    expect(new Set(POWERS).size).toBe(POWERS.length);
+    for (const p of SOLO_POWERS) expect(POWERS).toContain(p);
+  });
+
+  const drawn = (lucky: boolean) => {
+    const hole = courseOf("plains-1")!;
+    const w = worldOf(hole);
+    const got: Power[] = [];
+    for (let k = 0; k < 150; k++) {
+      const s = newWorld(hole, { rules: { cap: 9, turns: false, knockFree: true, markR: 0, behind: lucky ? [`p${k}`] : [] } });
+      applyCmd(s, hole, { tick: 0, by: `p${k}`, seq: 0, kind: "join" });
+      const b = at(s, `p${k}`);
+      Object.assign(b, { x: hole.boxes[0].x, y: hole.boxes[0].y + 2, vx: 0, vy: -6, mode: "roll" });
+      for (let i = 0; i < TPS && b.bag.length === 0; i++) stepWorld(s, w);
+      got.push(b.bag[0]);
+    }
+    return got;
+  };
+  const SABOTAGE: Power[] = ["missile", "swap", "laser", "storm", "freeze", "railgun", "pistol"];
+  const share = (items: Power[]) => items.filter((p) => SABOTAGE.includes(p)).length / items.length;
+
+  test("whoever's trailing draws catch-up items far more often", () => {
+    const even = drawn(false),
+      behind = drawn(true);
+    expect(even.every(Boolean) && behind.every(Boolean)).toBe(true);
+    expect(share(behind)).toBeGreaterThan(share(even) + 0.12);
+    expect(new Set(even).size).toBeGreaterThan(12);
+  });
+
+  test("Swap trades places with the ball nearest the cup, and only if it's ahead", () => {
+    const s = crowd(["a", "b", "c"], { a: ["swap"] }, [52, 40, 46]);
+    advance(s, W, 30, [cmd(5, "a", "use", { i: 0 })]);
+    expect([at(s, "a").x, at(s, "b").x, at(s, "c").x]).toEqual([40, 52, 46]);
+    expect(at(s, "a").bag).toEqual([]);
+    expect(at(s, "b").rest).toEqual({ x: 52, y: 61 });
+    const ahead = crowd(["a", "b"], { a: ["swap"] }, [40, 52]);
+    advance(ahead, W, 30, [cmd(5, "a", "use", { i: 0 })]);
+    expect([at(ahead, "a").x, at(ahead, "b").x]).toEqual([40, 52]);
+    expect(at(ahead, "a").bag).toEqual(["swap"]);
+    expect(evs(ahead, "fizzle", "a")).toHaveLength(1);
+  });
+
+  test("an Electromagnet on the ball nearest the cup makes a Swap fizzle, and it stays in the bag", () => {
+    const s = crowd(["a", "b", "c"], { a: ["swap"], b: ["shield"] }, [52, 40, 46]);
+    advance(s, W, 30, [cmd(2, "b", "use", { i: 0 }), cmd(5, "a", "use", { i: 0 })]);
+    expect([at(s, "a").x, at(s, "b").x, at(s, "c").x]).toEqual([52, 40, 46]);
+    expect(at(s, "a").bag).toEqual(["swap"]);
+    expect(evs(s, "fizzle", "a")).toHaveLength(1);
+  });
+
+  test("a course stored with the old items never hands out one that was cut", () => {
+    const hole = { ...courseOf("plains-1")!, id: "old-pool", powers: ["coffee", "horn", "jump"] as Power[] };
+    const w = compile(hole);
+    for (let k = 0; k < 40; k++) {
+      const s = newWorld(hole);
+      applyCmd(s, hole, { tick: 0, by: `p${k}`, seq: 0, kind: "join" });
+      const b = at(s, `p${k}`);
+      Object.assign(b, { x: hole.boxes[0].x, y: hole.boxes[0].y + 2, vx: 0, vy: -6, mode: "roll" });
+      for (let i = 0; i < TPS && b.bag.length === 0; i++) stepWorld(s, w);
+      expect(b.bag).toEqual(["jump"]);
+    }
+  });
+});
 
 describe("Super Battle Golf's items, on other players", () => {
   test("a Rocket Launcher homes in on the nearest player and throws them", () => {
@@ -434,6 +555,68 @@ describe("off the ground", () => {
     expect(evs(s, "splash", "a")).toHaveLength(1);
     advance(s, WH, s.tick + TPS * 2, []);
     expect([b.x, b.y, b.mode]).toEqual([11, 31, "aim"]);
+  });
+});
+
+describe("knocked off the course", () => {
+  const hole = courseOf("plains-1")!;
+  const WH = worldOf(hole);
+  const sat = { x: 11, y: 31 };
+  function thrown(knockFree: boolean) {
+    const s = newWorld(hole);
+    applyCmd(s, hole, { tick: 0, by: "a", seq: 0, kind: "join" });
+    const b = at(s, "a");
+    Object.assign(b, { x: 11, y: 20, vx: 20, vy: 0, z: 1, vz: 6, mode: "roll", rest: sat, safe: sat, knocked: true, knockFree });
+    advance(s, WH, TPS * 4, []);
+    return b;
+  }
+
+  test("you drop on the last safe ground you were over, not back where you sat", () => {
+    const b = thrown(true);
+    expect(b.mode).toBe("aim");
+    expect(Math.abs(b.y - 20)).toBeLessThan(1);
+    expect(b.x).toBeGreaterThan(11.5);
+    expect(standable(WH, b)).toBe(true);
+    expect(HAZARDS).not.toContain(groundAt(WH, b));
+    expect(b.strokes).toBe(0);
+  });
+
+  test("it costs a stroke only where knocks aren't free", () => {
+    expect(thrown(false).strokes).toBe(1);
+  });
+
+  test("a blast on a ball already rolling from its own shot counts as a knock too", () => {
+    const s = newWorld(hole);
+    applyCmd(s, hole, { tick: 0, by: "a", seq: 0, kind: "join" });
+    const b = at(s, "a");
+    Object.assign(b, { x: 11, y: 20, vx: 0, vy: -3, mode: "roll", rest: sat, safe: sat, strokes: 1, knockFree: true });
+    blast(b, 10, 20, 24);
+    advance(s, WH, TPS * 4, []);
+    expect(b.mode).toBe("aim");
+    expect(b.x).toBeGreaterThan(11.5);
+    expect(Math.abs(b.y - 20)).toBeLessThan(1.5);
+    expect(b.strokes).toBe(1);
+  });
+
+  test("a ball knocked by another ball remembers where it was last safe", () => {
+    const s = newWorld(SANDBOX);
+    applyCmd(s, SANDBOX, { tick: 0, by: "a", seq: 0, kind: "join" });
+    applyCmd(s, SANDBOX, { tick: 0, by: "b", seq: 0, kind: "join" });
+    const b = at(s, "b");
+    const from = { x: b.x, y: b.y };
+    advance(s, W, TPS * 6, [{ tick: 10, by: "a", seq: 1, kind: "shot", a: angleTo(s, "a", b.x, b.y), p: 0.8 }]);
+    expect(b.knocked).toBe(true);
+    expect(hyp(b.x - from.x, b.y - from.y)).toBeGreaterThan(2);
+    expect(hyp(b.x - b.safe.x, b.y - b.safe.y)).toBeLessThan(1.5);
+  });
+
+  test("snapshots from before balls kept a safe spot still load", () => {
+    const s = newWorld(SANDBOX);
+    applyCmd(s, SANDBOX, { tick: 0, by: "a", seq: 0, kind: "join" });
+    const old = JSON.parse(JSON.stringify(pack(s))) as Packed;
+    delete (old.balls[0] as { safe?: unknown }).safe;
+    const b = unpack(old).balls[0];
+    expect(b.safe).toEqual(b.rest);
   });
 });
 

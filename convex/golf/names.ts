@@ -26,4 +26,5 @@ export const POWER_NAMES: Record<Power, string> = {
   flash: "Flash Camera",
   storm: "Thunderstorm",
   honey: "Honey",
+  swap: "Swap",
 };
