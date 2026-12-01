@@ -5,7 +5,7 @@ description: The Dailies package's feature map. Use for any Dailies work: the sh
 
 # Dailies
 
-Players paste what a daily web game copied (Scrandle, Krillion, Connections, Strands, the Mini, Framed, Globle, Worldle, Costcodle, Bandle, Contexto, Nerdle, Quordle, Waffle, Travle, TimeGuessr, Queens, Tango, Zip, Pinpoint) and the crew sees who beat who. Not in `GAMES`: no lobbies, matches or ratings. Wordle is left out on purpose: the crew's streak lives in Discord, and PvP Wordle is its own game.
+Players paste what a daily web game copied (Scrandle, Krillion, Minellion, Connections, Strands, the Mini, Framed, Globle, Worldle, Costcodle, Bandle, Contexto, Nerdle, Quordle, Waffle, Travle, TimeGuessr, Queens, Tango, Zip, Pinpoint) and the crew sees who beat who. Not in `GAMES`: no lobbies, matches or ratings. Wordle is left out on purpose: the crew's streak lives in Discord, and PvP Wordle is its own game.
 
 ## Files
 

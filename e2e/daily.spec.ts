@@ -83,6 +83,21 @@ test.describe("dailies", () => {
     await expect(page.getByRole("list", { name: "Scrandle today" })).toHaveCount(0);
   });
 
+  test("a Minellion dig pasted from the clipboard posts its blocks", async ({ phones }) => {
+    const me = await createPlayer("Shlok");
+    const page = await phones.open({ player: me, push: "on" });
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.goto("/daily");
+    await ready(page);
+    await page.evaluate(
+      (t) => navigator.clipboard.writeText(t),
+      "Minellion #25\n118 blocks · Y -54 (Ancient City)\n🟦🟨🟦⬜🟪🟪🟨\nhttps://minellion.io",
+    );
+    await page.getByRole("button", { name: "Paste result" }).click();
+    await expect(page.getByText("Minellion 118 posted")).toBeVisible();
+    await expect(page.getByRole("list", { name: "Minellion today" })).toContainText("118");
+  });
+
   test("the Dailies page fits a phone on its side", async ({ phones }) => {
     const me = await createPlayer("Shlok");
     const page = await phones.open({ player: me, push: "on" });

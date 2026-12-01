@@ -79,6 +79,19 @@ const krillion: DailyGame = {
   },
 };
 
+const minellion: DailyGame = {
+  key: "minellion",
+  name: "Minellion",
+  url: "https://minellion.io",
+  blurb: "Krillion, but it's Minecraft",
+  read: (text) => {
+    const m = text.replace(VS, "").match(/^Minellion #(\d+)[ \t]*\r?\n\s*(\d+) blocks? · .*\r?\n\s*([🟧🟪🟦🟨⬜🟫⬛]+)/mu);
+    if (!m) return null;
+    const blocks = Number(m[2]);
+    return { puzzle: Number(m[1]), score: blocks, display: String(blocks), solved: true, grid: m[3] };
+  },
+};
+
 const CONNECTIONS_SQUARES = /[🟨🟩🟦🟪]/gu;
 const connections: DailyGame = {
   key: "connections",
@@ -348,6 +361,7 @@ const pinpoint: DailyGame = {
 export const DAILY_GAMES: readonly DailyGame[] = [
   scrandle,
   krillion,
+  minellion,
   connections,
   strands,
   mini,

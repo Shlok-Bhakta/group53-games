@@ -12,6 +12,16 @@ describe("share texts", () => {
     ["Krillion #128 🦐\n375\n\n🐟🏮🐟🐟🐟🏮🏮", { game: "krillion", puzzle: 128, display: "375", score: 375 }],
     ["Krillion #126 🦐\n165\n\n⬛⬛🏮🫧🫧🐟🐟\n\nhttps://krillion.io", { game: "krillion", puzzle: 126, score: 165 }],
     [
+      "Minellion #25\n118 blocks · Y -54 (Ancient City)\n🟦🟨🟦⬜🟪🟪🟨\nhttps://minellion.io",
+      { game: "minellion", puzzle: 25, display: "118", score: 118 },
+    ],
+    [
+      "Minellion #3\n140 blocks · fell out of the world\n🟧🟪🟪🟦🟪🟧🟪\nhttps://minellion.io",
+      { game: "minellion", puzzle: 3, score: 140 },
+    ],
+    ["Minellion #25\r\n118 blocks · Y -54 (Ancient City)\r\n🟦🟨🟦⬜🟪🟪🟨\r\nhttps://minellion.io", { game: "minellion", score: 118 }],
+    ["Minellion #4\n96 blocks · Nether Y 31 (The Nether)\n🟫🟫⬛🟨🟫⬜🟦\nhttps://minellion.io", { game: "minellion", score: 96 }],
+    [
       "Connections\nPuzzle #1258\n🟪🟪🟪🟪\n🟦🟦🟦🟦\n🟨🟨🟨🟨\n🟩🟩🟩🟩",
       { game: "connections", puzzle: 1258, display: "Perfect", solved: true },
     ],
@@ -84,6 +94,11 @@ describe("share texts", () => {
     expect(parseShare("🟩🟩🟥🟥🟩🟩🟩🟥🟥🟩 6/10 | Practice | https://scrandle.com")).toBeNull();
     expect(parseShare("Archive November 19, 2026\nConnections\nPuzzle #1257\n🟪🟪🟪🟪")).toBeNull();
     expect(parseShare("Krillion ⟲ #12 🦐\n375\n\n🐟🏮🐟🐟🐟🏮🏮")).toBeNull();
+    expect(
+      parseShare("Minellion #25 · Past dig\n118 blocks · Y -54 (Ancient City)\n🟦🟨🟦⬜🟪🟪🟨\nhttps://minellion.io/archive"),
+    ).toBeNull();
+    expect(parseShare("Minellion Unlimited #9\n118 blocks · Y -54 (Ancient City)\n🟦🟨🟦⬜🟪🟪🟨")).toBeNull();
+    expect(parseShare("Beat my 118 blocks on Minellion #25\nhttps://minellion.io/d/abc")).toBeNull();
     expect(parseShare("hello")).toBeNull();
   });
 
@@ -91,6 +106,9 @@ describe("share texts", () => {
     const score = (t: string) => parseShare(t)!.score;
     expect(score("Framed #1\n🎥 🟩 ⬛ ⬛ ⬛ ⬛ ⬛")).toBeGreaterThan(score("Framed #1\n🎥 🟥 🟩 ⬛ ⬛ ⬛ ⬛"));
     expect(score("Framed #1\n🎥 🟥 🟥 🟥 🟥 🟥 🟩")).toBeGreaterThan(score("Framed #1\n🎥 🟥 🟥 🟥 🟥 🟥 🟥"));
+    expect(score("Minellion #1\n96 blocks · Y 8 (Iron level)\n🟫🟫🟫🟫🟫🟫🟫")).toBeLessThan(
+      score("Minellion #1\n118 blocks · Y -54 (Ancient City)\n🟦🟨🟦⬜🟪🟪🟨"),
+    );
     expect(score("Zip #1 | 0:12 🏁")).toBeGreaterThan(score("Zip #1 | 1:02 🏁"));
     expect(score("Connections\nPuzzle #1\n🟪🟦🟪🟪\n🟪🟪🟪🟪\n🟦🟦🟦🟦\n🟨🟨🟨🟨\n🟩🟩🟩🟩")).toBeGreaterThan(
       score("Connections\nPuzzle #1\n🟪🟪🟪🟪\n🟨🟨🟨🟨\n🟦🟦🟩🟦\n🟦🟩🟦🟦\n🟩🟦🟩🟦\n🟦🟩🟩🟦"),
