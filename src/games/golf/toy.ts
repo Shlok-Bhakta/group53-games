@@ -298,7 +298,7 @@ function drawIce(ctx: Ctx, poly: Vec[], seed = 1) {
   ctx.stroke();
 }
 
-const BREEZE = { faint: 0.5, perStrength: 0.08 };
+const BREEZE = { faint: 0.22, perStrength: 0.05, rows: 3 };
 function drawWind(ctx: Ctx, poly: Vec[], dir: Vec, t: number, everywhere = 0) {
   const m = poly.reduce((a, p) => ({ x: a.x + p.x / poly.length, y: a.y + p.y / poly.length }), { x: 0, y: 0 });
   const R = Math.max(...poly.map((p) => Math.hypot(p.x - m.x, p.y - m.y)));
@@ -313,7 +313,7 @@ function drawWind(ctx: Ctx, poly: Vec[], dir: Vec, t: number, everywhere = 0) {
   const gust = 0.65 + 0.35 * Math.sin(t * 1.4 + dir.x * 3 + dir.y);
   const base = ctx.globalAlpha;
   const span = 6;
-  for (let row = -R; row <= R; row += 1.7) {
+  for (let row = -R; row <= R; row += everywhere ? 1.7 * BREEZE.rows : 1.7) {
     const r = rng(Math.round(row * 10) + 977);
     const off = r() * span,
       speed = 5 + r() * 3;

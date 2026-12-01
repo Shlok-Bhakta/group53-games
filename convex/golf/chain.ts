@@ -52,6 +52,8 @@ function placed(c: Course, k: number, by: Vec): Course {
   };
 }
 
+export const asPlayed = (room: Course, hole: Course) => placed(room, hole.turned ?? 0, v(0, 0));
+
 const boardsOf = (c: Course) => c.greens.map((g) => g.poly);
 const TEE_ROOM = 2.6;
 const tilts = (z: Zone, at: Vec) =>
@@ -154,7 +156,7 @@ export function joinRooms(a: Course, b: Course, debug?: (msg: string) => void): 
     .sort((x, y) => Number(y.dry) - Number(x.dry) || x.out - y.out || x.k - y.k);
   for (const { k, d, out } of ways) {
     const made = joinedAlong(a, b, k, d, out);
-    if (typeof made !== "string") return { ...made, id: b.id };
+    if (typeof made !== "string") return { ...made, id: b.id, turned: k };
     debug?.(`${b.name}, way ${k}: ${made}`);
   }
   return b;

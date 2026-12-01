@@ -351,7 +351,16 @@ export const LAYOUTS = {
         { c: v(-side * hw * 0.45, -Lh * 0.75), r: hw * 0.36 },
       ],
       walls,
-      keep: walls.flatMap((w) => w.pts.map((c) => ({ c, r: 1.5 }))),
+      keep: walls.flatMap((w) =>
+        w.pts.slice(1).flatMap((to, i) => {
+          const from = w.pts[i];
+          const n = Math.max(1, Math.ceil(Math.max(Math.abs(to.x - from.x), Math.abs(to.y - from.y)) / WALL_ROOM));
+          return Array.from({ length: n + 1 }, (_, k) => ({
+            c: v(from.x + ((to.x - from.x) * k) / n, from.y + ((to.y - from.y) * k) / n),
+            r: 1.5,
+          }));
+        }),
+      ),
       menu: [
         "bumper",
         "bumper",
@@ -509,6 +518,7 @@ export const LAYOUTS = {
   },
 };
 const RAMP_TO_RIM = 0.2;
+const WALL_ROOM = 1.2;
 const PEG_ROWS = 3.3;
 const PEG_COLS = 3.4;
 export function pill(a: Vec, b: Vec, r: number, n = 10): Vec[] {

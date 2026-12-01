@@ -23,6 +23,7 @@ import {
   type WorldState,
 } from "./golf/world";
 import { buildHole, chained, genKey, genOpts, holeCount, holeKey, roomOf } from "./golf/build";
+import { asPlayed } from "./golf/chain";
 import { generateHole } from "./golf/gen";
 import { bestShot } from "./golf/bot";
 import { distanceField } from "./golf/distance";
@@ -714,11 +715,12 @@ export const build = internalAction({
     const s = info.settings;
     const room = async (n: number) =>
       s.course === 0 ? ((await ctx.runQuery(internal.golf.previewHole, { key: genKey(s), n })) ?? roomOf(s, n)) : undefined;
-    let before = chained(s, info.built) ? await room(info.built - 1) : undefined;
+    const last = chained(s, info.built) ? await room(info.built - 1) : undefined;
+    let before = last && info.last ? asPlayed(last, info.last) : last;
     for (let n = info.built; n < info.total; n++) {
       const made = await room(n);
       const course = buildHole(s, n, holeKey(id, n), made, before);
-      before = made;
+      before = made && asPlayed(made, course);
       if (!(await ctx.runMutation(internal.golf.addHole, { id, n, course }))) return;
     }
   },
@@ -730,7 +732,14 @@ export const buildInfo = internalQuery({
     const match = await ctx.db.get(id);
     if (!match || match.status !== "active") return null;
     const st = match.state as GolfState;
-    return { settings: settingsOf(match.mode, match.settings), total: st.total, built: st.holes.filter(Boolean).length };
+    const built = st.holes.filter(Boolean).length;
+    const last = built
+      ? await ctx.db
+          .query("golfCourses")
+          .withIndex("by_match", (q) => q.eq("matchId", id).eq("n", built - 1))
+          .unique()
+      : null;
+    return { settings: settingsOf(match.mode, match.settings), total: st.total, built, last: (last?.course as Course | undefined) ?? null };
   },
 });
 

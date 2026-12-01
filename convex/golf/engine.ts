@@ -116,6 +116,7 @@ export type Course = {
   mines?: Vec[];
   powers?: Power[];
   gates?: [Vec, Vec][];
+  turned?: number;
   wind?: Wind;
 };
 export type Wind = { dir: Vec; strength: number };
@@ -1023,7 +1024,8 @@ export function stepBall(sim: Sim, world: World, dt = DT) {
     sim.boxes[i] = true;
     const draw = rng(sim.seed * 977 + i * 131 + sim.strokes * 7 + Math.round(sim.t * 240));
     const r = draw();
-    const all = c.powers?.length ? c.powers : sim.multi ? POWERS : SOLO_POWERS;
+    const listed = (c.powers ?? []).filter((p) => POWERS.includes(p));
+    const all = listed.length ? listed : sim.multi ? POWERS : SOLO_POWERS;
     const kind = sim.lucky ? all.filter((p) => CATCH_UP.includes(p)) : [];
     const pool = kind.length && draw() < LUCKY ? kind : all;
     const item = pool[Math.floor(r * pool.length)];

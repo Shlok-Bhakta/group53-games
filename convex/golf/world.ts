@@ -251,9 +251,8 @@ export function applyCmd(s: WorldState, c: Course, cmd: Cmd) {
       } else if (item === "swap") {
         const cup = (o: Ball) => Math.min(...[c.cup, ...(c.cups ?? [])].map((k) => hyp(k.x - o.x, k.y - o.y)));
         let target: Ball | null = null;
-        for (const o of s.balls)
-          if (o !== b && o.mode === "aim" && !shielded(o, t) && cup(o) < cup(b) && (!target || cup(o) < cup(target))) target = o;
-        if (!target) {
+        for (const o of s.balls) if (o !== b && o.mode === "aim" && (!target || cup(o) < cup(target))) target = o;
+        if (!target || shielded(target, t) || cup(target) >= cup(b)) {
           s.events.push({ tick: s.tick, id: b.id, ev: { type: "fizzle", x: b.x, y: b.y, power: 1 } });
           break;
         }

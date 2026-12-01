@@ -111,7 +111,7 @@ const OBSTACLES: Record<string, (b: Build) => boolean> = {
       side = -side;
     }
     b.walls.push(...made);
-    for (const w of made) take(b, w.pts[1], 1.4);
+    for (const w of made) for (const q of beads(w.pts[0], w.pts[1])) take(b, q, 1.4);
     return true;
   },
   pad: (b) => {
@@ -179,9 +179,9 @@ const OBSTACLES: Record<string, (b: Build) => boolean> = {
       ang = datan2(s.dy, s.dx) + b.rand.pick([-1, 1]) * b.rand.R(0.5, 1.05);
     const a = v(p.x - dcos(ang) * half, p.y - dsin(ang) * half),
       z = v(p.x + dcos(ang) * half, p.y + dsin(ang) * half);
-    if (b.open || ![a, p, z].every((q) => free(b, q, 1.5))) return false;
+    if (b.open || !beads(a, z).every((q) => free(b, q, 1.5))) return false;
     b.walls.push({ pts: [a, z], w: 0.5, h: 0.6, style: "wood" });
-    for (const q of [a, p, z]) take(b, q, 1.3);
+    for (const q of beads(a, z)) take(b, q, 1.3);
     return true;
   },
   ice: (b) => {
@@ -334,6 +334,12 @@ function windFor(rand: Rand, hazards: number, open: boolean): Wind | null {
   if (!rand.chance(WINDS.often[hazards] + (open ? WINDS.inTheOpen : 0))) return null;
   const a = (Math.floor(rand.r() * WINDS.points) * Math.PI * 2) / WINDS.points;
   return { dir: v(Math.round(dcos(a) * 1e6) / 1e6, Math.round(dsin(a) * 1e6) / 1e6), strength: rand.pick(WINDS.blows) };
+}
+
+const BEAD = 1.2;
+function beads(a: Vec, z: Vec): Vec[] {
+  const n = Math.max(1, Math.ceil(hyp(z.x - a.x, z.y - a.y) / BEAD));
+  return Array.from({ length: n + 1 }, (_, k) => v(a.x + ((z.x - a.x) * k) / n, a.y + ((z.y - a.y) * k) / n));
 }
 
 function scenery(rand: Rand, biome: Biome, at: Vec, r: number): Prop {
@@ -624,7 +630,7 @@ function candidate(seed: number, o: GenOpts, kindIndex: number): { c: Course; ra
     inside: (p, margin = 0) => onBoard(p) && edgeDist(p) > margin + 0.6,
     bumpers: [...(lay.bumpers ?? [])],
     walls: [...(lay.walls ?? [])],
-    zones: [...(lay.zones ?? [])],
+    zones: (lay.zones ?? []).map((z) => (z.kind === "water" ? { ...z, kind: PIT[biome] } : z)),
     movers: [],
     mines: [],
     portals: [],
@@ -824,7 +830,6 @@ function fairwayHole(rand: Rand, o: GenOpts, len: number, biome: Biome, budget: 
     for (const b of boards) if (inPoly(p, b)) n++;
     return n % 2 === 1;
   };
-  const inFair = (p: Vec) => fairways.some((x) => inPoly(p, x));
   const zones: Zone[] = fairways.map((poly) => ({ kind: (ice ? "packed" : "green") as Ground, poly }));
   const taken: { c: Vec; r: number }[] = [
     { c: tee, r: 4 },
@@ -1002,9 +1007,9 @@ function fairwayHole(rand: Rand, o: GenOpts, len: number, biome: Biome, budget: 
     const m = v(s.x - s.dy * out * d, s.y + s.dx * out * d);
     const a = v(m.x - s.dx * half, m.y - s.dy * half),
       z = v(m.x + s.dx * half, m.y + s.dy * half);
-    if ([a, m, z].every((q) => dry(q) && clear(q, 1.2))) {
+    if ([a, m, z].every(dry) && beads(a, z).every((q) => clear(q, 1.4))) {
       walls.push({ pts: [a, z], w: 0.6, h: 0.6, style: WALL[biome] });
-      for (const q of [a, m, z]) taken.push({ c: q, r: 1.4 });
+      for (const q of beads(a, z)) taken.push({ c: q, r: 1.4 });
     }
   }
   for (let k = 0; k < 8 && walls.length < 1 + Math.min(1, o.hazards); k++) {
@@ -1014,9 +1019,9 @@ function fairwayHole(rand: Rand, o: GenOpts, len: number, biome: Biome, budget: 
     const a = v(s.x - s.dy * side * (s.hw + f.rough * 0.7), s.y + s.dx * side * (s.hw + f.rough * 0.7)),
       z = v(s.x - s.dy * side * (s.hw - reach), s.y + s.dx * side * (s.hw - reach));
     const m = v((a.x + z.x) / 2, (a.y + z.y) / 2);
-    if (![a, m, z].every((q) => dry(q) && clear(q, 1.4))) continue;
+    if (![a, m, z].every(dry) || !beads(a, z).every((q) => clear(q, 1.4))) continue;
     walls.push({ pts: [a, z], w: 0.6, h: 0.6, style: WALL[biome] });
-    for (const q of [a, m, z]) taken.push({ c: q, r: 1.6 });
+    for (const q of beads(a, z)) taken.push({ c: q, r: 1.6 });
   }
   const boxes: Vec[] = [];
   for (let k = 0; k < 30 && boxes.length < 1 + (rand.chance(0.6) ? 1 : 0) + (len > 0.6 ? 1 : 0); k++) {
@@ -1056,7 +1061,6 @@ function fairwayHole(rand: Rand, o: GenOpts, len: number, biome: Biome, budget: 
     mines: [],
     ...(wind ? { wind } : {}),
   };
-  void inFair;
   return { c: framed(clipZones(course)), ramps: false, kind: `fairway-${island ? "island" : f.shape}` };
 }
 
@@ -1205,8 +1209,7 @@ export function problems(c: Course, ramps = false): string | null {
   for (const pr of c.props) {
     if (!pr.solid) continue;
     if (!onBoard(pr.at) || !playable(ground(pr.at))) return "scenery off the board";
-    const gap = wallDist(pr.at) - pr.r;
-    if (gap > 0.15 && gap < 1.15) return "a ball could wedge by a rock";
+    if (wallDist(pr.at) - pr.r < 1.15) return "a rock against a wall";
     for (const o of [...c.props.filter((x) => x.solid && x !== pr), ...c.bumpers]) {
       const g2 = hyp(o.at.x - pr.at.x, o.at.y - pr.at.y) - o.r - pr.r;
       if (g2 > 0.05 && g2 < 0.95) return "a ball could wedge between rocks";
@@ -1295,9 +1298,9 @@ function fallback(o: GenOpts): Course {
   const ice = o.terrain === 1;
   const c: Course = {
     id: idOf(o),
-    name: ice ? "Plain Sailing" : "Easy Does It",
+    name: ice ? "Plain Sailing" : o.terrain === 3 ? "Dry Run" : "Easy Does It",
     course: "Generated",
-    theme: THEME[ice ? "ice" : "grass"],
+    theme: THEME[ice ? "ice" : o.terrain === 3 ? "canyon" : "grass"],
     ...(ice ? { surface: "packed" as Ground } : {}),
     par: 2,
     w: 22,

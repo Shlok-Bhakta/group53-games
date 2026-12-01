@@ -322,12 +322,11 @@ describe("the item pool", () => {
   });
 
   test("Swap trades places with the ball nearest the cup, and only if it's ahead", () => {
-    const s = crowd(["a", "b", "c"], { a: ["swap"], c: ["swap"] }, [52, 40, 46]);
+    const s = crowd(["a", "b", "c"], { a: ["swap"] }, [52, 40, 46]);
     advance(s, W, 30, [cmd(5, "a", "use", { i: 0 })]);
     expect([at(s, "a").x, at(s, "b").x, at(s, "c").x]).toEqual([40, 52, 46]);
     expect(at(s, "a").bag).toEqual([]);
     expect(at(s, "b").rest).toEqual({ x: 52, y: 61 });
-    advance(s, W, 60, [cmd(40, "a", "use", { i: 0 })]);
     const ahead = crowd(["a", "b"], { a: ["swap"] }, [40, 52]);
     advance(ahead, W, 30, [cmd(5, "a", "use", { i: 0 })]);
     expect([at(ahead, "a").x, at(ahead, "b").x]).toEqual([40, 52]);
@@ -335,10 +334,25 @@ describe("the item pool", () => {
     expect(evs(ahead, "fizzle", "a")).toHaveLength(1);
   });
 
-  test("an Electromagnet keeps a Swap off you", () => {
+  test("an Electromagnet on the ball nearest the cup makes a Swap fizzle, and it stays in the bag", () => {
     const s = crowd(["a", "b", "c"], { a: ["swap"], b: ["shield"] }, [52, 40, 46]);
     advance(s, W, 30, [cmd(2, "b", "use", { i: 0 }), cmd(5, "a", "use", { i: 0 })]);
-    expect([at(s, "a").x, at(s, "b").x, at(s, "c").x]).toEqual([46, 40, 52]);
+    expect([at(s, "a").x, at(s, "b").x, at(s, "c").x]).toEqual([52, 40, 46]);
+    expect(at(s, "a").bag).toEqual(["swap"]);
+    expect(evs(s, "fizzle", "a")).toHaveLength(1);
+  });
+
+  test("a course stored with the old items never hands out one that was cut", () => {
+    const hole = { ...courseOf("plains-1")!, id: "old-pool", powers: ["coffee", "horn", "jump"] as Power[] };
+    const w = compile(hole);
+    for (let k = 0; k < 40; k++) {
+      const s = newWorld(hole);
+      applyCmd(s, hole, { tick: 0, by: `p${k}`, seq: 0, kind: "join" });
+      const b = at(s, `p${k}`);
+      Object.assign(b, { x: hole.boxes[0].x, y: hole.boxes[0].y + 2, vx: 0, vy: -6, mode: "roll" });
+      for (let i = 0; i < TPS && b.bag.length === 0; i++) stepWorld(s, w);
+      expect(b.bag).toEqual(["jump"]);
+    }
   });
 });
 

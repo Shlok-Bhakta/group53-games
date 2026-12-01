@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { compile, groundAt, HAZARDS, v, type Course, type Vec } from "./engine";
 import { reachable } from "./distance";
-import { joinRooms } from "./chain";
+import { asPlayed, joinRooms } from "./chain";
 import { buildHole, roomOf } from "./build";
 import { problems } from "./gen";
 import { withTees } from "./holes";
@@ -92,7 +92,8 @@ describe("joining rooms into a marathon", () => {
   test("a generated marathon: every hole after the first is its room joined to the one before", () => {
     const s = { course: 0, style: 0, chain: 1, holes: 3, terrain: 0, hazards: 1, seed: 3, boxes: 2 };
     const rooms = [0, 1, 2].map((n) => roomOf(s, n));
-    const holes = rooms.map((made, n) => buildHole(s, n, `m:test:${n}`, made, rooms[n - 1]));
+    const holes: Course[] = [];
+    rooms.forEach((made, n) => holes.push(buildHole(s, n, `m:test:${n}`, made, n ? asPlayed(rooms[n - 1], holes[n - 1]) : undefined)));
     expect(holes[0].gates).toBeUndefined();
     for (const n of [1, 2]) {
       const c = holes[n];
@@ -109,4 +110,17 @@ describe("joining rooms into a marathon", () => {
     }
     expect(buildHole(s, 1, "m:test:1", rooms[1])).toEqual(holes[1]);
   }, 240_000);
+
+  test("the room you just finished is the same way round when the next hole opens from it", () => {
+    const a = room({ cup: v(14.5, 15), bumpers: [{ at: v(6, 9), r: 0.8, kick: 5 }] });
+    const b = room({ bumpers: [{ at: v(13, 20), r: 0.8, kick: 5 }] });
+    const c = room({ name: "Third" });
+    const first = joinRooms(a, b);
+    expect(first.turned).toBe(1);
+    const second = joinRooms(asPlayed(b, first), c);
+    const inFirst = v(first.bumpers[1].at.x - first.cup.x, first.bumpers[1].at.y - first.cup.y);
+    const inSecond = v(second.bumpers[0].at.x - second.tee.x, second.bumpers[0].at.y - second.tee.y);
+    expect(inSecond.x).toBeCloseTo(inFirst.x, 6);
+    expect(inSecond.y).toBeCloseTo(inFirst.y, 6);
+  });
 });

@@ -141,7 +141,7 @@ export function WindVane({ wind }: { wind: Wind }) {
       role="img"
       aria-label={`${name}, blowing ${toward}`}
       className={cn(
-        "absolute left-3 top-[calc(var(--safe-top)+72px)] z-10 gap-1.5 py-1.5 pl-2.5 pr-3 font-display text-footnote",
+        "absolute left-3 top-[calc(var(--safe-top)+92px)] z-10 gap-1.5 py-1.5 pl-2.5 pr-3 font-display text-footnote",
         "phone-landscape:top-[max(12px,var(--safe-top))] phone-landscape:left-[calc(max(12px,var(--safe-left))+var(--rail-width)+8px)]",
       )}
     >
@@ -178,18 +178,20 @@ export function TargetHint({ target, onCancel }: { target: Target | null; onCanc
 
 const FOUND_MS = 5000;
 function useFound(bag: Power[]) {
-  const [found, setFound] = useState<Power | null>(null);
+  const [found, setFound] = useState<{ item: Power } | null>(null);
   const held = useRef(bag.length);
   const newest = bag.at(-1);
   useEffect(() => {
     const grew = bag.length > held.current;
     held.current = bag.length;
-    if (!grew || !newest) return;
-    setFound(newest);
+    if (grew && newest) setFound({ item: newest });
+  }, [bag.length, newest]);
+  useEffect(() => {
+    if (!found) return;
     const timer = setTimeout(() => setFound(null), FOUND_MS);
     return () => clearTimeout(timer);
-  }, [bag.length, newest]);
-  return found;
+  }, [found]);
+  return found && bag.includes(found.item) ? found.item : null;
 }
 
 export function Dock({

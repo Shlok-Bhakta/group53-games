@@ -68,18 +68,19 @@ export function bestShot(
   const d = hyp(c.cup.x - me.x, c.cup.y - me.y);
   const near = Math.min(1, Math.sqrt(d / 60) + 0.05);
   const mayHole = opts.sinkWithin === undefined || d <= opts.sinkWithin;
-  const rate = (a: number, p: number): Try => {
+  const rate = (a: number, p: number): Try & { lost: boolean } => {
     const { s, sunk } = tryShot(w, from, id, a, p);
     const b = s.balls.find((x) => x.id === id);
     const penalty = b ? Math.max(0, b.strokes - me.strokes - 1) * 6 : 0;
-    return { a, p, score: sunk ? -1 : b ? field(b.x, b.y) + penalty : 1e9, sunk };
+    return { a, p, score: sunk ? -1 : b ? field(b.x, b.y) + penalty : 1e9, sunk, lost: !sunk && (!b || penalty > 0) };
   };
+  const wobbles = (t: Try) => STEADY.wobble.map(([da, kp]) => rate(t.a + da, Math.min(1, t.p * kp)));
   const tried: Try[] = [];
   const holes = (a: number, p: number) => {
     const t = rate(a, p);
     if (t.sunk && !mayHole) return null;
     tried.push(t);
-    return t.sunk ? t : null;
+    return t.sunk && wobbles(t).every((x) => !x.lost) ? t : null;
   };
   for (const p of [near * 0.9, near, near * 1.12]) {
     const t = holes(toCup, Math.min(1, p));
@@ -93,8 +94,7 @@ export function bestShot(
   let pick: Try | null = null,
     safest = Infinity;
   for (const t of tried.sort((x, y) => x.score - y.score).slice(0, STEADY.keep)) {
-    let worst = t.score;
-    for (const [da, kp] of STEADY.wobble) worst = Math.max(worst, rate(t.a + da, Math.min(1, t.p * kp)).score);
+    const worst = Math.max(t.score, ...wobbles(t).map((x) => x.score));
     if (worst < safest) {
       safest = worst;
       pick = t;
