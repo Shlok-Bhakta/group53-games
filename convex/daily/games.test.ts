@@ -101,6 +101,7 @@ describe("share texts", () => {
     expect(share(300, "🧬💥🍃🦠⬛⚛️✨ ✨")).toBeNull();
     expect(share(300, "🧬💥🍃🦠⬛⚛️✨\nnice one ✨")).toMatchObject({ score: 300 });
     expect(parseShare("Quarkillion #12\n300\n\n🧬💥🍃🦠⬛⚛️✨")).toBeNull();
+    expect(parseShare("Quarkillion #0 🔬\n300\n\n🧬💥🍃🦠⬛⚛️✨")).toBeNull();
     expect(parseShare("my Quarkillion #12 🔬\n300\n\n🧬💥🍃🦠⬛⚛️✨")).toBeNull();
   });
 

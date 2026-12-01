@@ -102,7 +102,7 @@ const quarkillion: DailyGame = {
   url: "https://shlok-bhakta.github.io/quarkillion/",
   blurb: "Seven science prompts, obscure answers dive deeper",
   read: (text) => {
-    const m = text.replace(VS, "").match(/^Quarkillion #(\d{1,5}) 🔬[ \t]*\r?\n\s*(\d+)\s+([🍃🦠🧬⚛💥✨⬛]+)[ \t\r]*$/mu);
+    const m = text.replace(VS, "").match(/^Quarkillion #([1-9]\d{0,4}) 🔬[ \t]*\r?\n\s*(\d+)\s+([🍃🦠🧬⚛💥✨⬛]+)[ \t\r]*$/mu);
     if (!m) return null;
     const depths = [...m[3]];
     const score = depths.reduce((t, e) => t + QUARK[e as keyof typeof QUARK], 0);

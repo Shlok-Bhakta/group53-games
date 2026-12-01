@@ -28,7 +28,7 @@ Players paste what a daily web game copied (Scrandle, Krillion, Minellion, Quark
 
 ## Quarkillion
 
-Quarkillion is ours: a STEM Krillion in its own public repo (`Shlok-Bhakta/quarkillion`), a static page on GitHub Pages that keeps nothing on kiwi. Its prompts are Wikidata categories and an answer's rarity is its Wikipedia sitelink count, so it needs no players' data. A GitHub Action there writes each day's puzzle. Its share text comes from `shared/share.ts` in that repo and its points from `shared/tiers.ts`; `QUARK` and the `quarkillion` reader here must change with them. The reader refuses a result whose seven depths don't add up to the score it states, and works out the puzzle's date from its number (`QUARKILLION_FIRST_DAY` here is `FIRST_DAY` in that repo's `shared/days.ts`), so a result is filed under its own day and an old one is refused.
+Quarkillion is ours: a STEM Krillion in its own public repo (`Shlok-Bhakta/quarkillion`), a static page on GitHub Pages that keeps nothing on kiwi. Its prompts are Wikidata categories and an answer's rarity is its Wikidata sitelink count (its pages across Wikipedia's languages and sister sites), so it needs no players' data. A GitHub Action there writes each day's puzzle. Its share text comes from `shared/share.ts` in that repo and its points from `shared/tiers.ts`; `QUARK` and the `quarkillion` reader here must change with them. The reader refuses a result whose seven depths don't add up to the score it states, and works out the puzzle's date from its number (`QUARKILLION_FIRST_DAY` here is `FIRST_DAY` in that repo's `shared/days.ts`), so a result is filed under its own day and an old one is refused.
 
 ## Adding a daily
 
