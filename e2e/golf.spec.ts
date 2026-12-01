@@ -59,8 +59,8 @@ test("Golf has a card on Games, and Play opens the courses and the open world", 
   await expect(page.getByRole("img", { name: "A putt rolling into the cup" })).toBeVisible();
   await page.getByRole("link", { name: "Play Golf" }).click();
   await expect(page).toHaveURL(/\/golf$/);
-  await expect(page.getByRole("link", { name: /^Async/ })).toBeVisible();
-  await expect(page.getByRole("link", { name: /^Real-time/ })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Async" }).getByRole("link")).toHaveText([/Turn-based/, /Marathon/]);
+  await expect(page.getByRole("region", { name: "Real-time" }).getByRole("link", { name: /^Real-time/ })).toBeVisible();
   await page.getByRole("link", { name: /Practice holes/ }).click();
   await expect(page).toHaveURL(/\/golf\/practice$/);
   await expect(page.getByRole("heading", { name: "Bumper Plains" })).toBeVisible();
@@ -507,6 +507,27 @@ test("a generated course shows its seed, and the same seed plays the same holes"
   await expect(pa.getByLabel(/hole 1 of 3/)).toBeVisible({ timeout: 60_000 });
   await pa.getByRole("button", { name: "Menu" }).click();
   await expect(pa.getByRole("button", { name: "Copy seed 4242" })).toBeVisible();
+});
+
+test("a marathon has its own page and settings, and plays in turns", async ({ phones }) => {
+  test.setTimeout(180_000);
+  const [pa, pb] = await twoPhones(phones);
+  await pa.goto("/golf/mode/marathon");
+  await pa.getByRole("button", { name: "Settings" }).click();
+  await expect(pa.getByRole("radiogroup", { name: "Course" })).toHaveCount(0);
+  await expect(pa.getByRole("radiogroup", { name: "Holes like" })).toHaveCount(0);
+  await pa.getByRole("radiogroup", { name: "Rooms" }).getByRole("radio", { name: "3", exact: true }).click();
+  await pa.getByRole("textbox", { name: "Seed" }).fill("3");
+  await pa.getByRole("textbox", { name: "Seed" }).press("Enter");
+  await pa.getByRole("button", { name: "Open a game" }).click();
+  await expect(pa.getByRole("heading", { name: "Waiting for players" })).toBeVisible();
+  await expect(pa.getByRole("list", { name: "The holes" }).getByRole("button", { name: /^Hole 1, / })).toBeVisible({ timeout: 60_000 });
+  await pb.goto(`/golf/${matchIdOf(pa)}?accept=1`);
+  await expect(pb.getByText("3 rooms").first()).toBeVisible();
+  await pa.getByRole("button", { name: "Start with 2" }).click();
+  const course = pa.getByLabel(/hole 1 of 3/);
+  await expect(course).toBeVisible({ timeout: 90_000 });
+  await expect(course).toHaveAttribute("data-turn", /mine|theirs/);
 });
 
 test("the mode page shows the holes the next game will be played on", async ({ phones }) => {

@@ -1,5 +1,6 @@
 import {
   activate,
+  BAG_SIZE,
   BALL_R,
   blast,
   BLIND_S,
@@ -10,6 +11,7 @@ import {
   fireTargeted,
   FREEZE_S,
   hop,
+  knock,
   landStrikes,
   newSim,
   rng,
@@ -38,6 +40,7 @@ export const PISTOL = { range: 22, hit: 18, stun: 3 };
 export const ELEPHANT = { range: 16, hit: 30, stun: 2, recoil: 16 };
 export const STORM = { r: 5, life: 7, every: 0.8, bolt: 1.8, hit: 15, stun: 1.5 };
 export const FREEZE_R = 4.2;
+const STEAL_SPEED = 8;
 
 export type CmdKind = "join" | "leave" | "shot" | "use" | "fire" | "hop" | "brake" | "reset" | "turn" | "pickup";
 export type Cmd = {
@@ -55,7 +58,7 @@ export type Cmd = {
 
 export type Mine = { x: number; y: number; live: boolean; fixed: boolean; back: number };
 export type Ball = Sim & { id: string; holes: number; color: number; startBag: Power[]; carry: Power[] | null; turnShots?: number };
-export type Rules = { cap: number; turns: boolean; knockFree: boolean; markR: number };
+export type Rules = { cap: number; turns: boolean; knockFree: boolean; markR: number; behind?: string[] };
 export type Done = { id: string; strokes: number; bag: Power[]; how: "sunk" | "picked"; tick: number };
 export const UNTIL_NEXT_TURN = 1e9;
 export type Missile = { x: number; y: number; vx: number; vy: number; target: string; by: string; until: number };
@@ -182,6 +185,7 @@ export function applyCmd(s: WorldState, c: Course, cmd: Cmd) {
     if (s.rules) {
       b.knockFree = s.rules.knockFree;
       b.turnShots = 0;
+      b.lucky = !!s.rules.behind?.includes(b.id);
     }
     link(s, b);
     place(b, freeTee(s, c, s.balls.length));
@@ -244,6 +248,28 @@ export function applyCmd(s: WorldState, c: Course, cmd: Cmd) {
           until: t + MISSILE.life,
         });
         s.events.push({ tick: s.tick, id: b.id, ev: { type: "missile", x: b.x, y: b.y, power: 1 } });
+      } else if (item === "swap") {
+        const cup = (o: Ball) => Math.min(...[c.cup, ...(c.cups ?? [])].map((k) => hyp(k.x - o.x, k.y - o.y)));
+        let target: Ball | null = null;
+        for (const o of s.balls) if (o !== b && o.mode === "aim" && (!target || cup(o) < cup(target))) target = o;
+        if (!target || shielded(target, t) || cup(target) >= cup(b)) {
+          s.events.push({ tick: s.tick, id: b.id, ev: { type: "fizzle", x: b.x, y: b.y, power: 1 } });
+          break;
+        }
+        b.bag.splice(i, 1);
+        const mine = { x: b.x, y: b.y },
+          theirs = { x: target.x, y: target.y };
+        for (const [o, to] of [
+          [b, theirs],
+          [target, mine],
+        ] as const) {
+          o.x = to.x;
+          o.y = to.y;
+          o.rest = { ...to };
+          o.safe = { ...to };
+          o.history = [];
+          s.events.push({ tick: s.tick, id: o.id, ev: { type: "warp", x: to.x, y: to.y, power: 1 } });
+        }
       } else if (item === "horn" || item === "flash") {
         b.bag.splice(i, 1);
         for (const o of s.balls) {
@@ -464,16 +490,20 @@ function collideBalls(s: WorldState, c: Course) {
       a.vy -= (imp / ma) * ny;
       b.vx += (imp / mb) * nx;
       b.vy += (imp / mb) * ny;
-      for (const o of [a, b]) {
-        if (o.mode === "aim") {
-          o.rest = { x: o.x, y: o.y };
-          o.knocked = true;
-          setMode(o, "roll");
-        }
-      }
+      if (-vn >= STEAL_SPEED) steal(s, a.mode === "aim" ? b : a, a.mode === "aim" ? a : b.mode === "aim" ? b : null);
+      for (const o of [a, b]) if (o.mode === "aim") knock(o);
       s.events.push({ tick: s.tick, id: a.id, ev: { type: "clack", x: a.x + nx * a.r, y: a.y + ny * a.r, power: Math.min(1, -vn / 32) } });
     }
   }
+}
+
+function steal(s: WorldState, thief: Ball, from: Ball | null) {
+  if (!from || !from.bag.length || thief.bag.length >= BAG_SIZE || shielded(from, T(s))) return;
+  const i = Math.floor(rng(s.seed * 131 + s.tick * 31)() * from.bag.length);
+  const [item] = from.bag.splice(i, 1);
+  thief.bag.push(item);
+  s.events.push({ tick: s.tick, id: thief.id, ev: { type: "steal", x: from.x, y: from.y, power: 1, item } });
+  s.events.push({ tick: s.tick, id: from.id, ev: { type: "robbed", x: from.x, y: from.y, power: 1, item } });
 }
 
 export function stepWorld(s: WorldState, w: World) {
@@ -627,6 +657,8 @@ export function unpack(p: Packed): WorldState {
     b.carry ??= null;
     b.knocked ??= false;
     b.knockFree ??= false;
+    b.safe ??= { x: b.rest.x, y: b.rest.y };
+    b.lucky ??= false;
     link(s, b);
     s.balls.push(b);
   }

@@ -45,7 +45,7 @@ export const DECEL: Record<Ground, number> = {
 export type Zone =
   | { kind: Ground; poly: Vec[] }
   | { kind: "slope"; poly: Vec[]; dir: Vec; strength: number }
-  | { kind: "mound"; poly: Vec[]; center: Vec; radius: number; strength: number }
+  | { kind: "mound"; poly: Vec[]; center: Vec; to?: Vec; radius: number; strength: number }
   | { kind: "boost"; poly: Vec[]; dir: Vec; strength: number }
   | { kind: "ramp"; poly: Vec[]; dir: Vec; lift: number }
   | { kind: "conveyor"; poly: Vec[]; dir: Vec; speed: number }
@@ -115,7 +115,13 @@ export type Course = {
   boxes: Vec[];
   mines?: Vec[];
   powers?: Power[];
+  gates?: [Vec, Vec][];
+  turned?: number;
+  wind?: Wind;
 };
+export type Wind = { dir: Vec; strength: number };
+const WIND_ON_GROUND = 0.1;
+const gustOf = (wind: Wind, t: number) => wind.strength * (0.65 + 0.35 * dsin(t * 1.4 + wind.dir.x * 3 + wind.dir.y));
 
 export const BALL_R = 0.38;
 export const CUP_R = 0.72;
@@ -150,7 +156,8 @@ export type Power =
   | "freeze"
   | "flash"
   | "storm"
-  | "honey";
+  | "honey"
+  | "swap";
 export const SOLO_POWERS: Power[] = [
   "rocket",
   "ghost",
@@ -161,17 +168,29 @@ export const SOLO_POWERS: Power[] = [
   "jump",
   "bouncy",
   "spring",
-  "cart",
   "jumbo",
-  "smoke",
   "laser",
   "mine",
   "railgun",
-  "coffee",
 ];
-export const POWERS: Power[] = [...SOLO_POWERS, "missile", "horn", "pistol", "elephant", "shield", "freeze", "flash", "storm", "honey"];
+export const POWERS: Power[] = [...SOLO_POWERS, "missile", "pistol", "shield", "freeze", "storm", "honey", "swap"];
+const CATCH_UP: Power[] = [
+  "rocket",
+  "jump",
+  "magnet",
+  "bigcup",
+  "mulligan",
+  "missile",
+  "swap",
+  "laser",
+  "storm",
+  "freeze",
+  "railgun",
+  "pistol",
+];
+const LUCKY = 0.7;
 export const BAG_SIZE = 3;
-export const INSTANT: Power[] = ["mulligan", "bigcup", "coffee", "shield", "missile", "horn", "flash"];
+export const INSTANT: Power[] = ["mulligan", "bigcup", "coffee", "shield", "missile", "horn", "flash", "swap"];
 const WORLD_ONLY_TARGETED: Power[] = ["storm", "pistol", "elephant"];
 export const TARGETED: Power[] = ["laser", "mine", "railgun", "freeze", "storm", "pistol", "elephant", "honey"];
 export const SHIELD_S = 7;
@@ -211,12 +230,16 @@ export type Ev =
       y: number;
       power: number;
     }
-  | { type: "box"; x: number; y: number; power: number; item: Power }
+  | { type: "box" | "steal" | "robbed"; x: number; y: number; power: number; item: Power }
   | { type: "boom" | "smash" | "mine"; x: number; y: number; power: number }
   | { type: "rail" | "tracer"; x: number; y: number; x2: number; y2: number; power: number };
 
 type Seg = { a: Vec; b: Vec; r: number; h: number; bounce: number; rim: boolean };
-export type World = { course: Course; segs: Seg[]; cells: Map<number, Seg[]> };
+export type World = { course: Course; segs: Seg[]; cells: Map<number, Seg[]>; ground: Int8Array; gw: number; gh: number };
+const GROUNDS = Object.keys(DECEL) as Ground[];
+const EDGE = -1;
+const UNSEEN = -2;
+const FINE = 2;
 
 const CELL = 4;
 const cellKey = (i: number, j: number) => i * 4096 + j;
@@ -266,6 +289,9 @@ export type Sim = {
   patches: Patch[];
   knocked: boolean;
   knockFree: boolean;
+  safe: Vec;
+  tilt?: Vec;
+  lucky: boolean;
 };
 
 export const v = (x: number, y: number): Vec => ({ x, y });
@@ -342,11 +368,38 @@ export function compile(course: Course): World {
         else cells.set(k, [s]);
       }
   }
-  return { course, segs, cells };
+  const gw = Math.max(1, Math.ceil(course.w * FINE)),
+    gh = Math.max(1, Math.ceil(course.h * FINE));
+  const ground = new Int8Array(gw * gh).fill(UNSEEN);
+  const outline = (poly: Vec[]) => {
+    for (const [a, b] of edges(poly)) {
+      const n = Math.max(1, Math.ceil(hyp(b.x - a.x, b.y - a.y) * FINE * 2));
+      for (let k = 0; k <= n; k++) {
+        const x = Math.floor((a.x + ((b.x - a.x) * k) / n) * FINE),
+          y = Math.floor((a.y + ((b.y - a.y) * k) / n) * FINE);
+        for (let j = Math.max(0, y - 1); j <= Math.min(gh - 1, y + 1); j++)
+          for (let i = Math.max(0, x - 1); i <= Math.min(gw - 1, x + 1); i++) ground[j * gw + i] = EDGE;
+      }
+    }
+  };
+  for (const z of course.zones) if (z.kind in DECEL) outline(z.poly);
+  for (const g of course.greens) outline(g.poly);
+  return { course, segs, cells, ground, gw, gh };
 }
 
 export function groundAt(world: World, p: Vec): Ground {
-  const c = world.course;
+  const i = Math.floor(p.x * FINE),
+    j = Math.floor(p.y * FINE);
+  if (!(i >= 0 && j >= 0 && i < world.gw && j < world.gh)) return groundOf(world.course, p);
+  const k = j * world.gw + i,
+    known = world.ground[k];
+  if (known >= 0) return GROUNDS[known];
+  const g = groundOf(world.course, p);
+  if (known === UNSEEN) world.ground[k] = GROUNDS.indexOf(g);
+  return g;
+}
+
+function groundOf(c: Course, p: Vec): Ground {
   for (let i = c.zones.length - 1; i >= 0; i--) {
     const z = c.zones[i];
     if (z.kind in DECEL && inPoly(p, z.poly)) return z.kind as Ground;
@@ -433,6 +486,9 @@ export function newSim(course: Course, seed = 53): Sim {
     patches: [],
     knocked: false,
     knockFree: false,
+    safe: { ...course.tee },
+    tilt: v(0, 0),
+    lucky: false,
     gone: course.bumpers.map(() => false),
     mines: (course.mines ?? []).map((m) => ({ ...m, live: true })),
     strikes: [],
@@ -483,7 +539,7 @@ export function activate(sim: Sim, i: number) {
   const p = sim.bag[i];
   if (!p) return;
   if (sim.mode !== "aim" || TARGETED.includes(p)) return;
-  if (p === "missile" || p === "horn" || p === "flash") return;
+  if (p === "missile" || p === "horn" || p === "flash" || p === "swap") return;
   if (p === "coffee" || p === "shield") {
     sim.bag.splice(i, 1);
     if (p === "coffee") sim.coffeeUntil = sim.t + COFFEE_S;
@@ -519,10 +575,35 @@ export function blast(sim: Sim, x: number, y: number, speed: number) {
   sim.vy = (d < 0.05 ? dsin(a) : dy / d) * speed;
   sim.vz = 8;
   sim.z = 0.02;
-  if (sim.mode === "aim") {
+  if (sim.mode === "aim") knock(sim);
+  else if (!sim.knocked) {
     sim.knocked = true;
-    setMode(sim, "roll");
+    sim.safe = { ...sim.rest };
   }
+}
+
+export function knock(sim: Sim) {
+  sim.knocked = true;
+  sim.rest = { x: sim.x, y: sim.y };
+  sim.safe = { x: sim.x, y: sim.y };
+  setMode(sim, "roll");
+}
+
+const SAFE_STEP = 0.5;
+const SAFE_PAD = BALL_R * 1.6;
+const AROUND = [v(0, 0), v(SAFE_PAD, 0), v(-SAFE_PAD, 0), v(0, SAFE_PAD), v(0, -SAFE_PAD)];
+export function standable(world: World, p: Vec) {
+  const c = world.course;
+  for (const o of AROUND) if (HAZARDS.includes(groundAt(world, { x: p.x + o.x, y: p.y + o.y }))) return false;
+  for (const s of nearSegs(world, p.x, p.y)) {
+    const q = closest(p, s.a, s.b);
+    if (hyp(p.x - q.x, p.y - q.y) < s.r + SAFE_PAD) return false;
+  }
+  for (const bl of c.blocks) if (!bl.roof && inPoly(p, bl.poly)) return false;
+  for (const b of c.bumpers) if (hyp(p.x - b.at.x, p.y - b.at.y) < b.r + SAFE_PAD) return false;
+  for (const pr of c.props) if (pr.solid && hyp(p.x - pr.at.x, p.y - pr.at.y) < pr.r + SAFE_PAD) return false;
+  for (const k of [c.cup, ...(c.cups ?? [])]) if (hyp(p.x - k.x, p.y - k.y) < CUP_R * 2) return false;
+  return true;
 }
 
 export function fireTargeted(sim: Sim, course: Course, i: number, at: Vec) {
@@ -609,9 +690,50 @@ function hazard(sim: Sim, g: Ground) {
   sim.r = BALL_R;
   sim.cartT = 0;
   if (!(sim.knockFree && sim.knocked)) sim.strokes++;
+  if (sim.knocked) sim.rest = { ...sim.safe };
   sim.vx = sim.vy = sim.vz = 0;
   setMode(sim, "out");
   sim.events.push({ type: "splash", x: sim.x, y: sim.y, power: 1 });
+}
+
+const LIFT_OFF = 1.5;
+const LANDING = 1;
+const pull = v(0, 0);
+function grade(c: Course, p: Vec) {
+  pull.x = 0;
+  pull.y = 0;
+  for (const z of c.zones) {
+    if (z.kind === "slope") {
+      if (!inPoly(p, z.poly)) continue;
+      pull.x += z.dir.x * z.strength;
+      pull.y += z.dir.y * z.strength;
+    } else if (z.kind === "mound") {
+      const q = z.to ? closest(p, z.center, z.to) : z.center;
+      const dx = p.x - q.x,
+        dy = p.y - q.y;
+      const d = hyp(dx, dy);
+      if (d < z.radius && d > 0.05) {
+        const f = z.strength * dsin((d / z.radius) * Math.PI);
+        pull.x += (dx / d) * f;
+        pull.y += (dy / d) * f;
+      }
+    }
+  }
+  return pull;
+}
+const climbing = (hx: number, hy: number, sim: Sim) => -(hx * sim.vx + hy * sim.vy) / GRAVITY;
+const KINK = 1;
+const BESIDE = 0.5;
+function crests(c: Course, p: Vec, was: Vec, hx: number, hy: number) {
+  const jx = was.x - hx,
+    jy = was.y - hy;
+  const jump = hyp(jx, jy);
+  if (jump < KINK) return true;
+  for (const s of [BESIDE, -BESIDE]) {
+    const g = grade(c, { x: p.x - (jy / jump) * s, y: p.y + (jx / jump) * s });
+    if (hyp(g.x - hx, g.y - hy) > jump / 2) return false;
+  }
+  return true;
 }
 
 export function step(sim: Sim, world: World, dt = DT) {
@@ -724,25 +846,31 @@ export function stepBall(sim: Sim, world: World, dt = DT) {
     ay += z.dir.y * gust * k;
   }
 
+  const hill = grade(c, p);
+  const hx = hill.x,
+    hy = hill.y;
+  const tilt = (sim.tilt ??= v(hx, hy));
+  if (c.wind) {
+    const gust = gustOf(c.wind, sim.t) * (grounded ? WIND_ON_GROUND : 1);
+    ax += c.wind.dir.x * gust;
+    ay += c.wind.dir.y * gust;
+  }
+
   if (grounded) {
     const g = groundUnder(world, sim, p);
-    if (HAZARDS.includes(g)) return hazard(sim, g);
+    const climb = climbing(hx, hy, sim);
+    const free = climbing(tilt.x, tilt.y, sim) - GRAVITY * dt;
+    const lifts = sim.rollT > dt && free > climb && crests(c, p, tilt, hx, hy);
+    if (HAZARDS.includes(g) && !lifts) return hazard(sim, g);
     let inRamp = false;
+    ax += hx;
+    ay += hy;
     for (let zi = 0; zi < c.zones.length; zi++) {
       const z = c.zones[zi];
-      if (z.kind === "slope" || z.kind === "boost") {
+      if (z.kind === "boost") {
         if (!inPoly(p, z.poly)) continue;
         ax += z.dir.x * z.strength;
         ay += z.dir.y * z.strength;
-      } else if (z.kind === "mound") {
-        const dx = p.x - z.center.x,
-          dy = p.y - z.center.y;
-        const d = hyp(dx, dy);
-        if (d < z.radius && d > 0.05) {
-          const f = z.strength * dsin((d / z.radius) * Math.PI);
-          ax += (dx / d) * f;
-          ay += (dy / d) * f;
-        }
       } else if (z.kind === "conveyor") {
         if (!inPoly(p, z.poly)) continue;
         svx += z.dir.x * z.speed;
@@ -790,19 +918,29 @@ export function stepBall(sim: Sim, world: World, dt = DT) {
       setMode(sim, "aim");
       return;
     }
+    if (lifts && sim.z <= 0) {
+      sim.vz = free;
+      sim.z = (free - climb) * dt;
+      if (free - climb > LIFT_OFF) sim.events.push({ type: "launch", x: p.x, y: p.y, power: Math.min(1, (free - climb) / 13) });
+    }
+    tilt.x = hx;
+    tilt.y = hy;
   } else {
     sim.vx += ax * dt;
     sim.vy += ay * dt;
     sim.vz -= GRAVITY * dt;
-    sim.z += sim.vz * dt;
     sim.vx *= 1 - 0.05 * dt;
     sim.vy *= 1 - 0.05 * dt;
+    const climb = climbing(hx, hy, sim);
+    sim.z += (sim.vz - climb) * dt;
     if (sim.z <= 0) {
-      const hard = -sim.vz;
-      sim.z = 0;
-      sim.vz = hard > 5 ? hard * 0.3 : 0;
-      if (sim.vz > 0) sim.z = 0.001;
-      sim.events.push({ type: "land", x: sim.x, y: sim.y, power: Math.min(1, hard / 15) });
+      const hard = climb - sim.vz;
+      const up = hard > 5 ? hard * 0.3 : 0;
+      sim.z = up > 0 ? 0.001 : 0;
+      sim.vz = up > 0 ? climb + up : 0;
+      tilt.x = hx;
+      tilt.y = hy;
+      if (hard > LANDING) sim.events.push({ type: "land", x: sim.x, y: sim.y, power: Math.min(1, hard / 15) });
     }
   }
 
@@ -878,12 +1016,18 @@ export function stepBall(sim: Sim, world: World, dt = DT) {
     sim.vy *= cap / sp;
   }
 
+  if (sim.knocked && hyp(sim.x - sim.safe.x, sim.y - sim.safe.y) >= SAFE_STEP && standable(world, sim)) sim.safe = { x: sim.x, y: sim.y };
+
   c.boxes.forEach((b, i) => {
     if (sim.boxes[i] || sim.z > TOUCHING || len(sim.x - b.x, sim.y - b.y) > 1.1) return;
     if (sim.bag.length >= BAG_SIZE) return;
     sim.boxes[i] = true;
-    const r = rng(sim.seed * 977 + i * 131 + sim.strokes * 7 + Math.round(sim.t * 240))();
-    const pool = c.powers?.length ? c.powers : sim.multi ? POWERS : SOLO_POWERS;
+    const draw = rng(sim.seed * 977 + i * 131 + sim.strokes * 7 + Math.round(sim.t * 240));
+    const r = draw();
+    const listed = (c.powers ?? []).filter((p) => POWERS.includes(p));
+    const all = listed.length ? listed : sim.multi ? POWERS : SOLO_POWERS;
+    const kind = sim.lucky ? all.filter((p) => CATCH_UP.includes(p)) : [];
+    const pool = kind.length && draw() < LUCKY ? kind : all;
     const item = pool[Math.floor(r * pool.length)];
     sim.bag.push(item);
     sim.events.push({ type: "box", x: b.x, y: b.y, power: 1, item });
@@ -904,6 +1048,9 @@ export function stepBall(sim: Sim, world: World, dt = DT) {
         sim.x = to.x;
         sim.y = to.y;
         sim.portalLock = out;
+        const there = grade(c, to);
+        tilt.x = there.x;
+        tilt.y = there.y;
         sim.events.push({ type: "warp", x: to.x, y: to.y, power: 1 });
         break;
       }

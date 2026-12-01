@@ -5,9 +5,12 @@ const S = 1;
 const TOLL = 40;
 
 export type Field = (x: number, y: number) => number;
-const cache = new Map<string, Field>();
+type Walk = { field: Field; onFoot: (x: number, y: number) => boolean };
+const cache = new Map<string, Walk>();
 
-export function distanceField(c: Course, w: World): Field {
+export const distanceField = (c: Course, w: World): Field => walk(c, w).field;
+
+function walk(c: Course, w: World): Walk {
   const key = `${c.id}|${c.w}|${c.h}|${c.cup.x}|${c.cup.y}|${c.tee.x}|${c.zones.length}|${c.greens.length}|${c.walls.length}`;
   const hit = cache.get(key);
   if (hit) return hit;
@@ -96,10 +99,15 @@ export function distanceField(c: Course, w: World): Field {
     const v = i >= 0 && j >= 0 && i < W && j < H ? d[j * W + i] : Infinity;
     return v === Infinity ? hyp(x - c.cup.x, y - c.cup.y) + TOLL : v + hyp(x - (i + 0.5) * S, y - (j + 0.5) * S);
   };
+  const onFoot = (x: number, y: number) => {
+    const i = Math.floor(x / S),
+      j = Math.floor(y / S);
+    return i >= 0 && j >= 0 && i < W && j < H && d[j * W + i] !== Infinity;
+  };
+  const made = { field, onFoot };
   if (cache.size > 100) cache.clear();
-  cache.set(key, field);
-  return field;
+  cache.set(key, made);
+  return made;
 }
 
-export const reachable = (f: Field, c: Course, x: number, y: number) =>
-  f(x, y) < hyp(x - c.cup.x, y - c.cup.y) + TOLL - 1e-6 || hyp(x - c.cup.x, y - c.cup.y) < 1.5;
+export const reachable = (c: Course, w: World, x: number, y: number) => walk(c, w).onFoot(x, y) || hyp(x - c.cup.x, y - c.cup.y) < 1.5;
