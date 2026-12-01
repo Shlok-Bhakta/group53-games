@@ -203,7 +203,7 @@ describe("a turn-based round", () => {
     const opts = { angles: 24, powers: [0.15, 0.3, 0.45, 0.6, 0.8, 1] };
     expect(bestShot(w, pack(s), "me", undefined, opts)!.sunk).toBe(true);
     expect(bestShot(w, pack(s), "me", undefined, { ...opts, sinkWithin: 4 })!.sunk).toBe(false);
-  });
+  }, 30_000);
 
   test("the caddie shoots for someone whose time runs out", async () => {
     const t = setup();

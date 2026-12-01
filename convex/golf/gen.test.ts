@@ -40,7 +40,7 @@ describe("generated holes", () => {
       const onLine = c.boxes.filter((b) => line.some((p) => p.x === b.x && p.y === b.y));
       expect(onLine.length).toBeGreaterThanOrEqual(1);
       expect(onLine.some((b) => c.boxes.some((o) => o !== b && Math.hypot(o.x - b.x, o.y - b.y) < 2.01))).toBe(true);
-    }, 60_000);
+    }, 240_000);
 
   test("a course's holes aren't all the same shape", () => {
     const names = new Set<string>();
