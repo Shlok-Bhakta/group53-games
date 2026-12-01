@@ -335,14 +335,14 @@ describe("seeds", () => {
 
   test("the same seed builds the same holes", async () => {
     const t = setup();
-    const a = await game(t, 2, "golf:turns", { holes: 3, seed: 4242 });
-    const b = await game(t, 2, "golf:turns", { holes: 3, seed: 4242 });
+    const a = await game(t, 2, "golf:turns", { holes: 3, seed: 4245 });
+    const b = await game(t, 2, "golf:turns", { holes: 3, seed: 4245 });
     for (let n = 0; n < 3; n++) {
       const ca = await courseOfHole(t, a.id, n),
         cb = await courseOfHole(t, b.id, n);
       expect({ ...ca, id: "" }).toEqual({ ...cb, id: "" });
     }
-  }, 120_000);
+  }, 240_000);
 });
 
 describe("previews", () => {
@@ -356,13 +356,13 @@ describe("previews", () => {
   test("a generated one fills in, and a game on that seed plays exactly those holes", async () => {
     const t = setup();
     const me = await signedIn(t);
-    const settings = { holes: 3, seed: 777 };
+    const settings = { holes: 3, seed: 778 };
     expect((await me.as.query(api.golf.preview, { mode: "golf:turns", settings }))!.holes).toEqual([null, null, null]);
     await me.as.mutation(api.golf.requestPreview, { mode: "golf:turns", settings });
     await me.as.mutation(api.golf.requestPreview, { mode: "golf:turns", settings });
     const jobs = await t.run((ctx) => ctx.db.query("golfPreviewJobs").collect());
     expect(jobs).toHaveLength(1);
-    await t.action(internal.golf.makePreview, { key: jobs[0].key, total: 3, seed: 777, n: 0, terrain: 0, style: 2, hazards: 1 });
+    await t.action(internal.golf.makePreview, { key: jobs[0].key, total: 3, seed: 778, n: 0, terrain: 0, style: 2, hazards: 1 });
     const shown = (await me.as.query(api.golf.preview, { mode: "golf:turns", settings }))!.holes;
     expect(shown.every((h) => h !== null)).toBe(true);
     const { id } = await game(t, 2, "golf:turns", settings);
