@@ -98,6 +98,9 @@ describe("share texts", () => {
     expect(share(700, "🍃🍃🍃🍃🍃🍃🍃")).toBeNull();
     expect(share(600, "✨✨✨✨✨✨")).toBeNull();
     expect(share(800, "✨✨✨✨✨✨✨✨")).toBeNull();
+    expect(share(1050, "🌌🌌🌌🌌🌌🌌🌌")).toMatchObject({ score: 1050, grid: "🌌🌌🌌🌌🌌🌌🌌" });
+    expect(share(350, "🌌🧬💥🍃🦠⬛⚛️")).toMatchObject({ score: 350 });
+    expect(share(400, "🌌🧬💥🍃🦠⬛⚛️")).toBeNull();
     expect(share(300, "🧬💥🍃🦠⬛⚛️✨ ✨")).toBeNull();
     expect(share(300, "🧬💥🍃🦠⬛⚛️✨\nnice one ✨")).toMatchObject({ score: 300 });
     expect(parseShare("Quarkillion #12\n300\n\n🧬💥🍃🦠⬛⚛️✨")).toBeNull();
@@ -136,6 +139,7 @@ describe("share texts", () => {
     expect(score("Minellion #1\n96 blocks · Y 8 (Iron level)\n🟫🟫🟫🟫🟫🟫🟫")).toBeLessThan(
       score("Minellion #1\n118 blocks · Y -54 (Ancient City)\n🟦🟨🟦⬜🟪🟪🟨"),
     );
+    expect(score("Quarkillion #1 🔬\n315\n\n🌌🧬🍃🦠⬛💥🦠")).toBeGreaterThan(score("Quarkillion #1 🔬\n265\n\n✨🧬🍃🦠⬛💥🦠"));
     expect(score("Quarkillion #1 🔬\n265\n\n✨🧬🍃🦠⬛💥🦠")).toBeGreaterThan(score("Quarkillion #1 🔬\n155\n\n🍃🍃🧬🧬🦠🧬🍃"));
     expect(score("Zip #1 | 0:12 🏁")).toBeGreaterThan(score("Zip #1 | 1:02 🏁"));
     expect(score("Connections\nPuzzle #1\n🟪🟦🟪🟪\n🟪🟪🟪🟪\n🟦🟦🟦🟦\n🟨🟨🟨🟨\n🟩🟩🟩🟩")).toBeGreaterThan(

@@ -94,7 +94,7 @@ const minellion: DailyGame = {
   },
 };
 
-const QUARK = { "🍃": 10, "🦠": 20, "🧬": 35, "⚛": 55, "💥": 80, "✨": 100, "⬛": 0 } as const;
+const QUARK = { "🍃": 10, "🦠": 20, "🧬": 35, "⚛": 55, "💥": 80, "✨": 100, "🌌": 150, "⬛": 0 } as const;
 const QUARKILLION_FIRST_DAY = "2026-12-01";
 const quarkillion: DailyGame = {
   key: "quarkillion",
@@ -102,7 +102,7 @@ const quarkillion: DailyGame = {
   url: "https://shlok-bhakta.github.io/quarkillion/",
   blurb: "Seven science prompts, obscure answers dive deeper",
   read: (text) => {
-    const m = text.replace(VS, "").match(/^Quarkillion #([1-9]\d{0,4}) 🔬[ \t]*\r?\n\s*(\d+)\s+([🍃🦠🧬⚛💥✨⬛]+)[ \t\r]*$/mu);
+    const m = text.replace(VS, "").match(/^Quarkillion #([1-9]\d{0,4}) 🔬[ \t]*\r?\n\s*(\d+)\s+([🍃🦠🧬⚛💥✨🌌⬛]+)[ \t\r]*$/mu);
     if (!m) return null;
     const depths = [...m[3]];
     const score = depths.reduce((t, e) => t + QUARK[e as keyof typeof QUARK], 0);
