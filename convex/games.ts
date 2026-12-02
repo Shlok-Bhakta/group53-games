@@ -9,6 +9,7 @@ import { landlordHooks } from "./landlord";
 import { hexhavenHooks } from "./hexhaven";
 import { wordleHooks } from "./wordle";
 import { unoHooks } from "./uno";
+import { crunchHooks } from "./crunch";
 
 export type GameHooks = {
   seats: (mode: ModeKey, playerCount: number) => readonly string[];
@@ -29,6 +30,7 @@ export const hooksFor = (mode: string): GameHooks => {
     hexhaven: hexhavenHooks,
     wordle: wordleHooks,
     uno: unoHooks,
+    crunch: crunchHooks,
   };
   return lookedUpAtCallTime[gameOf(mode)];
 };

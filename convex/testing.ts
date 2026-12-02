@@ -13,7 +13,10 @@ import { isItem, type WordleState } from "./wordle/engine";
 import { moveAs as unoMove } from "./uno";
 import type { UnoState } from "./uno/engine";
 import type { PokerState } from "./poker/engine";
-import { writeSecret } from "./lib/secrets";
+import { readSecret, writeSecret } from "./lib/secrets";
+import { actAs as crunchAct } from "./crunch";
+import { STYLES as CRUNCH_STYLES, plan as crunchPlan } from "./crunch/bot";
+import type { Action as CrunchAction, CrunchState, Desk as CrunchDesk } from "./crunch/engine";
 import { postResult } from "./daily";
 import { botMove, nextBotSeat } from "./landlord/bot";
 import type { MonoState } from "./landlord/engine";
@@ -419,6 +422,40 @@ export const unoMoveAs = internalMutation({
     assertTestDeployment();
     const m = (await ctx.db.get(id))!;
     return await unoMove(ctx, id, (m.state as UnoState).seq, action, userId);
+  },
+});
+
+export const crunchActAs = internalMutation({
+  args: { id: v.id("matches"), userId: v.id("users"), actions: v.array(v.any()) },
+  handler: async (ctx, { id, userId, actions }) => {
+    assertTestDeployment();
+    const m = (await ctx.db.get(id))!;
+    const desk = await readSecret<CrunchDesk | null>(ctx, id, userId, null);
+    return await crunchAct(ctx, id, (m.state as CrunchState).sprint, desk?.seq ?? 0, actions as CrunchAction[], userId);
+  },
+});
+
+export const crunchDesk = internalQuery({
+  args: { id: v.id("matches"), userId: v.id("users") },
+  handler: async (ctx, { id, userId }) => {
+    assertTestDeployment();
+    return await readSecret<CrunchDesk | null>(ctx, id, userId, null);
+  },
+});
+
+export const crunchBots = internalMutation({
+  args: { id: v.id("matches"), userIds: v.array(v.id("users")), style: v.optional(v.string()) },
+  handler: async (ctx, { id, userIds, style }) => {
+    assertTestDeployment();
+    for (const userId of userIds) {
+      const m = (await ctx.db.get(id))!;
+      const s = m.state as CrunchState;
+      const seat = m.players.findIndex((p) => p.userId === userId);
+      const desk = await readSecret<CrunchDesk | null>(ctx, id, userId, null);
+      if (m.status !== "active" || seat < 0 || !desk || desk.done) continue;
+      const how = CRUNCH_STYLES[(style ?? "raider") as keyof typeof CRUNCH_STYLES];
+      await crunchAct(ctx, id, s.sprint, desk.seq, crunchPlan(s, desk, seat, how, Math.random), userId);
+    }
   },
 });
 

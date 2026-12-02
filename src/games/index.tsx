@@ -34,6 +34,9 @@ import { wordleSummary } from "./wordle/summary";
 import { UnoBanner, UnoModeArt } from "./uno/art";
 import { unoRulesText } from "./uno/rules";
 import { unoSummary } from "./uno/summary";
+import { CrunchBanner, CrunchModeArt } from "./crunch/art";
+import { crunchRules } from "./crunch/rules";
+import { crunchSummary } from "./crunch/summary";
 import { chessSummary } from "./chess/summary";
 import { scrabbleSummary } from "./scrabble/summary";
 import { pokerSummary } from "./poker/summary";
@@ -73,6 +76,7 @@ const LandlordGame = downloadedWhenOpened(() => import("./landlord/LandlordGame"
 const HexhavenGame = downloadedWhenOpened(() => import("./hexhaven/HexhavenGame"));
 const WordleGame = downloadedWhenOpened(() => import("./wordle/WordleGame"));
 const UnoGame = downloadedWhenOpened(() => import("./uno/UnoGame"));
+const CrunchGame = downloadedWhenOpened(() => import("./crunch/CrunchGame"));
 
 export const GAME_UI: Record<GameKey, GameUI> = {
   chess: {
@@ -171,6 +175,18 @@ export const GAME_UI: Record<GameKey, GameUI> = {
     rules: unoRulesText,
     Game: UnoGame,
     summary: unoSummary,
+  },
+  crunch: {
+    key: "crunch",
+    path: GAMES.crunch.path,
+    name: GAMES.crunch.name,
+    blurb:
+      "An idle game you can't out-wait each other in. Same hours for everyone each sprint: hire, ship, rewrite it in Rust, and force-push whoever's ahead.",
+    banner: () => <CrunchBanner />,
+    modeArt: () => <CrunchModeArt />,
+    rules: crunchRules,
+    Game: CrunchGame,
+    summary: crunchSummary,
   },
 };
 

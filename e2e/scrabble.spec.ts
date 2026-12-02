@@ -202,6 +202,7 @@ test.describe("Scrabble", () => {
     await expect(second.page.getByText("Your turn")).toBeVisible();
 
     await setRack(id, second.player.userId, "CATSXYZ");
+    await rackShows(second.page, "CATSXYZ");
     await place(second.page, "C", 6, 7);
     await place(second.page, "A", 7, 7);
     await place(second.page, "T", 8, 7);
