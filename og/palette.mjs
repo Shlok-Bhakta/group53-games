@@ -124,3 +124,16 @@ export const UNO = {
   pill: "rgba(0,0,0,0.3)",
   hit: "#e0473f",
 };
+
+export const CRUNCH = {
+  board: "#141a24",
+  track: "#242d3c",
+  ink: "#eef3f8",
+  muted: "#8b98ac",
+  pip: "#2b3546",
+  pipDone: "#6f7f96",
+  shipped: "#5fae57",
+  shippedInk: "#10210f",
+  working: "#56657d",
+  unknownSeat: "#9aa0a6",
+};

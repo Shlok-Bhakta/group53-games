@@ -1,4 +1,5 @@
 import { CHESS_GAME, CHESS_MODES } from "./chess/modes";
+import { CRUNCH_GAME, CRUNCH_MODES } from "./crunch/modes";
 import { GOLF_GAME, GOLF_MODES } from "./golf/modes";
 import { HEXHAVEN_GAME, HEXHAVEN_MODES } from "./hexhaven/modes";
 import { LANDLORD_GAME, LANDLORD_MODES } from "./landlord/modes";
@@ -26,6 +27,7 @@ export const GAMES = {
   hexhaven: HEXHAVEN_GAME,
   wordle: WORDLE_GAME,
   uno: UNO_GAME,
+  crunch: CRUNCH_GAME,
 } as const satisfies Record<string, GameDef>;
 export type GameKey = keyof typeof GAMES;
 
@@ -41,6 +43,7 @@ export const MODES = {
   ...HEXHAVEN_MODES,
   ...WORDLE_MODES,
   ...UNO_MODES,
+  ...CRUNCH_MODES,
 } as const satisfies Record<string, ModeDef>;
 
 export type ModeKey = keyof typeof MODES;

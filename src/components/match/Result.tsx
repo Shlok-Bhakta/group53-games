@@ -122,7 +122,7 @@ function Standings({ match, standings, meId }: { match: MatchView; standings: Id
               <span className="min-w-0 flex-1 truncate font-semibold">{p.name}</span>
               {pointsOf(match, id) !== null && (
                 <span className="text-footnote tabular-nums text-muted-foreground">
-                  {pointsOf(match, id)} {pointsUnit(match)}
+                  {pointsOf(match, id)?.toLocaleString("en-US")} {pointsUnit(match)}
                 </span>
               )}
               {c && (
