@@ -77,7 +77,7 @@ Sounds: pick on a tap, chips on a buy, play on a perk, place/recall on lining up
 
 ## Driving it in tests
 
-- Unit: `engine.test.ts` builds tables with `newGame` and a seeded rng; `sim.test.ts` plays whole games with the bots; `server.test.ts` goes through `matches.queue`/`startGame`.
+- Unit: `engine.test.ts` builds tables with `newGame` and a seeded rng; `sim.test.ts` plays whole games with the bots; `server.test.ts` opens with `testing:openLobbyAs`, then `matches.join` and `startGame`.
 - `testing:crunchActAs({ id, userId, actions })` (a batch for someone, at their current `seq`), `crunchDesk({ id, userId })`, `crunchBots({ id, userIds, style? })` (a bot plays the current sprint for each, `raider` by default; the sprint closes when the last ships).
 - e2e (`e2e/crunch.spec.ts`): `testing:openLobbyAs` (the mode page can't open one while it's retired) and `fillLobby`; wait on `data-unsent="0"` before asking the server what it has. `SCREENS=1 npm run test:e2e -- crunch` writes `e2e/.state/screens/crunch-*.png`.
 
