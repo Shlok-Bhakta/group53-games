@@ -133,6 +133,12 @@ export const FX = {
   frost: "#cfe9f2",
   freezeSpark: "#dff1f7",
   rocketSmoke: "#9c9a92",
+  checkpoint: "rgba(251,249,243,0.5)",
+  checkpointPad: "rgba(0,0,0,0.14)",
+  checkpointLit: "#f5c542",
+  checkpointPole: "#4a3b2a",
+  safeRing: "rgba(251,249,243,0.38)",
+  pop: "#ff6b3d",
 };
 
 export const LAST_BALL_COLOR = "#f4f1e8";

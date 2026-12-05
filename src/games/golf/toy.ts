@@ -1,6 +1,7 @@
 import {
   BALL_R,
   CUP_R,
+  CUP_SAFE_R,
   LASER_R,
   inPoly,
   newSim,
@@ -1008,6 +1009,41 @@ function drawGate(ctx: Ctx, a: Vec, b: Vec, k: number) {
   }
 }
 
+const CHECKPOINT = { r: 1.25, flag: 0.9 };
+function drawCheckpoint(ctx: Ctx, at: Vec, lit: boolean, t: number) {
+  circ(ctx, at.x, at.y, CHECKPOINT.r);
+  ctx.fillStyle = FX.checkpointPad;
+  ctx.fill();
+  ctx.lineWidth = 0.14;
+  ctx.setLineDash(lit ? [] : [0.35, 0.25]);
+  ctx.strokeStyle = lit ? FX.checkpointLit : FX.checkpoint;
+  ctx.stroke();
+  ctx.setLineDash([]);
+  const wave = Math.sin(t * 3 + at.x) * 0.08;
+  ctx.beginPath();
+  ctx.moveTo(at.x, at.y);
+  ctx.lineTo(at.x, at.y - CHECKPOINT.flag * 1.4);
+  ctx.lineWidth = 0.1;
+  ctx.strokeStyle = FX.checkpointPole;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(at.x, at.y - CHECKPOINT.flag * 1.4);
+  ctx.lineTo(at.x + CHECKPOINT.flag, at.y - CHECKPOINT.flag * (1.15 + wave));
+  ctx.lineTo(at.x, at.y - CHECKPOINT.flag * 0.9);
+  ctx.closePath();
+  ctx.fillStyle = lit ? FX.checkpointLit : FX.checkpoint;
+  ctx.fill();
+}
+
+function drawSafeRing(ctx: Ctx, at: Vec) {
+  circ(ctx, at.x, at.y, CUP_SAFE_R);
+  ctx.lineWidth = 0.08;
+  ctx.setLineDash([0.3, 0.3]);
+  ctx.strokeStyle = FX.safeRing;
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
 function drawMine(ctx: Ctx, at: Vec, t: number) {
   circ(ctx, at.x, at.y, 0.55);
   ctx.fillStyle = C.mine;
@@ -1194,6 +1230,8 @@ function drawScene(ctx: Ctx, f: Frame) {
     ctx.roundRect(x0, y0, x1 - x0, y1 - y0, 0.5);
     ctx.fill();
   }
+  (c.checkpoints ?? []).forEach((k, i) => drawCheckpoint(ctx, k, i <= (sim.cp ?? -1), t));
+  if (sim.home) for (const k of allCups(c)) drawSafeRing(ctx, k);
   for (const k of allCups(c)) drawCup(ctx, k, CUP_R * (k === nearestCup(c, sim) ? sim.cupScale : 1));
   drawFx(ctx, f.fx, t, true);
   ctx.save();

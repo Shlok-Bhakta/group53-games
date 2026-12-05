@@ -49,6 +49,7 @@ function placed(c: Course, k: number, by: Vec): Course {
     lamps: poly(c.lamps),
     boxes: poly(c.boxes),
     mines: poly(c.mines ?? []),
+    ...(c.checkpoints ? { checkpoints: poly(c.checkpoints) } : {}),
   };
 }
 
@@ -137,6 +138,7 @@ function joinedAlong(a: Course, b: Course, k: number, d: Vec, out: number): Cour
     mines: [...(a.mines ?? []), ...(room.mines ?? [])],
     boxes: [...room.boxes, mid],
     gates: [door(out)],
+    checkpoints: [v(room.tee.x, room.tee.y)],
   };
   const made = withTees(framed(joined));
   const ramps = made.zones.some((z) => z.kind === "ramp");

@@ -27,9 +27,14 @@ function turned(scn: { cmds: Cmd[]; checkpoints: number[] }) {
   return { cmds: cmds.sort(cmdOrder), checkpoints: scn.checkpoints };
 }
 
-export function play(scn: { cmds: Cmd[]; checkpoints: number[] }, bags: Power[] = ["laser", "railgun", "mine"], rules?: Rules) {
-  const W = compile(SANDBOX);
-  const s = newWorld(SANDBOX, { rules });
+export function play(
+  scn: { cmds: Cmd[]; checkpoints: number[] },
+  bags: Power[] = ["laser", "railgun", "mine"],
+  rules?: Rules,
+  course: Course = SANDBOX,
+) {
+  const W = compile(course);
+  const s = newWorld(course, { rules });
   const out: number[] = [];
   const filled = new Set<string>();
   let tick = 0;
@@ -60,6 +65,19 @@ export function allFingerprints() {
     chaos7: play(chaos(7), ["flash", "missile", "freeze"]),
     rules8: play(chaos(8), ["missile", "railgun", "laser"], { cap: 6, turns: false, knockFree: true, markR: 3.2 }),
     rules9: play(turned(chaos(9)), ["freeze", "honey", "shield"], { cap: 99, turns: true, knockFree: true, markR: 0 }),
+    respawn10: play(
+      chaos(10),
+      ["missile", "railgun", "mine"],
+      { cap: 99, turns: false, knockFree: true, markR: 0, respawn: true },
+      {
+        ...SANDBOX,
+        checkpoints: [
+          { x: 40, y: 40 },
+          { x: 55, y: 35 },
+          { x: 70, y: 30 },
+        ],
+      },
+    ),
   };
 }
 

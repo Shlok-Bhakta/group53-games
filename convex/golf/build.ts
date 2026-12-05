@@ -3,6 +3,7 @@ import { hyp } from "./dmath";
 import { COURSES, worldOf } from "./holes";
 import { generateHole } from "./gen";
 import { joinRooms } from "./chain";
+import { checkpointsFor } from "./checkpoints";
 import { maskOn, type Settings } from "../modes";
 
 export const holeKey = (matchId: string, n: number) => `m:${matchId}:${n}`;
@@ -74,5 +75,5 @@ export function buildHole(s: Settings, n: number, key: string, made?: Course, be
   const base = chained(s, n) ? joinRooms(before ?? roomOf(s, n - 1), room) : room;
   const powers = powersOf(s);
   const out: Course = { ...base, id: key, boxes: boxesFor(base, s.boxes ?? 2, seed * 31 + n), ...(powers ? { powers } : {}) };
-  return out;
+  return { ...out, checkpoints: base.checkpoints ?? checkpointsFor(out, worldOf(out)) };
 }

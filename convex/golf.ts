@@ -408,6 +408,11 @@ async function knockPushes(ctx: MutationCtx, match: Doc<"matches">, st: GolfStat
     const b = s.balls.find((o) => o.id === id);
     const sunk = s.done?.find((d) => d.id === id && d.how === "sunk" && d.tick >= st.turnTick);
     if (sunk) await notifyMatch(ctx, id as Id<"users">, match, { title: `${by} knocked you in`, body: "Lucky. That counts." });
+    else if (b && Math.hypot(b.x - x, b.y - y) > 1.5 && b.home && Math.hypot(b.x - b.home.x, b.y - b.home.y) < 3.5)
+      await notifyMatch(ctx, id as Id<"users">, match, {
+        title: `${by} blew you up`,
+        body: `You're back at ${(b.cp ?? -1) >= 0 ? "your last checkpoint" : "the tee"}${b.bag.length < (held ?? 0) ? ", and an item short" : ""}.`,
+      });
     else if (b && Math.hypot(b.x - x, b.y - y) > 1.5)
       await notifyMatch(ctx, id as Id<"users">, match, {
         title: `${by} knocked your ball`,
@@ -675,6 +680,7 @@ async function startHole(ctx: MutationCtx, match: Doc<"matches">, n: number) {
     cap: capOf(course.par),
     turns,
     knockFree: true,
+    respawn: true,
     markR: collide && settings.mark !== 0 ? MARK_R : 0,
     ...(behind.length ? { behind } : {}),
   };

@@ -4,6 +4,8 @@ import {
   BALL_R,
   blast,
   BLIND_S,
+  boom,
+  explode,
   brake,
   closest,
   compile,
@@ -18,7 +20,9 @@ import {
   setMode,
   shoot,
   stepBall,
+  standable,
   TARGETED,
+  untouchable,
   type Course,
   type Ev,
   type Patch,
@@ -41,6 +45,8 @@ export const ELEPHANT = { range: 16, hit: 30, stun: 2, recoil: 16 };
 export const STORM = { r: 5, life: 7, every: 0.8, bolt: 1.8, hit: 15, stun: 1.5 };
 export const FREEZE_R = 4.2;
 const STEAL_SPEED = 8;
+export const RAM = { speed: 20, keep: 0.85 };
+const FROM_TEE = 1;
 
 export type CmdKind = "join" | "leave" | "shot" | "use" | "fire" | "hop" | "brake" | "reset" | "turn" | "pickup";
 export type Cmd = {
@@ -56,9 +62,9 @@ export type Cmd = {
   bag?: Power[];
 };
 
-export type Mine = { x: number; y: number; live: boolean; fixed: boolean; back: number };
+export type Mine = { x: number; y: number; live: boolean; fixed: boolean; back: number; laid?: boolean };
 export type Ball = Sim & { id: string; holes: number; color: number; startBag: Power[]; carry: Power[] | null; turnShots?: number };
-export type Rules = { cap: number; turns: boolean; knockFree: boolean; markR: number; behind?: string[] };
+export type Rules = { cap: number; turns: boolean; knockFree: boolean; markR: number; behind?: string[]; respawn?: boolean };
 export type Done = { id: string; strokes: number; bag: Power[]; how: "sunk" | "picked"; tick: number };
 export const UNTIL_NEXT_TURN = 1e9;
 export type Missile = { x: number; y: number; vx: number; vy: number; target: string; by: string; until: number };
@@ -133,8 +139,8 @@ function link(s: WorldState, b: Ball) {
 const T = (s: WorldState) => s.tick * DT;
 const inPlay = (b: Ball) => b.mode === "aim" || b.mode === "roll";
 const shielded = (b: Ball, t: number) => t < b.shieldUntil;
-function hit(b: Ball, from: Vec, speed: number, stun: number, t: number) {
-  if (shielded(b, t)) return false;
+function hit(c: Course, b: Ball, from: Vec, speed: number, stun: number, t: number) {
+  if (untouchable(c, b)) return false;
   blast(b, from.x, from.y, speed);
   b.stunUntil = Math.max(b.stunUntil, t + stun);
   return true;
@@ -189,6 +195,10 @@ export function applyCmd(s: WorldState, c: Course, cmd: Cmd) {
     }
     link(s, b);
     place(b, freeTee(s, c, s.balls.length));
+    if (s.rules?.respawn) {
+      b.home = { x: b.x, y: b.y };
+      b.cp = -1;
+    }
     b.t = s.tick * DT;
     s.balls.push(b);
     return;
@@ -217,8 +227,10 @@ export function applyCmd(s: WorldState, c: Course, cmd: Cmd) {
     case "shot": {
       if (!Number.isFinite(cmd.a) || !Number.isFinite(cmd.p)) return;
       const before = b.strokes;
+      const fromTee = !!s.rules?.respawn && b.mode === "aim" && tees(c).some((k) => hyp(k.x - b.x, k.y - b.y) < FROM_TEE);
       shoot(b, cmd.a!, cmd.p!);
       if (b.strokes !== before) {
+        if (fromTee) b.through = true;
         b.turnShots = (b.turnShots ?? 0) + 1;
         if (turns && b.blindUntil >= UNTIL_NEXT_TURN) b.blindUntil = 0;
       }
@@ -318,7 +330,7 @@ export function applyCmd(s: WorldState, c: Course, cmd: Cmd) {
           ev: { type: "tracer", x: from.x, y: from.y, x2: end.x, y2: end.y, power: item === "pistol" ? 0.5 : 1 },
         });
         if (o) {
-          if (hit(o, { x: o.x - dir.x, y: o.y - dir.y }, g.hit, g.stun, t))
+          if (hit(c, o, { x: o.x - dir.x, y: o.y - dir.y }, g.hit, g.stun, t))
             s.events.push({ tick: s.tick, id: o.id, ev: { type: "stun", x: o.x, y: o.y, power: 1 } });
           else s.events.push({ tick: s.tick, id: o.id, ev: { type: "fizzle", x: o.x, y: o.y, power: 1 } });
         }
@@ -342,7 +354,7 @@ export function applyCmd(s: WorldState, c: Course, cmd: Cmd) {
         for (const o of s.balls) {
           if (o === b || (o.mode !== "aim" && o.mode !== "roll")) continue;
           const q = closest(o, from, end);
-          if (hyp(o.x - q.x, o.y - q.y) < 0.9) blast(o, q.x - (dx / d) * 0.5, q.y - (dy / d) * 0.5, 22);
+          if (hyp(o.x - q.x, o.y - q.y) < 0.9) boom(c, o, q.x - (dx / d) * 0.5, q.y - (dy / d) * 0.5, 22);
         }
       }
       break;
@@ -468,6 +480,7 @@ function collideBalls(s: WorldState, c: Course) {
       if (!moving(a) && !moving(b)) continue;
       if (marked(a) || marked(b)) continue;
       if (Math.abs(a.z - b.z) > 0.6) continue;
+      if ((a.through && a.mode === "roll") || (b.through && b.mode === "roll")) continue;
       const dx = b.x - a.x,
         dy = b.y - a.y;
       const d = hyp(dx, dy);
@@ -485,6 +498,7 @@ function collideBalls(s: WorldState, c: Course) {
       b.y += ny * over * (ma / m);
       const vn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
       if (vn >= 0) continue;
+      if (-vn >= RAM.speed && rams(s, c, a, b, nx, ny)) continue;
       const imp = (-(1 + 0.9) * vn) / (1 / ma + 1 / mb);
       a.vx -= (imp / ma) * nx;
       a.vy -= (imp / ma) * ny;
@@ -495,6 +509,33 @@ function collideBalls(s: WorldState, c: Course) {
       s.events.push({ tick: s.tick, id: a.id, ev: { type: "clack", x: a.x + nx * a.r, y: a.y + ny * a.r, power: Math.min(1, -vn / 32) } });
     }
   }
+}
+
+const SPOT_RINGS = [0, 1, 2, 3];
+const SPOT_WAYS = 8;
+function clearSpot(s: WorldState, w: World, b: Ball) {
+  const free = (p: Vec) => s.balls.every((o) => o === b || !inPlay(o) || hyp(o.x - p.x, o.y - p.y) > o.r + b.r + 0.1);
+  for (const r of SPOT_RINGS)
+    for (let k = 0; k < (r ? SPOT_WAYS : 1); k++) {
+      const a = (k / SPOT_WAYS) * DTWO_PI;
+      const p = { x: b.x + dcos(a) * r, y: b.y + dsin(a) * r };
+      if (!free(p) || (r > 0 && !standable(w, p))) continue;
+      b.x = p.x;
+      b.y = p.y;
+      b.rest = { ...p };
+      return;
+    }
+}
+
+function rams(s: WorldState, c: Course, a: Ball, b: Ball, nx: number, ny: number) {
+  const [hitter, victim] = a.vx * nx + a.vy * ny >= -(b.vx * nx + b.vy * ny) ? [a, b] : [b, a];
+  if (!victim.home || untouchable(c, victim)) return false;
+  hitter.vx *= RAM.keep;
+  hitter.vy *= RAM.keep;
+  steal(s, hitter, victim);
+  explode(victim);
+  s.events.push({ tick: s.tick, id: hitter.id, ev: { type: "clack", x: victim.x, y: victim.y, power: 1 } });
+  return true;
 }
 
 function steal(s: WorldState, thief: Ball, from: Ball | null) {
@@ -511,12 +552,15 @@ export function stepWorld(s: WorldState, w: World) {
   const booms: Ev[] = [];
   landStrikes(c, (s.tick + 1) * DT, s.balls, s.strikes, s.gone, s.mines, booms);
   for (const ev of booms) s.events.push({ tick: s.tick, id: "", ev });
-  stepStorms(s);
-  stepMissiles(s);
+  stepStorms(s, c);
+  stepMissiles(s, c);
   for (const b of s.balls) {
+    const wasOut = b.mode === "out";
     b.t = s.tick * DT;
     stepBall(b, w, DT);
     if (b.mode === "aim") b.modeT = 0;
+    if (b.through && b.mode !== "roll") b.through = false;
+    if (wasOut && b.mode === "aim" && b.home) clearSpot(s, w, b);
   }
   if (s.collide) collideBalls(s, c);
   s.tick++;
@@ -539,7 +583,7 @@ export function stepWorld(s: WorldState, w: World) {
   timers(s);
 }
 
-function stepStorms(s: WorldState) {
+function stepStorms(s: WorldState, c: Course) {
   const t = (s.tick + 1) * DT;
   for (let k = 0; k < s.storms.length; k++) {
     const st = s.storms[k];
@@ -550,14 +594,14 @@ function stepStorms(s: WorldState) {
       const bolt = { x: st.x + dcos(a) * d, y: st.y + dsin(a) * d };
       s.events.push({ tick: s.tick, id: "", ev: { type: "bolt", x: bolt.x, y: bolt.y, power: 1 } });
       for (const o of s.balls)
-        if (inPlay(o) && o.z < 1 && hyp(o.x - bolt.x, o.y - bolt.y) < STORM.bolt) hit(o, bolt, STORM.hit, STORM.stun, t);
+        if (inPlay(o) && o.z < 1 && hyp(o.x - bolt.x, o.y - bolt.y) < STORM.bolt) hit(c, o, bolt, STORM.hit, STORM.stun, t);
       st.next += STORM.every;
     }
     if (t >= st.until) s.storms.splice(k--, 1);
   }
 }
 
-function stepMissiles(s: WorldState) {
+function stepMissiles(s: WorldState, c: Course) {
   const t = (s.tick + 1) * DT;
   for (let k = 0; k < s.missiles.length; k++) {
     const m = s.missiles[k];
@@ -579,7 +623,8 @@ function stepMissiles(s: WorldState) {
     m.x += m.vx * DT;
     m.y += m.vy * DT;
     if (hyp(target.x - m.x, target.y - m.y) < target.r + 0.5) {
-      const ok = hit(target, { x: target.x - m.vx / MISSILE.speed, y: target.y - m.vy / MISSILE.speed }, MISSILE.hit, 1, t);
+      const from = { x: target.x - m.vx / MISSILE.speed, y: target.y - m.vy / MISSILE.speed };
+      const ok = target.home ? boom(c, target, from.x, from.y, MISSILE.hit) : hit(c, target, from, MISSILE.hit, 1, t);
       s.events.push({ tick: s.tick, id: target.id, ev: { type: ok ? "mine" : "fizzle", x: m.x, y: m.y, power: 1 } });
       s.missiles.splice(k--, 1);
     }
