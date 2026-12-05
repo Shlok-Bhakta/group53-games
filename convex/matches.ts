@@ -15,6 +15,7 @@ import {
   modeDef,
   modePath,
   reasonOf,
+  retiredMode,
   settingsOf,
   withSeeds,
   type ModeKey,
@@ -217,7 +218,11 @@ export const expireLobby = internalMutation({
   },
 });
 
-async function create(ctx: MutationCtx, userId: Id<"users">, mode: ModeKey, invited: Id<"users">[], settings?: Settings) {
+function refuseRetired(mode: string) {
+  if (retiredMode(mode)) throw new Error(`${modeDef(mode as ModeKey).title} is retired.`);
+}
+
+export async function create(ctx: MutationCtx, userId: Id<"users">, mode: ModeKey, invited: Id<"users">[], settings?: Settings) {
   const now = Date.now();
   const changed = changedSettings(mode, withSeeds(mode, settings));
   const leavesSeatsForCrew = invited.length > 0 && invited.length < MODES[mode].players - 1;
@@ -276,6 +281,7 @@ export const queue = mutation({
   handler: async (ctx, { mode, settings }) => {
     const userId = await requireUser(ctx);
     if (!isMode(mode)) throw new Error("Unknown mode.");
+    refuseRetired(mode);
     const waiting = await ctx.db
       .query("matches")
       .withIndex("by_mode_status", (q) => q.eq("mode", mode).eq("status", "waiting"))
@@ -311,6 +317,7 @@ export const challenge = mutation({
   handler: async (ctx, { mode, opponent, opponents, settings }) => {
     const userId = await requireUser(ctx);
     if (!isMode(mode)) throw new Error("Unknown mode.");
+    refuseRetired(mode);
     const invited = [...new Set([...(opponents ?? []), ...(opponent ? [opponent] : [])])];
     if (invited.length === 0) throw new Error("Pick someone to challenge.");
     if (invited.includes(userId)) throw new Error("You can't challenge yourself.");
@@ -530,6 +537,7 @@ export const rematch = mutation({
     const userId = await requireUser(ctx);
     const match = await loadMatch(ctx, id);
     if (match.status !== "finished" || !isPlayer(match, userId)) throw new Error("You can only rematch a game you just played.");
+    refuseRetired(match.mode);
     const offer = match.rematch;
     if (offer?.status === "accepted") return offer.matchId!;
     const live = offer?.status === "pending" && Date.now() - offer.at < REMATCH_TTL_MS;

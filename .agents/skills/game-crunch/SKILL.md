@@ -5,6 +5,8 @@ description: The Crunch package's feature map. Use for any Crunch work: its one 
 
 # Crunch
 
+**Retired** (`retired: true` on `CRUNCH_GAME`, see Retiring a game in AGENTS.md): no new games, no rematches, folded under Retired on Games and left out of Home's ratings. Why, from the one real game and the bots (December 2026): the ringed best buy plays the sprint for you, a sprint is about 12 seconds of Run, the last two sprints are about 91% of a score, and a raider loses every game to three builders, so the ops nobody needed went unused (3 of 15 chances) and the intern covered 4 of 18 sprints. Bringing it back means a redesign, not a retune. Tests open lobbies with `testing:openLobbyAs`.
+
 AGENTS.md is the overview and the `framework` skill covers matches, secrets, pushes and the harness; the `ui` skill covers `GameFrame`, sheets and landscape. Crunch is our own idle game, made PvP: everyone runs a startup, the score is lines of code written, and you spend minutes on ops against whoever's ahead. One async mode, `crunch:classic` (2 to 8, `minPlayers` 2 so the host taps Start).
 
 The rule everything else follows from: **nothing may favour whoever has the most free time.** An ordinary idle game pays whoever checks in most (they reinvest sooner and it compounds). Here nothing is earned on the wall clock. The game is a fixed number of sprints, every sprint hands every player the same minutes, and you burn them whenever you open the app, as fast as you like. Checking in ten times gets you exactly what one sitting does. Everyone's sprint is hidden until they ship and ops land all at once when the sprint closes, so there's nothing to gain by playing last either.
@@ -75,9 +77,9 @@ Sounds: pick on a tap, chips on a buy, play on a perk, place/recall on lining up
 
 ## Driving it in tests
 
-- Unit: `engine.test.ts` builds tables with `newGame` and a seeded rng; `sim.test.ts` plays whole games with the bots; `server.test.ts` goes through `matches.queue`/`startGame`.
+- Unit: `engine.test.ts` builds tables with `newGame` and a seeded rng; `sim.test.ts` plays whole games with the bots; `server.test.ts` opens with `testing:openLobbyAs`, then `matches.join` and `startGame`.
 - `testing:crunchActAs({ id, userId, actions })` (a batch for someone, at their current `seq`), `crunchDesk({ id, userId })`, `crunchBots({ id, userIds, style? })` (a bot plays the current sprint for each, `raider` by default; the sprint closes when the last ships).
-- e2e (`e2e/crunch.spec.ts`): `openLobby(page, "crunch", "classic", settings)` and `fillLobby`; wait on `data-unsent="0"` before asking the server what it has. `SCREENS=1 npm run test:e2e -- crunch` writes `e2e/.state/screens/crunch-*.png`.
+- e2e (`e2e/crunch.spec.ts`): `testing:openLobbyAs` (the mode page can't open one while it's retired) and `fillLobby`; wait on `data-unsent="0"` before asking the server what it has. `SCREENS=1 npm run test:e2e -- crunch` writes `e2e/.state/screens/crunch-*.png`.
 
 ## Playtesting the rules with agents
 

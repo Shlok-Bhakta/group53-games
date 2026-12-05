@@ -35,12 +35,15 @@ const actAs = (t: T, id: Id<"matches">, p: Player, ...actions: Action[]) =>
 const ship = (t: T, id: Id<"matches">, p: Player) => actAs(t, id, p, { t: "ship" });
 const boardFor = (id: Id<"matches">, p: Player) => p.as.query(api.crunch.board, { id });
 
+const openLobby = (t: T, host: Player, settings?: Record<string, number>) =>
+  t.mutation(internal.testing.openLobbyAs, { userId: host.userId, mode: "crunch:classic", settings });
+
 async function game(t: T, n = 2, settings?: Record<string, number>) {
   vi.stubEnv("ALLOW_TEST_HELPERS", "1");
   const players: Player[] = [];
   for (let i = 0; i < n; i++) players.push({ ...(await signedIn(t, NAMES[i])), name: NAMES[i] });
-  const id = await players[0].as.mutation(api.matches.queue, { mode: "crunch:classic", settings });
-  for (const p of players.slice(1)) await p.as.mutation(api.matches.queue, { mode: "crunch:classic" });
+  const id = await openLobby(t, players[0], settings);
+  for (const p of players.slice(1)) await p.as.mutation(api.matches.join, { id });
   if ((await get(t, id))!.status === "waiting") await players[0].as.mutation(api.matches.startGame, { id });
   const m = (await get(t, id))!;
   const seats = m.players.map((s) => players.find((p) => p.userId === s.userId)!);
@@ -48,6 +51,22 @@ async function game(t: T, n = 2, settings?: Record<string, number>) {
 }
 
 describe("Crunch on the server", () => {
+  test("retired: nobody can open, challenge or rematch it, and a game already going plays out", async () => {
+    const t = setup();
+    const { id, seats } = await game(t, 2, { sprints: 6, sprintTime: 0 });
+    const [a, b] = seats;
+    await expect(a.as.mutation(api.matches.queue, { mode: "crunch:classic" })).rejects.toThrow("Crunch is retired.");
+    await expect(a.as.mutation(api.matches.challenge, { mode: "crunch:classic", opponents: [b.userId] })).rejects.toThrow(
+      "Crunch is retired.",
+    );
+    for (let sprint = 0; sprint < 6; sprint++) {
+      await ship(t, id, a);
+      await ship(t, id, b);
+    }
+    expect((await get(t, id))!.status).toBe("finished");
+    await expect(a.as.mutation(api.matches.rematch, { id })).rejects.toThrow("Crunch is retired.");
+  });
+
   test("starting hands everyone a secret desk, waits on all of them, arms the deadline and tells them", async () => {
     const t = setup();
     const { id, players } = await game(t, 3);
@@ -298,7 +317,7 @@ describe("Crunch on the server", () => {
       started: [true, false],
     });
     expect(await t.query(api.crunch.board, { id })).toBeNull();
-    const waiting = await seats[0].as.mutation(api.matches.queue, { mode: "crunch:classic" });
+    const waiting = await openLobby(t, seats[0]);
     expect(await seats[0].as.query(api.crunch.board, { id: waiting }), "nothing before it starts").toBeNull();
   });
 

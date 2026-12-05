@@ -2,7 +2,7 @@ import type { GameKey } from "./modes";
 
 export type Reason = { label: string; push: string; won?: string };
 
-export type GameDef = { name: string; path: string; reasons: Record<string, Reason> };
+export type GameDef = { name: string; path: string; reasons: Record<string, Reason>; retired?: boolean };
 
 export type SettingKind = "seed" | "mask";
 

@@ -3,6 +3,7 @@ import type { GameDef, ModeDef, Setting } from "../modeKit";
 export const CRUNCH_GAME = {
   name: "Crunch",
   path: "/crunch",
+  retired: true,
   reasons: {
     sprints: { label: "Most lines shipped", push: "most lines shipped", won: "with the most lines shipped" },
   },

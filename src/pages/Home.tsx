@@ -4,7 +4,7 @@ import { useQuery } from "convex/react";
 import { AnimatePresence, motion } from "motion/react";
 import { GameControllerIcon } from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
-import { MODES, MODE_KEYS, modeBySlug, modePath } from "../../convex/modes";
+import { MODES, MODE_KEYS, modeBySlug, modePath, retiredMode } from "../../convex/modes";
 import { Chip, InviteCard, MatchRow, Section, TurnChip, fullModeLabel } from "@/components/parts";
 import { Tiles } from "@/Tiles";
 import { DailyStrip } from "@/games";
@@ -139,7 +139,7 @@ function AllClear() {
 
 function Stats() {
   const ratings = useQuery(api.ratings.mine);
-  const played = MODE_KEYS.filter((m) => (ratings?.[m]?.games ?? 0) > 0);
+  const played = MODE_KEYS.filter((m) => !retiredMode(m) && (ratings?.[m]?.games ?? 0) > 0);
   if (!ratings || played.length === 0) return null;
   return (
     <Section title="Your ratings" bare>

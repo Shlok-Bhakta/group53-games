@@ -7,7 +7,7 @@ import { play as landlordPlay } from "./landlord";
 import { load as hexhavenLoad, play as hexhavenPlay } from "./hexhaven";
 import { botMove as hexhavenBot, nextBotSeat as hexhavenNext } from "./hexhaven/bot";
 import type { HexState } from "./hexhaven/engine";
-import { addPlayer } from "./matches";
+import { addPlayer, create as openMatch } from "./matches";
 import { guessAs as wordleGuess, pickAs as wordlePick } from "./wordle";
 import { isItem, type WordleState } from "./wordle/engine";
 import { moveAs as unoMove } from "./uno";
@@ -24,6 +24,7 @@ import { SignJWT, importPKCS8 } from "jose";
 import { internalAction, internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { DEFAULT_PROFILE } from "./profileOptions";
+import { isMode } from "./modes";
 import schema from "./schema";
 import type { Id, TableNames } from "./_generated/dataModel";
 
@@ -253,6 +254,15 @@ export const joinAs = internalMutation({
     assertTestDeployment();
     const match = (await ctx.db.get(id))!;
     if (match.status === "waiting" && !match.players.some((p) => p.userId === userId)) await addPlayer(ctx, match, userId);
+  },
+});
+
+export const openLobbyAs = internalMutation({
+  args: { userId: v.id("users"), mode: v.string(), settings: changedSettingsArg },
+  handler: async (ctx, { userId, mode, settings }) => {
+    assertTestDeployment();
+    if (!isMode(mode)) throw new Error(`Unknown mode: ${mode}`);
+    return await openMatch(ctx, userId, mode, [], settings);
   },
 });
 
