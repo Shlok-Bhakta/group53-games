@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { animate, motion, useMotionValue, useTransform } from "motion/react";
 import type { Id } from "../../../convex/_generated/dataModel";
 import type { MatchView } from "../../../convex/matches";
+import { retiredMode } from "../../../convex/modes";
 import { cn } from "@/lib/utils";
 import { listNames, ordinal, reasonText } from "@/lib/text";
 import { Tiles, type TileState } from "@/Tiles";
@@ -66,7 +67,7 @@ export function Result({ match, meId }: { match: MatchView; meId: Id<"users"> | 
       <p className="mt-3 text-callout text-muted-foreground">{reasonText(r.reason, match.mode)}</p>
       {change && <RatingChange before={change.before} after={change.after} />}
       {(four || scored) && r.standings && <Standings match={match} standings={r.standings} meId={meId} />}
-      {iPlayed && meId && <Rematch match={match} meId={meId} />}
+      {iPlayed && meId && !retiredMode(match.mode) && <Rematch match={match} meId={meId} />}
     </section>
   );
 }

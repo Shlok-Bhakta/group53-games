@@ -138,8 +138,8 @@ await admin.mutation(anyApi.testing.unoMoveAs, {
   action: { kind: "play", card: "wW10", color: "b" },
 });
 
-const cid = await a.client.mutation(anyApi.matches.queue, { mode: "crunch:classic" });
-for (const p of four.slice(1)) await p.client.mutation(anyApi.matches.queue, { mode: "crunch:classic" });
+const cid = await admin.mutation(anyApi.testing.openLobbyAs, { userId: a.userId, mode: "crunch:classic" });
+for (const p of four.slice(1)) await p.client.mutation(anyApi.matches.join, { id: cid });
 await a.client.mutation(anyApi.matches.startGame, { id: cid });
 for (let sprint = 0; sprint < 2; sprint++) await admin.mutation(anyApi.testing.crunchBots, { id: cid, userIds: four.map((p) => p.userId) });
 await admin.mutation(anyApi.testing.crunchBots, { id: cid, userIds: [c.userId, s4.userId] });

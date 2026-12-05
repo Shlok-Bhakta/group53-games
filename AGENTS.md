@@ -1,6 +1,6 @@
 # Group 53 Games
 
-Small multiplayer games for one friend group from Discord, all in one app. Live: Chess (classic, four-player, and real-time versions of both), Scrabble (2 to 8 players, async or live with a turn timer), Poker (Hold'em, Omaha, Short Deck and 5-Card Draw, async), Golf (turn-based, live, or a marathon of joined-up rooms, on handmade or generated courses, plus practice holes and an open world), Monopoly (the classic property-trading game, async; `landlord` in the code), Catan (settle an island: roll for resources, build, trade and rob, 2 to 6 players, async), Stonks (a stock-market game: $10,000 each to trade anything on Yahoo Finance, live), Dailies (paste your Scrandle, Krillion, Connections and other daily results and see who beat who), PvP Wordle (the same word for 2 to 8, async, with a shop of sabotage between words), Uno (Classic and No Mercy, 2 to 8, async, with every house rule as a setting), Crunch (our own idle game made PvP: the same hours for everyone each sprint, ops against whoever is ahead, 2 to 8, async) and Journey Across Mereddia (Chris's single-player RPG, hosted outside the bundle).
+Small multiplayer games for one friend group from Discord, all in one app. Live: Chess (classic, four-player, and real-time versions of both), Scrabble (2 to 8 players, async or live with a turn timer), Poker (Hold'em, Omaha, Short Deck and 5-Card Draw, async), Golf (turn-based, live, or a marathon of joined-up rooms, on handmade or generated courses, plus practice holes and an open world), Monopoly (the classic property-trading game, async; `landlord` in the code), Catan (settle an island: roll for resources, build, trade and rob, 2 to 6 players, async), Stonks (a stock-market game: $10,000 each to trade anything on Yahoo Finance, live), Dailies (paste your Scrandle, Krillion, Connections and other daily results and see who beat who), PvP Wordle (the same word for 2 to 8, async, with a shop of sabotage between words), Uno (Classic and No Mercy, 2 to 8, async, with every house rule as a setting) and Journey Across Mereddia (Chris's single-player RPG, hosted outside the bundle). Retired: Crunch (our own idle game made PvP), which keeps its code, its past games and its tests but takes no new games.
 
 ## Who this is for
 
@@ -57,7 +57,9 @@ The games:
 - `mereddia`: hosted (its build in Convex file storage, its source on the `mereddia-hosted` branch); `main` has its card and an iframe page.
 - `wordle`: `wordle:classic`, shown as PvP Wordle at `/wordle`.
 - `uno`: `uno:classic`, `uno:nomercy`.
-- `crunch`: `crunch:classic`.
+- `crunch`: `crunch:classic`. Retired (`retired: true` on its `GameDef`; see Retiring a game).
+
+Retiring a game: set `retired: true` on its `GameDef` in `convex/<game>/modes.ts` and change nothing else. `matches.queue`, `challenge` and `rematch` refuse it (games already going play out), Games folds its card into a Retired section with a Past games button, its mode page shows a disabled Retired button instead of Open a game and Challenge, the result has no Rematch, and Home's ratings leave it out. Its code, tables, functions, tests and old links stay, so it can come back by deleting the flag. Tests open its lobby with `testing:openLobbyAs`.
 
 Routes come from `GAME_UI`: `/<game>` (the game's page), `/<game>/mode/:slug` (a mode's page), `/<game>/:id` (a match: the shared lobby, then the game's screen). Paths always come from `matchPath`, `acceptPath` and `modePath`; never hard-code one.
 

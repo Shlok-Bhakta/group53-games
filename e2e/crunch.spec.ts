@@ -1,18 +1,6 @@
 import type { Page } from "@playwright/test";
 import { anyApi } from "convex/server";
-import {
-  admin,
-  createPlayer,
-  expect,
-  fillLobby,
-  getMatch,
-  holdsStill,
-  openLobby,
-  ready,
-  readyForShot,
-  test,
-  type Phones,
-} from "./fixtures";
+import { admin, createPlayer, expect, fillLobby, getMatch, holdsStill, ready, readyForShot, test, type Phones } from "./fixtures";
 import { SAFE_LANDSCAPE, SAFE_PORTRAIT, expectFitsScreen, rotate, simulateSafeAreas } from "./landscape";
 
 type Landed = { by: number; op: string; target: number; blocked?: boolean; took?: number };
@@ -38,10 +26,12 @@ const key = (page: Page) => page.getByRole("button", { name: "Crunch", exact: tr
 const sent = (page: Page) => expect(root(page)).toHaveAttribute("data-unsent", "0");
 const numberOf = async (page: Page, attr: string) => Number(await root(page).getAttribute(attr));
 
-async function startGame(phones: Phones, settings: Record<string, string> = {}, names = ["Shlok", "Chris"]) {
+async function startGame(phones: Phones, settings: Record<string, number> = {}, names = ["Shlok", "Chris"]) {
   const players = await Promise.all(names.map((n) => createPlayer(n)));
   const pages = await Promise.all(players.map((p) => phones.open({ player: p, push: "on" })));
-  const id = await openLobby(pages[0], "crunch", "classic", settings);
+  const id: string = await admin().mutation(anyApi.testing.openLobbyAs, { userId: players[0].userId, mode: "crunch:classic", settings });
+  await pages[0].goto(`/crunch/${id}`);
+  await expect(pages[0].getByRole("heading", { name: "Waiting for players" })).toBeVisible();
   await fillLobby(pages[0], pages.slice(1));
   for (const p of pages) await expect(key(p)).toBeVisible({ timeout: 20_000 });
   const m = await getMatch(id);
@@ -57,20 +47,48 @@ async function ship(page: Page) {
 
 const bots = (id: string, userIds: string[], style = "raider") => admin().mutation(anyApi.testing.crunchBots, { id, userIds, style });
 
-test("Crunch has a card on Games and a mode page with its settings", async ({ phones }) => {
-  const page = await phones.open({ player: await createPlayer("Shlok"), push: "on" });
-  await page.goto("/games");
-  await expect(page.getByRole("heading", { name: "Crunch" })).toBeVisible();
-  await page.goto("/crunch/mode/classic");
-  await page.getByRole("button", { name: "Settings" }).click();
-  for (const group of ["Sprints", "Time per sprint", "Ops"]) await expect(page.getByRole("radiogroup", { name: group })).toBeVisible();
-  await ready(page);
-  await shot(page, "mode");
+test("Crunch is retired: folded away on Games, past games only, and no rating on Home", async ({ phones }) => {
+  test.setTimeout(180_000);
+  const { id, pages, players } = await startGame(phones, { sprints: 6 });
+  const [pa] = pages;
+  for (let sprint = 0; sprint < 6; sprint++) {
+    await bots(
+      id,
+      players.map((p) => p.userId),
+    );
+    await expect.poll(async () => (await stateOf(id)).history.length).toBe(sprint + 1);
+  }
+  await expect(pa.getByRole("region", { name: "Result" })).toBeVisible();
+  await expect(pa.getByRole("button", { name: "Rematch" })).toHaveCount(0);
+
+  await pa.goto("/games");
+  await expect(pa.getByRole("heading", { name: "Scrabble" })).toBeVisible();
+  await expect(pa.getByRole("heading", { name: "Crunch" })).toHaveCount(0);
+  const shelf = pa.getByRole("region", { name: "Retired games" });
+  await shelf.getByRole("button", { name: "Retired" }).click();
+  await expect(shelf.getByRole("heading", { name: "Crunch" })).toBeVisible();
+  await shelf.getByRole("link", { name: "Past Crunch games" }).scrollIntoViewIfNeeded();
+  await ready(pa);
+  await shot(pa, "retired");
+  await shelf.getByRole("link", { name: "Past Crunch games" }).click();
+  await expect(pa).toHaveURL(/\/crunch$/);
+
+  await pa.goto("/crunch/mode/classic");
+  await expect(pa.getByRole("button", { name: "Retired" })).toBeDisabled();
+  await expect(pa.getByRole("button", { name: "Open a game" })).toHaveCount(0);
+  await expect(pa.getByRole("heading", { name: "Challenge" })).toHaveCount(0);
+  await expect(pa.getByText(/won of 1/).first(), "the game was rated").toBeVisible();
+  await ready(pa);
+  await shot(pa, "mode");
+
+  await pa.goto("/");
+  await ready(pa);
+  await expect(pa.getByRole("heading", { name: "Your ratings" })).toHaveCount(0);
 });
 
 test("two phones: a sprint stays hidden until it ships, then ops land when it closes", async ({ phones }) => {
   test.setTimeout(180_000);
-  const { id, pages, players, seatOf } = await startGame(phones, { Sprints: "6" });
+  const { id, pages, players, seatOf } = await startGame(phones, { sprints: 6 });
   const [pa, pb] = pages;
   const [sa, sb] = [seatOf(0), seatOf(1)];
 
@@ -164,7 +182,7 @@ test("two phones: a sprint stays hidden until it ships, then ops land when it cl
 
 test("a whole game: bots play it out and everyone sees the result", async ({ phones }) => {
   test.setTimeout(180_000);
-  const { id, pages, players } = await startGame(phones, { Sprints: "6" }, ["Shlok", "Chris", "Sam"]);
+  const { id, pages, players } = await startGame(phones, { sprints: 6 }, ["Shlok", "Chris", "Sam"]);
   for (let sprint = 0; sprint < 6; sprint++) {
     await bots(
       id,
