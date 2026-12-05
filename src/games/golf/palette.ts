@@ -135,6 +135,7 @@ export const FX = {
   rocketSmoke: "#9c9a92",
   checkpoint: "rgba(251,249,243,0.5)",
   checkpointPad: "rgba(0,0,0,0.14)",
+  checkpointArea: "rgba(251,249,243,0.07)",
   checkpointLit: "#f5c542",
   checkpointPole: "#4a3b2a",
   safeRing: "rgba(251,249,243,0.38)",

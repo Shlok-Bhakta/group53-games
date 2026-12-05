@@ -298,6 +298,7 @@ export type Sim = {
   home?: Vec;
   cp?: number;
   through?: boolean;
+  pops?: number;
 };
 
 export const v = (x: number, y: number): Vec => ({ x, y });
@@ -569,7 +570,7 @@ export function activate(sim: Sim, i: number) {
 }
 
 export const LASER_R = 3;
-export const CHECK_R = 2.4;
+export const CHECK_R = 5;
 export const CUP_SAFE_R = 3.2;
 export const OUT_S = 1.1;
 
@@ -579,6 +580,7 @@ export const untouchable = (c: Course, sim: Sim) => sim.t < sim.shieldUntil || b
 
 export function explode(sim: Sim) {
   const home = sim.home!;
+  sim.pops = (sim.pops ?? 0) + 1;
   sim.events.push({ type: "pop", x: sim.x, y: sim.y, power: 1 });
   sim.outGround = null;
   sim.r = BALL_R;
@@ -1066,9 +1068,9 @@ export function stepBall(sim: Sim, world: World, dt = DT) {
   for (const m of sim.mines) {
     if (!m.live || sim.z > TOUCHING || sim.shot === "smoke" || hyp(sim.x - m.x, sim.y - m.y) > sim.r + 0.55) continue;
     m.live = false;
-    if (m.laid) boom(c, sim, m.x, m.y, 20);
-    else blast(sim, m.x, m.y, 20);
     sim.events.push({ type: "mine", x: m.x, y: m.y, power: 1 });
+    if (!m.laid) blast(sim, m.x, m.y, 20);
+    else if (boom(c, sim, m.x, m.y, 20) && sim.home) return;
   }
 
   for (const pr of c.props) {

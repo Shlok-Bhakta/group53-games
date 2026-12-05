@@ -341,8 +341,13 @@ export function useGolfLoop(props: LoopProps) {
           case "checkpoint":
             if (!isMe) break;
             sound.checkpoint();
-            fx.current.push({ kind: "ring", x: ev.x, y: ev.y, t, seed, big: 1.6, color: FX.checkpointLit });
-            fx.current.push({ kind: "label", x: ev.x, y: ev.y, t, seed, text: "Checkpoint" });
+            fx.current.push(
+              { kind: "ring", x: ev.x, y: ev.y, t, seed, big: 2.4, color: FX.checkpointLit },
+              { kind: "ring", x: ev.x, y: ev.y, t: t + 0.15, seed, big: 1.4, color: FX.checkpointLit },
+              { kind: "spark", x: ev.x, y: ev.y - 1, t, seed, color: FX.checkpointLit },
+              { kind: "confetti", x: ev.x, y: ev.y - 1, t: t + 0.1, seed },
+              { kind: "label", x: ev.x, y: ev.y, t, seed, text: "Checkpoint" },
+            );
             break;
         }
       }

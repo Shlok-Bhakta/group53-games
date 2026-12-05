@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { compile, groundAt, HAZARDS, v, type Course, type Vec } from "./engine";
+import { compile, groundAt, HAZARDS, standable, v, type Course, type Vec } from "./engine";
 import { reachable } from "./distance";
 import { asPlayed, joinRooms } from "./chain";
 import { buildHole, roomOf } from "./build";
@@ -57,6 +57,10 @@ describe("joining rooms into a marathon", () => {
     const door = v((p.x + q.x) / 2, (p.y + q.y) / 2);
     expect(HAZARDS).not.toContain(groundAt(w, door));
     expect(far(p, q)).toBeGreaterThan(3);
+    const [cp, ...more] = c.checkpoints ?? [];
+    expect(more).toEqual([]);
+    expect(far(cp, c.cup)).toBeCloseTo(far(b.tee, b.cup), 6);
+    expect(standable(w, cp)).toBe(true);
     expect(joinRooms(a, b)).toEqual(c);
   });
 

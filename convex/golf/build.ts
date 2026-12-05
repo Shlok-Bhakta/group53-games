@@ -1,4 +1,4 @@
-import { POWERS, groundAt, HAZARDS, inPoly, rng, type Course, type Power, type Vec } from "./engine";
+import { POWERS, compile, groundAt, HAZARDS, inPoly, rng, type Course, type Power, type Vec } from "./engine";
 import { hyp } from "./dmath";
 import { COURSES, worldOf } from "./holes";
 import { generateHole } from "./gen";
@@ -75,5 +75,5 @@ export function buildHole(s: Settings, n: number, key: string, made?: Course, be
   const base = chained(s, n) ? joinRooms(before ?? roomOf(s, n - 1), room) : room;
   const powers = powersOf(s);
   const out: Course = { ...base, id: key, boxes: boxesFor(base, s.boxes ?? 2, seed * 31 + n), ...(powers ? { powers } : {}) };
-  return { ...out, checkpoints: base.checkpoints ?? checkpointsFor(out, worldOf(out)) };
+  return { ...out, checkpoints: base.checkpoints ?? checkpointsFor(out, compile(out)) };
 }

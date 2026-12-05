@@ -5,6 +5,7 @@ import {
   blast,
   BLIND_S,
   boom,
+  byTheCup,
   explode,
   brake,
   closest,
@@ -140,7 +141,7 @@ const T = (s: WorldState) => s.tick * DT;
 const inPlay = (b: Ball) => b.mode === "aim" || b.mode === "roll";
 const shielded = (b: Ball, t: number) => t < b.shieldUntil;
 function hit(c: Course, b: Ball, from: Vec, speed: number, stun: number, t: number) {
-  if (untouchable(c, b)) return false;
+  if (shielded(b, t) || byTheCup(c, b)) return false;
   blast(b, from.x, from.y, speed);
   b.stunUntil = Math.max(b.stunUntil, t + stun);
   return true;
@@ -474,7 +475,7 @@ function collideBalls(s: WorldState, c: Course) {
   for (let i = 0; i < bs.length; i++) {
     const a = bs[i];
     if (a.mode !== "aim" && a.mode !== "roll") continue;
-    for (let j = i + 1; j < bs.length; j++) {
+    for (let j = i + 1; j < bs.length && (a.mode === "aim" || a.mode === "roll"); j++) {
       const b = bs[j];
       if (b.mode !== "aim" && b.mode !== "roll") continue;
       if (!moving(a) && !moving(b)) continue;
@@ -498,7 +499,7 @@ function collideBalls(s: WorldState, c: Course) {
       b.y += ny * over * (ma / m);
       const vn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
       if (vn >= 0) continue;
-      if (-vn >= RAM.speed && rams(s, c, a, b, nx, ny)) continue;
+      if (-vn >= RAM.speed && rams(s, c, a, b)) continue;
       const imp = (-(1 + 0.9) * vn) / (1 / ma + 1 / mb);
       a.vx -= (imp / ma) * nx;
       a.vy -= (imp / ma) * ny;
@@ -527,8 +528,8 @@ function clearSpot(s: WorldState, w: World, b: Ball) {
     }
 }
 
-function rams(s: WorldState, c: Course, a: Ball, b: Ball, nx: number, ny: number) {
-  const [hitter, victim] = a.vx * nx + a.vy * ny >= -(b.vx * nx + b.vy * ny) ? [a, b] : [b, a];
+function rams(s: WorldState, c: Course, a: Ball, b: Ball) {
+  const [hitter, victim] = hyp(a.vx, a.vy) >= hyp(b.vx, b.vy) ? [a, b] : [b, a];
   if (!victim.home || untouchable(c, victim)) return false;
   hitter.vx *= RAM.keep;
   hitter.vy *= RAM.keep;

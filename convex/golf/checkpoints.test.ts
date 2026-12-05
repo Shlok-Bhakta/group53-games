@@ -85,15 +85,25 @@ describe("checkpoints", () => {
     expect(far(a, LONG.checkpoints![0])).toBeLessThan(0.01);
   });
 
+  test("passing a few units wide of a checkpoint still lights it", () => {
+    const s = game(["a"]);
+    const a = ball(s, "a");
+    put(a, v(12, 12 + CHECK_R - 1));
+    run(s, 0.1, [{ tick: s.tick, by: "a", seq: 1, kind: "shot", a: 0, p: 0.35 }]);
+    run(s, 3);
+    expect(a.x).toBeGreaterThan(22);
+    expect(a.cp).toBe(0);
+  });
+
   test("an older checkpoint never lights again, so getting knocked back never moves you further back", () => {
     const s = game(["a"]);
     const a = ball(s, "a");
     put(a, v(45 - CHECK_R * 2, 12));
-    run(s, 0.1, [{ tick: s.tick, by: "a", seq: 1, kind: "shot", a: 0, p: 0.2 }]);
+    run(s, 0.1, [{ tick: s.tick, by: "a", seq: 1, kind: "shot", a: 0, p: 0.4 }]);
     run(s, 3);
     expect(a.cp).toBe(1);
     put(a, v(20 - CHECK_R * 2, 12));
-    run(s, 0.1, [{ tick: s.tick, by: "a", seq: 2, kind: "shot", a: 0, p: 0.2 }]);
+    run(s, 0.1, [{ tick: s.tick, by: "a", seq: 2, kind: "shot", a: 0, p: 0.4 }]);
     run(s, 3);
     expect(a.x).toBeGreaterThan(20 - CHECK_R);
     expect(a.cp).toBe(1);
@@ -185,6 +195,17 @@ describe("blowing people up", () => {
     expect(far(b, home)).toBeLessThan(0.01);
   });
 
+  test("the faster ball does the blowing up, even hitting at an angle", () => {
+    const s = game(["a", "b"]);
+    const a = ball(s, "a"),
+      b = ball(s, "b");
+    Object.assign(a, { x: 40, y: 12, vx: 12, vy: 38, mode: "roll" });
+    Object.assign(b, { x: 40.7, y: 12.15, vx: -18, vy: 0, mode: "roll" });
+    run(s, 2 / TPS);
+    expect(popped(s, "b")).toBe(true);
+    expect(popped(s, "a")).toBe(false);
+  });
+
   test("a gentle tap only knocks, like before", () => {
     const s = game(["a", "b"]);
     put(ball(s, "a"), v(36, 12));
@@ -266,7 +287,9 @@ describe("where checkpoints go", () => {
 
   test("a game's generated fairway holes are built with checkpoints, its mini holes without", () => {
     const s = { course: 0, holes: 3, seed: 7, terrain: 0, hazards: 1 } as Settings;
-    expect(buildHole({ ...s, style: 1 }, 0, "fair").checkpoints?.length).toBeGreaterThan(0);
+    const fair = buildHole({ ...s, style: 1 }, 0, "fair");
+    expect(fair.checkpoints?.length).toBeGreaterThan(0);
+    expect(worldOf(fair).course.checkpoints).toEqual(fair.checkpoints);
     expect(buildHole({ ...s, style: 0 }, 0, "mini").checkpoints).toEqual([]);
   }, 60_000);
 });

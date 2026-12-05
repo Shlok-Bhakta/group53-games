@@ -2,12 +2,14 @@ import { CUP_SAFE_R, inPoly, standable, type Course, type Vec, type World } from
 import { dcos, dsin, DTWO_PI, hyp } from "./dmath";
 import { distanceField } from "./distance";
 
-export const CHECKPOINTS = { from: 50, every: 32, end: 14, start: 12, look: 3, ways: 12, most: 6 };
+export const CHECKPOINTS = { from: 50, every: 32, end: 14, start: 12, look: 3, ways: 12, most: 6, pad: 1.8 };
 const STEP = 1;
 const TILTED = new Set(["slope", "mound", "boost", "ramp", "conveyor", "wind"]);
 
 function level(c: Course, p: Vec) {
-  if (c.zones.some((z) => TILTED.has(z.kind) && inPoly(p, z.poly))) return false;
+  const pad = CHECKPOINTS.pad;
+  const around = [p, v2(p.x + pad, p.y), v2(p.x - pad, p.y), v2(p.x, p.y + pad), v2(p.x, p.y - pad)];
+  if (c.zones.some((z) => TILTED.has(z.kind) && around.some((q) => inPoly(q, z.poly)))) return false;
   const busy = [...c.boxes, ...(c.mines ?? []), ...c.portals.flatMap((pt) => [pt.a, pt.b]), ...c.wells.map((wl) => wl.at)];
   if (busy.some((q) => hyp(q.x - p.x, q.y - p.y) < 1.6)) return false;
   return c.movers.every((m) => {

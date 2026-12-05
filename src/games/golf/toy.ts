@@ -2,6 +2,7 @@ import {
   BALL_R,
   CUP_R,
   CUP_SAFE_R,
+  CHECK_R,
   LASER_R,
   inPoly,
   newSim,
@@ -1011,6 +1012,11 @@ function drawGate(ctx: Ctx, a: Vec, b: Vec, k: number) {
 
 const CHECKPOINT = { r: 1.25, flag: 0.9 };
 function drawCheckpoint(ctx: Ctx, at: Vec, lit: boolean, t: number) {
+  if (!lit) {
+    circ(ctx, at.x, at.y, CHECK_R);
+    ctx.fillStyle = FX.checkpointArea;
+    ctx.fill();
+  }
   circ(ctx, at.x, at.y, CHECKPOINT.r);
   ctx.fillStyle = FX.checkpointPad;
   ctx.fill();
