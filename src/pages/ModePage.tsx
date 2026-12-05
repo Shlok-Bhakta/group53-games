@@ -2,11 +2,12 @@ import { useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router";
 import { useMutation, useQuery } from "convex/react";
 import { AnimatePresence, motion } from "motion/react";
-import { CaretRightIcon, CheckIcon, MagnifyingGlassIcon, SpinnerGapIcon, SwordIcon } from "@phosphor-icons/react";
+import { ArchiveIcon, CaretRightIcon, CheckIcon, MagnifyingGlassIcon, SpinnerGapIcon, SwordIcon } from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
-import { MODES, flexibleSeats, matchPath, modeBySlug, type ModeKey, type Settings } from "../../convex/modes";
+import { MODES, flexibleSeats, isRetired, matchPath, modeBySlug, type ModeKey, type Settings } from "../../convex/modes";
 import { NavBar } from "@/components/AppHeader";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AsyncButton, usePending } from "@/components/AsyncButton";
 import { ListRow } from "@/components/ListRow";
@@ -36,6 +37,7 @@ function ModeScreen({ game, mode }: { game: GameUI; mode: ModeKey }) {
   const seats = info.players;
   const flexible = flexibleSeats(mode);
   const mine = lobby?.waiting[0];
+  const retired = isRetired(game.key);
 
   return (
     <div className="flex flex-col gap-7">
@@ -62,6 +64,10 @@ function ModeScreen({ game, mode }: { game: GameUI; mode: ModeKey }) {
           </span>
           <CaretRightIcon size={18} weight="bold" className="text-muted-foreground" />
         </Link>
+      ) : retired ? (
+        <Button size="xl" className="w-full" variant="secondary" disabled>
+          <ArchiveIcon weight="bold" /> Retired
+        </Button>
       ) : (
         <div className="flex flex-col gap-2">
           <AsyncButton
@@ -82,7 +88,7 @@ function ModeScreen({ game, mode }: { game: GameUI; mode: ModeKey }) {
         </div>
       )}
 
-      {!mine && <Challenge mode={mode} meId={me?._id} settings={settings} />}
+      {!mine && !retired && <Challenge mode={mode} meId={me?._id} settings={settings} />}
 
       {ratings && <Rules rules={game.rules(mode, settings)} defaultOpen={!ratings[mode]?.games} />}
 

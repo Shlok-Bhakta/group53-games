@@ -1,7 +1,7 @@
 import { lazy, Suspense, type ComponentType, type ReactNode } from "react";
 import type { Id } from "../../convex/_generated/dataModel";
 import type { MatchView } from "../../convex/matches";
-import { GAMES, type GameKey, type ModeKey, type Settings } from "../../convex/modes";
+import { GAMES, isRetired, type GameKey, type ModeKey, type Settings } from "../../convex/modes";
 import { ChessBanner } from "./chess/ChessBanner";
 import { ChessGame } from "./chess/ChessMatch";
 import { ChessModeArt } from "./chess/ModeArt";
@@ -196,6 +196,7 @@ export type GameCard = {
   blurb: string;
   banner: () => ReactNode;
   wip?: boolean;
+  retired?: boolean;
   prefetch?: (convex: ConvexReactClient) => void;
 };
 const STONKS: GameCard = {
@@ -218,5 +219,6 @@ const DAILY: GameCard = {
   blurb: "Scrandle, Krillion, Connections and the rest. Paste what the game copied and see who beat who today.",
   banner: () => <DailyBanner />,
 };
-export const games: GameCard[] = [...Object.values(GAME_UI), STONKS, DAILY, MEREDDIA];
+const matchGames: GameCard[] = Object.values(GAME_UI).map((g) => (isRetired(g.key) ? { ...g, retired: true } : g));
+export const games: GameCard[] = [...matchGames, STONKS, DAILY, MEREDDIA];
 export { DailyStrip } from "./daily/DailyStrip";
