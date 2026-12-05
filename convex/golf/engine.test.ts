@@ -239,6 +239,19 @@ describe("the shape of the ground", () => {
     }
   });
 
+  test("a slope that ends in a sharp V holds the ball in it between both walls, at rest within seconds", () => {
+    const vee = plain({
+      greens: [{ poly: [v(5, 5), v(25, 5), v(25, 40), v(15, 65), v(5, 40)] }],
+      zones: [{ kind: "slope", poly: box(5, 30, 25, 65), dir: v(0, 1), strength: 7 }],
+    });
+    for (const x of [15, 11, 19.5]) {
+      const { sim } = fly({ ...vee, tee: v(x, 35) }, 0.05, Math.PI / 2);
+      expect(sim.mode, `from x ${x}`).toBe("aim");
+      expect(sim.rollT, `from x ${x}`).toBeLessThan(10);
+      expect(sim.y).toBeGreaterThan(60);
+    }
+  });
+
   test("a slope that runs along a wall at an angle still slides the ball down beside it", () => {
     const s = Math.SQRT1_2;
     const slanted = plain({ zones: [{ kind: "slope", poly: box(5, 5, 25, 65), dir: v(s, s), strength: 9 }] });

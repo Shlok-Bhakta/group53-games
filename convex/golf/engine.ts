@@ -691,24 +691,29 @@ function collide(sim: Sim, a: Vec, b: Vec, r: number, bounce: number, vs?: Vec):
 const CONTACT = 0.02;
 
 function unheld(world: World, sim: Sim, ax: number, ay: number, ghost: boolean) {
-  const against = (nx: number, ny: number) => {
-    const into = ax * nx + ay * ny;
-    if (into >= 0) return;
-    ax -= into * nx;
-    ay -= into * ny;
-  };
+  const normals: Vec[] = [];
   for (const s of nearSegs(world, sim.x, sim.y)) {
     if (s.h <= sim.z || (ghost && !s.rim)) continue;
     const q = closest(sim, s.a, s.b);
     const d = hyp(sim.x - q.x, sim.y - q.y);
-    if (d > 1e-6 && d < s.r + sim.r + CONTACT) against((sim.x - q.x) / d, (sim.y - q.y) / d);
+    if (d > 1e-6 && d < s.r + sim.r + CONTACT) normals.push({ x: (sim.x - q.x) / d, y: (sim.y - q.y) / d });
   }
   for (const pr of world.course.props) {
     if (!pr.solid || pr.h <= sim.z || ghost) continue;
     const d = hyp(sim.x - pr.at.x, sim.y - pr.at.y);
-    if (d > 1e-6 && d < pr.r + sim.r + CONTACT) against((sim.x - pr.at.x) / d, (sim.y - pr.at.y) / d);
+    if (d > 1e-6 && d < pr.r + sim.r + CONTACT) normals.push({ x: (sim.x - pr.at.x) / d, y: (sim.y - pr.at.y) / d });
   }
-  return hyp(ax, ay);
+  const free = (x: number, y: number) => normals.every((n) => x * n.x + y * n.y >= -1e-9);
+  if (free(ax, ay)) return hyp(ax, ay);
+  let slide = 0;
+  for (const n of normals) {
+    const into = ax * n.x + ay * n.y;
+    if (into >= 0) continue;
+    const px = ax - into * n.x,
+      py = ay - into * n.y;
+    if (free(px, py)) slide = Math.max(slide, hyp(px, py));
+  }
+  return slide;
 }
 
 function hazard(sim: Sim, g: Ground) {
