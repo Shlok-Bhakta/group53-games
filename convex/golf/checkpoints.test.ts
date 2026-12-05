@@ -174,6 +174,16 @@ describe("blowing people up", () => {
     expect(far(b, near)).toBeLessThan(0.01);
   });
 
+  test("a ram from inside the ring can't blow up a ball sitting just inside it", () => {
+    const s = game(["a", "b"]);
+    const a = ball(s, "a"),
+      b = ball(s, "b");
+    Object.assign(b, { x: LONG.cup.x - CUP_SAFE_R + 0.1, y: LONG.cup.y, vx: 0, vy: 0 });
+    Object.assign(a, { x: b.x + 0.7, y: b.y, vx: -30, vy: 0, mode: "roll" });
+    run(s, 2 / TPS);
+    expect(popped(s, "b")).toBe(false);
+  });
+
   test("ram someone at full speed and their ball blows up while yours keeps most of its speed", () => {
     const s = game(["a", "b"]);
     const a = ball(s, "a"),

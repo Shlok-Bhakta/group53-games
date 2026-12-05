@@ -23,7 +23,6 @@ import {
   stepBall,
   standable,
   TARGETED,
-  untouchable,
   type Course,
   type Ev,
   type Patch,
@@ -493,13 +492,14 @@ function collideBalls(s: WorldState, c: Course) {
         mb = b.r * b.r,
         m = ma + mb;
       const over = R - d;
+      const safe = [byTheCup(c, a), byTheCup(c, b)];
       a.x -= nx * over * (mb / m);
       a.y -= ny * over * (mb / m);
       b.x += nx * over * (ma / m);
       b.y += ny * over * (ma / m);
       const vn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
       if (vn >= 0) continue;
-      if (-vn >= RAM.speed && rams(s, c, a, b)) continue;
+      if (-vn >= RAM.speed && rams(s, a, b, safe)) continue;
       const imp = (-(1 + 0.9) * vn) / (1 / ma + 1 / mb);
       a.vx -= (imp / ma) * nx;
       a.vy -= (imp / ma) * ny;
@@ -528,9 +528,10 @@ function clearSpot(s: WorldState, w: World, b: Ball) {
     }
 }
 
-function rams(s: WorldState, c: Course, a: Ball, b: Ball) {
-  const [hitter, victim] = hyp(a.vx, a.vy) >= hyp(b.vx, b.vy) ? [a, b] : [b, a];
-  if (!victim.home || untouchable(c, victim)) return false;
+function rams(s: WorldState, a: Ball, b: Ball, safe: boolean[]) {
+  const first = hyp(a.vx, a.vy) >= hyp(b.vx, b.vy);
+  const [hitter, victim] = first ? [a, b] : [b, a];
+  if (!victim.home || victim.t < victim.shieldUntil || safe[first ? 1 : 0]) return false;
   hitter.vx *= RAM.keep;
   hitter.vy *= RAM.keep;
   steal(s, hitter, victim);
