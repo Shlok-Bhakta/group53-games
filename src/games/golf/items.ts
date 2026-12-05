@@ -61,7 +61,7 @@ export const ITEMS: Record<Power, ItemUI> = {
   smoke: { name: "Smoke Bomb", does: "Your next shot slips past bumpers and mines.", short: "Smoke", icon: CloudIcon },
   laser: {
     name: "Orbital Laser",
-    does: "A blast lands where you tap and throws every ball near it.",
+    does: "A blast lands where you tap. Balls under it blow up, balls near it fly.",
     short: "Laser",
     icon: CrosshairIcon,
     hint: "Tap where to strike",
@@ -69,7 +69,7 @@ export const ITEMS: Record<Power, ItemUI> = {
   },
   mine: {
     name: "Landmine",
-    does: "Buried where you tap. The next ball over it goes flying.",
+    does: "Buried where you tap. The next ball over it blows up.",
     short: "Mine",
     icon: BombIcon,
     hint: "Tap where to drop it",
@@ -77,13 +77,13 @@ export const ITEMS: Record<Power, ItemUI> = {
   },
   railgun: {
     name: "Rail Gun",
-    does: "Everything on the line you tap is thrown aside.",
+    does: "Every ball on the line you tap blows up.",
     short: "Rail Gun",
     icon: LightningIcon,
     hint: "Tap which way to fire",
     aim: { kind: "line", range: 80 },
   },
-  missile: { name: "Rocket Launcher", does: "Homes in on the nearest player and blows them away.", short: "Missile", icon: RocketIcon },
+  missile: { name: "Rocket Launcher", does: "Homes in on the nearest player and blows them up.", short: "Missile", icon: RocketIcon },
   horn: { name: "Air Horn", does: "Everyone nearby overshoots their next putt.", short: "Horn", icon: MegaphoneIcon },
   pistol: {
     name: "Dueling Pistol",

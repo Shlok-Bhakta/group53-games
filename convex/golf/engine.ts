@@ -118,6 +118,7 @@ export type Course = {
   gates?: [Vec, Vec][];
   turned?: number;
   wind?: Wind;
+  checkpoints?: Vec[];
 };
 export type Wind = { dir: Vec; strength: number };
 const WIND_ON_GROUND = 0.1;
@@ -225,7 +226,9 @@ export type Ev =
         | "honey"
         | "missile"
         | "stun"
-        | "fizzle";
+        | "fizzle"
+        | "checkpoint"
+        | "pop";
       x: number;
       y: number;
       power: number;
@@ -273,7 +276,7 @@ export type Sim = {
   r: number;
   cartT: number;
   gone: boolean[];
-  mines: { x: number; y: number; live: boolean }[];
+  mines: { x: number; y: number; live: boolean; laid?: boolean }[];
   strikes: { x: number; y: number; t: number }[];
   outGround: Ground | null;
   history: Snapshot[];
@@ -292,6 +295,10 @@ export type Sim = {
   safe: Vec;
   tilt?: Vec;
   lucky: boolean;
+  home?: Vec;
+  cp?: number;
+  through?: boolean;
+  pops?: number;
 };
 
 export const v = (x: number, y: number): Vec => ({ x, y });
@@ -563,9 +570,37 @@ export function activate(sim: Sim, i: number) {
 }
 
 export const LASER_R = 3;
+export const CHECK_R = 5;
+export const CUP_SAFE_R = 3.2;
+export const OUT_S = 1.1;
 
-export function blast(sim: Sim, x: number, y: number, speed: number) {
-  if (sim.t < sim.shieldUntil) return;
+export const byTheCup = (c: Course, sim: Sim) =>
+  !!sim.home && [c.cup, ...(c.cups ?? [])].some((k) => hyp(k.x - sim.x, k.y - sim.y) < CUP_SAFE_R);
+export const untouchable = (c: Course, sim: Sim) => sim.t < sim.shieldUntil || byTheCup(c, sim);
+
+export function explode(sim: Sim) {
+  const home = sim.home!;
+  sim.pops = (sim.pops ?? 0) + 1;
+  sim.events.push({ type: "pop", x: sim.x, y: sim.y, power: 1 });
+  sim.outGround = null;
+  sim.r = BALL_R;
+  sim.cartT = 0;
+  sim.frozenUntil = 0;
+  sim.vx = sim.vy = sim.vz = 0;
+  sim.knocked = true;
+  sim.rest = { ...home };
+  setMode(sim, "out");
+}
+
+export function boom(c: Course, sim: Sim, x: number, y: number, speed: number) {
+  if (untouchable(c, sim)) return false;
+  if (sim.home) explode(sim);
+  else blast(sim, x, y, speed);
+  return true;
+}
+
+export function blast(sim: Sim, x: number, y: number, speed: number, c?: Course) {
+  if (sim.t < sim.shieldUntil || (c && byTheCup(c, sim))) return;
   sim.frozenUntil = 0;
   const dx = sim.x - x,
     dy = sim.y - y,
@@ -611,7 +646,7 @@ export function fireTargeted(sim: Sim, course: Course, i: number, at: Vec) {
   if (!p || !TARGETED.includes(p) || sim.mode !== "aim") return;
   sim.bag.splice(i, 1);
   if (p === "laser") sim.strikes.push({ x: at.x, y: at.y, t: sim.t + 0.9 });
-  else if (p === "mine") sim.mines.push({ x: at.x, y: at.y, live: true });
+  else if (p === "mine") sim.mines.push({ x: at.x, y: at.y, live: true, ...(sim.home ? { laid: true } : {}) });
   else if (p === "honey") {
     sim.patches.push({ kind: "honey", x: at.x, y: at.y, r: 2.4, until: sim.t + HONEY_S });
     sim.events.push({ type: "honey", x: at.x, y: at.y, power: 1 });
@@ -721,10 +756,22 @@ function hazard(sim: Sim, g: Ground) {
   sim.r = BALL_R;
   sim.cartT = 0;
   if (!(sim.knockFree && sim.knocked)) sim.strokes++;
-  if (sim.knocked) sim.rest = { ...sim.safe };
+  if (sim.home) sim.rest = { ...sim.home };
+  else if (sim.knocked) sim.rest = { ...sim.safe };
   sim.vx = sim.vy = sim.vz = 0;
   setMode(sim, "out");
   sim.events.push({ type: "splash", x: sim.x, y: sim.y, power: 1 });
+}
+
+function reachCheckpoint(sim: Sim, cps: Vec[]) {
+  for (let i = cps.length - 1; i > (sim.cp ?? -1); i--) {
+    const k = cps[i];
+    if (hyp(sim.x - k.x, sim.y - k.y) >= CHECK_R) continue;
+    sim.cp = i;
+    sim.home = { x: k.x, y: k.y };
+    sim.events.push({ type: "checkpoint", x: k.x, y: k.y, power: i });
+    return;
+  }
 }
 
 const LIFT_OFF = 1.5;
@@ -788,8 +835,12 @@ export function landStrikes(
       if (hyp(b.at.x - st.x, b.at.y - st.y) < LASER_R + b.r) gone[i] = true;
     });
     for (const m of mines) if (hyp(m.x - st.x, m.y - st.y) < LASER_R) m.live = false;
-    for (const b of balls)
-      if ((b.mode === "aim" || b.mode === "roll") && hyp(b.x - st.x, b.y - st.y) < LASER_R + 1) blast(b, st.x, st.y, 24);
+    for (const b of balls) {
+      if (b.mode !== "aim" && b.mode !== "roll") continue;
+      const d = hyp(b.x - st.x, b.y - st.y);
+      if (d < LASER_R) boom(c, b, st.x, st.y, 24);
+      else if (d < LASER_R + 1) blast(b, st.x, st.y, 24, c);
+    }
     events.push({ type: "boom", x: st.x, y: st.y, power: 1 });
     strikes.splice(k--, 1);
   }
@@ -803,7 +854,7 @@ export function stepBall(sim: Sim, world: World, dt = DT) {
 
   if (sim.mode === "sunk") return;
   if (sim.mode === "out") {
-    if (sim.modeT > 1.1) {
+    if (sim.modeT > OUT_S) {
       sim.x = sim.rest.x;
       sim.y = sim.rest.y;
       sim.z = 0;
@@ -1017,8 +1068,9 @@ export function stepBall(sim: Sim, world: World, dt = DT) {
   for (const m of sim.mines) {
     if (!m.live || sim.z > TOUCHING || sim.shot === "smoke" || hyp(sim.x - m.x, sim.y - m.y) > sim.r + 0.55) continue;
     m.live = false;
-    blast(sim, m.x, m.y, 20);
     sim.events.push({ type: "mine", x: m.x, y: m.y, power: 1 });
+    if (!m.laid) blast(sim, m.x, m.y, 20);
+    else if (boom(c, sim, m.x, m.y, 20) && sim.home) return;
   }
 
   for (const pr of c.props) {
@@ -1049,6 +1101,7 @@ export function stepBall(sim: Sim, world: World, dt = DT) {
   }
 
   if (sim.knocked && hyp(sim.x - sim.safe.x, sim.y - sim.safe.y) >= SAFE_STEP && standable(world, sim)) sim.safe = { x: sim.x, y: sim.y };
+  if (sim.home && c.checkpoints) reachCheckpoint(sim, c.checkpoints);
 
   c.boxes.forEach((b, i) => {
     if (sim.boxes[i] || sim.z > TOUCHING || len(sim.x - b.x, sim.y - b.y) > 1.1) return;

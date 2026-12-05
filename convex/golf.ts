@@ -403,11 +403,16 @@ async function roundTick(ctx: MutationCtx, w: Doc<"golfWorlds">, course: Course,
 async function knockPushes(ctx: MutationCtx, match: Doc<"matches">, st: GolfState, s: WorldState) {
   if (!match.turn) return;
   const by = await nameOf(ctx, match.turn);
-  for (const [id, [x, y, held]] of Object.entries(st.spots)) {
+  for (const [id, [x, y, held, pops]] of Object.entries(st.spots)) {
     if (id === match.turn) continue;
     const b = s.balls.find((o) => o.id === id);
     const sunk = s.done?.find((d) => d.id === id && d.how === "sunk" && d.tick >= st.turnTick);
     if (sunk) await notifyMatch(ctx, id as Id<"users">, match, { title: `${by} knocked you in`, body: "Lucky. That counts." });
+    else if (b && pops !== undefined && (b.pops ?? 0) > pops)
+      await notifyMatch(ctx, id as Id<"users">, match, {
+        title: `${by} blew you up`,
+        body: `You're back at ${(b.cp ?? -1) >= 0 ? "your last checkpoint" : "the tee"}${b.bag.length < (held ?? 0) ? ", and an item short" : ""}.`,
+      });
     else if (b && Math.hypot(b.x - x, b.y - y) > 1.5)
       await notifyMatch(ctx, id as Id<"users">, match, {
         title: `${by} knocked your ball`,
@@ -439,7 +444,7 @@ async function giveTurn(
   }
   const tick = Math.max(s.tick, tickAt(w, now));
   await insertCmd(ctx, w, { tick, by: next, kind: "turn" });
-  const spots = Object.fromEntries(s.balls.map((b) => [b.id, [b.x, b.y, b.bag.length] as [number, number, number]]));
+  const spots = Object.fromEntries(s.balls.map((b) => [b.id, [b.x, b.y, b.bag.length, b.pops ?? 0] as [number, number, number, number]]));
   const b = s.balls.find((o) => o.id === next)!;
   const n = st.hole;
   const shotTime = settingsOf(match.mode, match.settings).shotTime ?? 0;
@@ -675,6 +680,7 @@ async function startHole(ctx: MutationCtx, match: Doc<"matches">, n: number) {
     cap: capOf(course.par),
     turns,
     knockFree: true,
+    respawn: true,
     markR: collide && settings.mark !== 0 ? MARK_R : 0,
     ...(behind.length ? { behind } : {}),
   };

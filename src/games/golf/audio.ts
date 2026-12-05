@@ -188,6 +188,13 @@ export function blast(power = 1) {
   burst(c, t, 0.6, "lowpass", 1800, 0.8, 0.4 * power, 160, 0.7);
 }
 
+export function checkpoint() {
+  const c = live();
+  if (!c) return;
+  const t = now(c);
+  [659.25, 987.77].forEach((f, i) => tone(c, t + i * 0.09, f, 0.35, 0.1, undefined, 0.9, 0.01));
+}
+
 export function whoosh() {
   const c = live();
   if (!c) return;

@@ -328,6 +328,27 @@ export function useGolfLoop(props: LoopProps) {
             if (near) sound.fizzle();
             fx.current.push({ kind: "puff", x: ev.x, y: ev.y, t, seed });
             break;
+          case "pop":
+            if (near) sound.blast(1);
+            fx.current.push(
+              { kind: "boom", x: ev.x, y: ev.y, t, seed, color: "big" },
+              { kind: "ring", x: ev.x, y: ev.y, t, seed, big: 1.8, color: FX.pop },
+              { kind: "spark", x: ev.x, y: ev.y, t, seed, color: FX.pop },
+            );
+            if (near || isMe) shake.current = { t, power: isMe ? 0.6 : 0.4, a: seed };
+            if (isMe) fx.current.push({ kind: "label", x: ev.x, y: ev.y, t, seed, text: "Blown up" });
+            break;
+          case "checkpoint":
+            if (!isMe) break;
+            sound.checkpoint();
+            fx.current.push(
+              { kind: "ring", x: ev.x, y: ev.y, t, seed, big: 2.4, color: FX.checkpointLit },
+              { kind: "ring", x: ev.x, y: ev.y, t: t + 0.15, seed, big: 1.4, color: FX.checkpointLit },
+              { kind: "spark", x: ev.x, y: ev.y - 1, t, seed, color: FX.checkpointLit },
+              { kind: "confetti", x: ev.x, y: ev.y - 1, t: t + 0.1, seed },
+              { kind: "label", x: ev.x, y: ev.y, t, seed, text: "Checkpoint" },
+            );
+            break;
         }
       }
       s.events.length = 0;

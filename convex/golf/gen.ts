@@ -573,6 +573,7 @@ function shift(c: Course, dx: number, dy: number): Course {
     portals: c.portals.map((p) => ({ a: m(p.a), b: m(p.b) })),
     props: c.props.map((p) => ({ ...p, at: m(p.at) })),
     ...(c.gates ? { gates: c.gates.map(([a, b]) => [m(a), m(b)] as [Vec, Vec]) } : {}),
+    ...(c.checkpoints ? { checkpoints: mp(c.checkpoints) } : {}),
     boxes: mp(c.boxes),
     mines: mp(c.mines ?? []),
   };
