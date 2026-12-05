@@ -656,6 +656,8 @@ export function setMode(sim: Sim, mode: Sim["mode"]) {
   if (mode === "roll") sim.rollT = 0;
 }
 
+const GRAZE = 1;
+
 function collide(sim: Sim, a: Vec, b: Vec, r: number, bounce: number, vs?: Vec): number {
   const q = closest(sim, a, b);
   let dx = sim.x - q.x,
@@ -680,9 +682,38 @@ function collide(sim: Sim, a: Vec, b: Vec, r: number, bounce: number, vs?: Vec):
   if (vn >= 0) return 0;
   const tx = rx - vn * nx,
     ty = ry - vn * ny;
-  sim.vx = sx + tx * 0.94 - vn * bounce * nx;
-  sim.vy = sy + ty * 0.94 - vn * bounce * ny;
+  const keep = -vn > GRAZE ? 0.94 : 1;
+  sim.vx = sx + tx * keep - vn * bounce * nx;
+  sim.vy = sy + ty * keep - vn * bounce * ny;
   return -vn;
+}
+
+const CONTACT = 0.02;
+
+function unheld(world: World, sim: Sim, ax: number, ay: number, ghost: boolean) {
+  const normals: Vec[] = [];
+  for (const s of nearSegs(world, sim.x, sim.y)) {
+    if (s.h <= sim.z || (ghost && !s.rim)) continue;
+    const q = closest(sim, s.a, s.b);
+    const d = hyp(sim.x - q.x, sim.y - q.y);
+    if (d > 1e-6 && d < s.r + sim.r + CONTACT) normals.push({ x: (sim.x - q.x) / d, y: (sim.y - q.y) / d });
+  }
+  for (const pr of world.course.props) {
+    if (!pr.solid || pr.h <= sim.z || ghost) continue;
+    const d = hyp(sim.x - pr.at.x, sim.y - pr.at.y);
+    if (d > 1e-6 && d < pr.r + sim.r + CONTACT) normals.push({ x: (sim.x - pr.at.x) / d, y: (sim.y - pr.at.y) / d });
+  }
+  const free = (x: number, y: number) => normals.every((n) => x * n.x + y * n.y >= -1e-9);
+  if (free(ax, ay)) return hyp(ax, ay);
+  let slide = 0;
+  for (const n of normals) {
+    const into = ax * n.x + ay * n.y;
+    if (into >= 0) continue;
+    const px = ax - into * n.x,
+      py = ay - into * n.y;
+    if (free(px, py)) slide = Math.max(slide, hyp(px, py));
+  }
+  return slide;
 }
 
 function hazard(sim: Sim, g: Ground) {
@@ -909,8 +940,9 @@ export function stepBall(sim: Sim, world: World, dt = DT) {
       sim.vx -= (rx / rs) * drop;
       sim.vy -= (ry / rs) * drop;
     }
+    const slow = rs < 0.12 && svx === 0 && svy === 0 && sim.rollT > 0.05;
     const push = hyp(ax, ay);
-    if (rs < 0.12 && svx === 0 && svy === 0 && push < decel * 0.85 && sim.rollT > 0.05) {
+    if (slow && (push < decel * 0.85 || unheld(world, sim, ax, ay, ghost) < decel * 0.85)) {
       sim.vx = sim.vy = 0;
       sim.rest = { x: sim.x, y: sim.y };
       sim.shot = null;

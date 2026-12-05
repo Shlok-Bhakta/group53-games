@@ -59,7 +59,7 @@ export const genOpts = (s: Settings, n: number) => ({
   style: s.style ?? 2,
   hazards: s.hazards ?? 1,
 });
-const GENERATOR = 2;
+const GENERATOR = 3;
 export const genKey = (s: Settings) => {
   const o = genOpts(s, 0);
   return `g${GENERATOR}:${o.seed}:${o.terrain}:${o.style}:${o.hazards}`;
