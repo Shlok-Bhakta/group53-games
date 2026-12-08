@@ -16,6 +16,7 @@ import { GolfHoles } from "./golf/HolesPreview";
 import { golfRules } from "./golf/rules";
 import { MereddiaBanner } from "./mereddia/card";
 import { DailyBanner } from "./daily/DailyBanner";
+import { CungeonBanner } from "./cungeon/CungeonBanner";
 import { StonksBanner } from "./stonks/StonksBanner";
 import { prefetchStonks } from "./stonks/load";
 import type { ConvexReactClient } from "convex/react";
@@ -219,6 +220,12 @@ const DAILY: GameCard = {
   blurb: "Scrandle, Krillion, Connections and the rest. Paste what the game copied and see who beat who today.",
   banner: () => <DailyBanner />,
 };
+const CUNGEON: GameCard = {
+  path: "/cungeon",
+  name: "Cungeon Drawler",
+  blurb: "One shared cave, everyone in it at once. Roll your dice at whatever's down there, grab the gold and get out by the stairs.",
+  banner: () => <CungeonBanner />,
+};
 const matchGames: GameCard[] = Object.values(GAME_UI).map((g) => (isRetired(g.key) ? { ...g, retired: true } : g));
-export const games: GameCard[] = [...matchGames, STONKS, DAILY, MEREDDIA];
+export const games: GameCard[] = [...matchGames, STONKS, DAILY, CUNGEON, MEREDDIA];
 export { DailyStrip } from "./daily/DailyStrip";

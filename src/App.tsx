@@ -31,6 +31,7 @@ import { wantMusic } from "@/sound";
 import { useDeepLinks } from "@/deepLinks";
 import { BoardSkeleton, PlayerRoute, PlayerSkeleton, StockRoute, StockSkeleton, StonksBoardRoute } from "./games/stonks/load";
 
+const CungeonDrawler = lazy(() => import("./games/cungeon/Cungeon").then((m) => ({ default: m.CungeonDrawler })));
 const GolfHub = lazy(() => import("./games/golf/GolfHub").then((m) => ({ default: m.GolfHub })));
 const GolfOpenWorld = lazy(() => import("./games/golf/GolfHub").then((m) => ({ default: m.GolfOpenWorld })));
 const GolfHole = lazy(() => import("./games/golf/GolfHub").then((m) => ({ default: m.GolfHole })));
@@ -125,6 +126,13 @@ function SignedIn() {
                     </NotificationsRequired>
                   }
                 />
+                {golfRoute(
+                  "/cungeon",
+                  <>
+                    <HoldUpdates />
+                    <CungeonDrawler />
+                  </>,
+                )}
                 {golfRoute("/mereddia", <HostedGame game="mereddia" title="Journey Across Mereddia" />)}
                 {golfRoute("/golf/practice", <GolfHub />)}
                 {golfRoute(

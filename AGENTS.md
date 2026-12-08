@@ -1,6 +1,6 @@
 # Group 53 Games
 
-Small multiplayer games for one friend group from Discord, all in one app. Live: Chess (classic, four-player, and real-time versions of both), Scrabble (2 to 8 players, async or live with a turn timer), Poker (Hold'em, Omaha, Short Deck and 5-Card Draw, async), Golf (turn-based, live, or a marathon of joined-up rooms, on handmade or generated courses, plus practice holes and an open world), Monopoly (the classic property-trading game, async; `landlord` in the code), Catan (settle an island: roll for resources, build, trade and rob, 2 to 6 players, async), Stonks (a stock-market game: $10,000 each to trade anything on Yahoo Finance, live), Dailies (paste your Scrandle, Krillion, Connections and other daily results and see who beat who), PvP Wordle (the same word for 2 to 8, async, with a shop of sabotage between words), Uno (Classic and No Mercy, 2 to 8, async, with every house rule as a setting) and Journey Across Mereddia (Chris's single-player RPG, hosted outside the bundle). Retired: Crunch (our own idle game made PvP), which keeps its code, its past games and its tests but takes no new games.
+Small multiplayer games for one friend group from Discord, all in one app. Live: Chess (classic, four-player, and real-time versions of both), Scrabble (2 to 8 players, async or live with a turn timer), Poker (Hold'em, Omaha, Short Deck and 5-Card Draw, async), Golf (turn-based, live, or a marathon of joined-up rooms, on handmade or generated courses, plus practice holes and an open world), Monopoly (the classic property-trading game, async; `landlord` in the code), Catan (settle an island: roll for resources, build, trade and rob, 2 to 6 players, async), Stonks (a stock-market game: $10,000 each to trade anything on Yahoo Finance, live), Dailies (paste your Scrandle, Krillion, Connections and other daily results and see who beat who), PvP Wordle (the same word for 2 to 8, async, with a shop of sabotage between words), Uno (Classic and No Mercy, 2 to 8, async, with every house rule as a setting), Cungeon Drawler (a dice dungeon crawler in one shared cave, a real-time prototype) and Journey Across Mereddia (Chris's single-player RPG, hosted outside the bundle). Retired: Crunch (our own idle game made PvP), which keeps its code, its past games and its tests but takes no new games.
 
 ## Who this is for
 
@@ -57,6 +57,7 @@ The games:
 - `mereddia`: hosted (its build in Convex file storage, its source on the `mereddia-hosted` branch); `main` has its card and an iframe page.
 - `wordle`: `wordle:classic`, shown as PvP Wordle at `/wordle`.
 - `uno`: `uno:classic`, `uno:nomercy`.
+- `cungeon`: not in `GAMES`; one shared cave with no lobby at `/cungeon`, a plain `GameCard`, drawn with three.js.
 - `crunch`: `crunch:classic`. Retired (`retired: true` on its `GameDef`; see Retiring a game).
 
 Retiring a game: set `retired: true` on its `GameDef` in `convex/<game>/modes.ts` and change nothing else. `matches.queue`, `challenge` and `rematch` refuse it (games already going play out), Games folds its card into a Retired section with a Past games button, its mode page shows a disabled Retired button instead of Open a game and Challenge, the result has no Rematch, and Home's ratings leave it out. Its code, tables, functions, tests and old links stay, so it can come back by deleting the flag. Tests open its lobby with `testing:openLobbyAs`.
@@ -110,6 +111,7 @@ The skills live in `.agents/skills/` (`.claude/skills` points there). Each game'
 | `game-stonks` | the board, paper trading and the fill rule, storage costs, prewarming, the Rust sidecar |
 | `game-wordle` | PvP Wordle's engine, word lists, the shop and its items, rounds and `waitingOn`, the board and keyboard |
 | `game-uno` | the Uno engine and its house rules, the No Mercy deck, stacking, challenges, 7-0, jump-ins, UNO calls and catches, hidden hands, the table and hand |
+| `game-cungeon` | Cungeon Drawler's generator and planner, dice combat, chests and boons, banking, the three.js pixel-art scene and its lights |
 | `game-crunch` | the idle economy, sprints and the minutes budget, ops and their price curve, hidden desks, the deadline and the intern, the bots and balance sims, the screen and its local prediction |
 | `game-daily` | the share-text parsers, posting and its checks, today's standings, crowns and streaks, the Home strip |
 | `game-mereddia` | Mereddia and the hosted-game pattern, publishing a build |
