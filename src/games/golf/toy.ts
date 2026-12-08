@@ -304,8 +304,7 @@ function drawIce(ctx: Ctx, poly: Vec[], seed = 1) {
 const BREEZE = { faint: 0.22, perStrength: 0.05 };
 const drift = drifter();
 function drawWind(ctx: Ctx, poly: Vec[], dir: Vec, strength: number, t: number, clock: number, everywhere = 0) {
-  const gust = gustAt(dir, clock);
-  const phase = drift(dir, t, gust.push);
+  const { phase, level } = drift(dir, t, gustAt(dir, clock));
   const turn = Math.atan2(dir.y, dir.x);
   const ux = Math.cos(turn),
     uy = Math.sin(turn);
@@ -323,7 +322,7 @@ function drawWind(ctx: Ctx, poly: Vec[], dir: Vec, strength: number, t: number, 
   ctx.rotate(turn);
   ctx.fillStyle = C.ink;
   const base = ctx.globalAlpha * (everywhere || 1);
-  for (const w of wisps(at, strength, phase, gust.level, everywhere ? 0 : R)) {
+  for (const w of wisps(at, strength, phase, level, everywhere ? 0 : R)) {
     ctx.globalAlpha = base * w.alpha;
     drawWisp(ctx, w);
   }

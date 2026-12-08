@@ -1,22 +1,21 @@
 import { gustShape, rng, type Vec } from "../../../convex/golf/engine";
 
-export const WISPS = { gap: 1.7, sparse: 2.4, span: 7, len: 3.2, width: 0.15, wave: 0.22, life: 0.42, lag: 0.1 };
+export const WISPS = { gap: 1.7, sparse: 2.4, span: 7, len: 3.2, width: 0.15, wave: 0.22, life: 0.42, lag: 0.1, ease: 0.35 };
 const CALM = 0.3;
 const MEAN = 0.65;
 
-export type Gust = { level: number; push: number };
-export const gustAt = (dir: Vec, clock: number): Gust => {
-  const shape = gustShape(dir, clock);
-  return { level: (shape - CALM) / (1 - CALM), push: shape / MEAN };
-};
+export const gustAt = (dir: Vec, clock: number) => (gustShape(dir, clock) - CALM) / (1 - CALM);
 
+export type Drift = { phase: number; level: number };
 export function drifter() {
-  const seen = new WeakMap<Vec, { phase: number; at: number }>();
-  return (dir: Vec, t: number, push: number) => {
+  const seen = new WeakMap<Vec, Drift & { at: number }>();
+  return (dir: Vec, t: number, gust: number): Drift => {
     const last = seen.get(dir);
-    const phase = last ? last.phase + Math.min(WISPS.lag, Math.max(0, t - last.at)) * push : 0;
-    seen.set(dir, { phase, at: t });
-    return phase;
+    const dt = last ? Math.min(WISPS.lag, Math.max(0, t - last.at)) : 0;
+    const level = last ? last.level + (gust - last.level) * Math.min(1, dt / WISPS.ease) : gust;
+    const phase = last ? last.phase + (dt * (CALM + level * (1 - CALM))) / MEAN : 0;
+    seen.set(dir, { phase, level, at: t });
+    return { phase, level };
   };
 }
 

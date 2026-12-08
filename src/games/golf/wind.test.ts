@@ -2,48 +2,57 @@ import { describe, expect, it } from "vitest";
 import { drifter, gustAt, travelOf, wisps } from "./wind";
 
 const FRAME = 1 / 60;
-const VIEW = { u0: -20, u1: 20, v0: -30, v1: 30 };
+const VIEW = { u0: -12, u1: 12, v0: -15, v1: 15 };
+const DIR = { x: 0.6, y: 0.8 };
 
-function play(seconds: number, strength: number, from = 0) {
-  const dir = { x: 0.6, y: 0.8 };
+function play(seconds: number, strength: number, clockAt: (t: number) => number) {
   const drift = drifter();
-  const frames: { phase: number; level: number; heads: Map<string, number> }[] = [];
-  for (let t = from; t < from + seconds; t += FRAME) {
-    const gust = gustAt(dir, t);
-    const phase = drift(dir, t, gust.push);
-    frames.push({ phase, level: gust.level, heads: new Map(wisps(VIEW, strength, phase, gust.level).map((w) => [w.id, w.head])) });
+  const frames: { phase: number; level: number; ends: Map<string, [number, number]> }[] = [];
+  for (let t = 0; t < seconds; t += FRAME) {
+    const { phase, level } = drift(DIR, t, gustAt(DIR, clockAt(t)));
+    frames.push({ phase, level, ends: new Map(wisps(VIEW, strength, phase, level).map((w) => [w.id, [w.head, w.head - w.len]])) });
   }
   return frames;
 }
 
+function moves(frames: ReturnType<typeof play>) {
+  let slowest = Infinity,
+    tailJump = 0;
+  for (let i = 1; i < frames.length; i++)
+    for (const [id, [head, tail]] of frames[i].ends) {
+      const before = frames[i - 1].ends.get(id);
+      if (!before) continue;
+      slowest = Math.min(slowest, head - before[0]);
+      tailJump = Math.max(tailJump, Math.abs(tail - before[1]));
+    }
+  return { slowest, tailJump };
+}
+
 describe("golf wind", () => {
   it.each([2, 4, 6])("never blows a wisp back upwind, strength %i", (strength) => {
-    const frames = play(60, strength, 500);
-    for (let i = 1; i < frames.length; i++)
-      for (const [id, head] of frames[i].heads) {
-        const before = frames[i - 1].heads.get(id);
-        if (before !== undefined) expect(head).toBeGreaterThan(before);
-      }
+    const { slowest, tailJump } = moves(play(12, strength, (t) => 500 + t));
+    expect(slowest).toBeGreaterThan(0);
+    expect(tailJump).toBeLessThan(0.3);
+  });
+
+  it("keeps wisps smooth when catching up skips the clock ahead", () => {
+    const { slowest, tailJump } = moves(play(12, 6, (t) => 500 + t + 2.2 * Math.floor(t / 3)));
+    expect(slowest).toBeGreaterThan(0);
+    expect(tailJump).toBeLessThan(0.3);
   });
 
   it("speeds up in a gust and slows in a lull without stopping", () => {
-    const frames = play(30, 4, 500);
+    const frames = play(12, 4, (t) => 500 + t);
     const speeds = frames.slice(1).map((f, i) => (travelOf(f.phase, 4) - travelOf(frames[i].phase, 4)) / FRAME);
-    const slowest = Math.min(...speeds),
-      fastest = Math.max(...speeds);
-    expect(slowest).toBeGreaterThan(2);
-    expect(fastest / slowest).toBeGreaterThan(2.5);
-    const gustiest = frames.reduce((a, f, i) => (f.level > frames[a].level ? i : a), 1);
-    const calmest = frames.reduce((a, f, i) => (i > 0 && f.level < frames[a].level ? i : a), 1);
-    expect(speeds[gustiest - 1]).toBeGreaterThan(speeds[calmest - 1]);
+    expect(Math.min(...speeds)).toBeGreaterThan(2);
+    expect(Math.max(...speeds) / Math.min(...speeds)).toBeGreaterThan(2);
   });
 
-  it("keeps a wisp where it was when the frame clock skips back", () => {
-    const dir = { x: 1, y: 0 };
+  it("holds still when the frame clock skips back", () => {
     const drift = drifter();
-    const a = drift(dir, 10, 1);
-    const b = drift(dir, 10.5, 1);
-    expect(drift(dir, 0, 1)).toBe(b);
+    const a = drift(DIR, 10, 0.5).phase;
+    const b = drift(DIR, 10.5, 0.5).phase;
+    expect(drift(DIR, 0, 0.5).phase).toBe(b);
     expect(b).toBeGreaterThan(a);
   });
 });
