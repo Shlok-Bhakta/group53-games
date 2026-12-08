@@ -17,6 +17,7 @@ import {
   type Vec,
 } from "../../../convex/golf/engine";
 import type { Missile, Storm } from "../../../convex/golf/world";
+import { drifter, gustAt, WISPS, wisps, type Wisp } from "./wind";
 import { DESERT_PALETTE, FX, ICE_PALETTE, PALETTE, VOID_FALLBACK, type CoursePalette } from "./palette";
 
 type Ctx = CanvasRenderingContext2D;
@@ -300,37 +301,48 @@ function drawIce(ctx: Ctx, poly: Vec[], seed = 1) {
   ctx.stroke();
 }
 
-const BREEZE = { faint: 0.22, perStrength: 0.05, rows: 3 };
-function drawWind(ctx: Ctx, poly: Vec[], dir: Vec, t: number, everywhere = 0) {
-  const m = poly.reduce((a, p) => ({ x: a.x + p.x / poly.length, y: a.y + p.y / poly.length }), { x: 0, y: 0 });
+const BREEZE = { faint: 0.22, perStrength: 0.05 };
+const drift = drifter();
+function drawWind(ctx: Ctx, poly: Vec[], dir: Vec, strength: number, t: number, clock: number, everywhere = 0) {
+  const { phase, level } = drift(dir, t, gustAt(dir, clock));
+  const turn = Math.atan2(dir.y, dir.x);
+  const ux = Math.cos(turn),
+    uy = Math.sin(turn);
+  const m = everywhere ? v0 : poly.reduce((a, p) => ({ x: a.x + p.x / poly.length, y: a.y + p.y / poly.length }), v0);
+  const us = poly.map((p) => (p.x - m.x) * ux + (p.y - m.y) * uy);
+  const vs = poly.map((p) => -(p.x - m.x) * uy + (p.y - m.y) * ux);
   const R = Math.max(...poly.map((p) => Math.hypot(p.x - m.x, p.y - m.y)));
+  const at = everywhere
+    ? { u0: Math.min(...us), u1: Math.max(...us), v0: Math.min(...vs), v1: Math.max(...vs) }
+    : { u0: -R, u1: R, v0: -R, v1: R };
   ctx.save();
   path(ctx, poly);
   ctx.clip();
   ctx.translate(m.x, m.y);
-  ctx.rotate(Math.atan2(dir.y, dir.x));
-  ctx.strokeStyle = C.ink;
-  ctx.lineCap = "round";
-  ctx.lineWidth = 0.09;
-  const gust = 0.65 + 0.35 * Math.sin(t * 1.4 + dir.x * 3 + dir.y);
-  const base = ctx.globalAlpha;
-  const span = 6;
-  for (let row = -R; row <= R; row += everywhere ? 1.7 * BREEZE.rows : 1.7) {
-    const r = rng(Math.round(row * 10) + 977);
-    const off = r() * span,
-      speed = 5 + r() * 3;
-    for (let x = -R - span; x <= R; x += span) {
-      const px = x + ((off + t * speed * gust) % span);
-      const k = everywhere || Math.max(0, 1 - Math.abs(px) / R);
-      ctx.globalAlpha = base * 0.42 * k * gust;
-      ctx.beginPath();
-      ctx.moveTo(px, row + Math.sin(px * 0.6 + t) * 0.15);
-      ctx.lineTo(px + 1.8, row + Math.sin((px + 1.8) * 0.6 + t) * 0.15);
-      ctx.stroke();
-    }
+  ctx.rotate(turn);
+  ctx.fillStyle = C.ink;
+  const base = ctx.globalAlpha * (everywhere || 1);
+  for (const w of wisps(at, strength, phase, level, everywhere ? 0 : R)) {
+    ctx.globalAlpha = base * w.alpha;
+    drawWisp(ctx, w);
   }
-  ctx.globalAlpha = base;
   ctx.restore();
+}
+
+const WISP_STEPS = 8;
+function drawWisp(ctx: Ctx, w: Wisp) {
+  const top: Vec[] = [],
+    bottom: Vec[] = [];
+  for (let i = 0; i <= WISP_STEPS; i++) {
+    const s = i / WISP_STEPS;
+    const x = w.head - w.len * (1 - s);
+    const y = w.y + WISPS.wave * (1 - s * 0.6) * Math.sin(w.wave + s * 3.2);
+    const half = WISPS.width * Math.sin(Math.PI * (0.06 + 0.88 * s)) * (0.35 + 0.65 * s);
+    top.push({ x, y: y - half });
+    bottom.push({ x, y: y + half });
+  }
+  path(ctx, [...top, ...bottom.reverse()]);
+  ctx.fill();
 }
 
 function drawMover(ctx: Ctx, m: Mover, t: number) {
@@ -1262,7 +1274,7 @@ function drawScene(ctx: Ctx, f: Frame) {
   for (const [a, b] of c.gates ?? []) drawGate(ctx, a, b, (t - J.start - GATE.waits) / GATE.opens);
   for (const pr of c.props) if (pr.solid) drawProp(ctx, pr);
   for (const m of c.movers) drawMover(ctx, m, sim.t);
-  for (const z of c.zones) if (z.kind === "wind") drawWind(ctx, z.poly, z.dir, t);
+  for (const z of c.zones) if (z.kind === "wind") drawWind(ctx, z.poly, z.dir, z.strength, t, sim.t);
   if (c.wind) {
     const { x0, y0, x1, y1 } = view;
     drawWind(
@@ -1274,7 +1286,9 @@ function drawScene(ctx: Ctx, f: Frame) {
         { x: x0, y: y1 },
       ],
       c.wind.dir,
+      c.wind.strength,
       t,
+      sim.t,
       BREEZE.faint + c.wind.strength * BREEZE.perStrength,
     );
   }
