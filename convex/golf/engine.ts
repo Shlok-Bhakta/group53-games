@@ -122,7 +122,8 @@ export type Course = {
 };
 export type Wind = { dir: Vec; strength: number };
 const WIND_ON_GROUND = 0.1;
-const gustOf = (wind: Wind, t: number) => wind.strength * (0.65 + 0.35 * dsin(t * 1.4 + wind.dir.x * 3 + wind.dir.y));
+export const gustShape = (dir: Vec, t: number) => 0.65 + 0.35 * dsin(t * 1.4 + dir.x * 3 + dir.y);
+const gustOf = (wind: Wind, t: number) => wind.strength * gustShape(wind.dir, t);
 
 export const BALL_R = 0.38;
 export const CUP_R = 0.72;
@@ -922,7 +923,7 @@ export function stepBall(sim: Sim, world: World, dt = DT) {
 
   for (const z of c.zones) {
     if (z.kind !== "wind" || !inPoly(p, z.poly)) continue;
-    const gust = z.strength * (0.65 + 0.35 * dsin(sim.t * 1.4 + z.dir.x * 3 + z.dir.y));
+    const gust = z.strength * gustShape(z.dir, sim.t);
     const k = grounded ? 0.35 : 1;
     ax += z.dir.x * gust * k;
     ay += z.dir.y * gust * k;
