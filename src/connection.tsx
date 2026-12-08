@@ -29,12 +29,18 @@ export class HeardSocket extends WebSocket {
 
 let wakeCheck: ReturnType<typeof setTimeout> | undefined;
 export function checkSocketAfterWake() {
-  clearTimeout(wakeCheck);
-  wakeCheck = setTimeout(() => {
-    const ws = HeardSocket.newest;
-    if (document.visibilityState !== "visible" || !ws || ws.readyState !== ws.OPEN) return;
-    if (Date.now() - ws.heardAt > SILENT_MS) ws.drop();
-  }, WAKE_GRACE_MS);
+  const wokeAt = Date.now();
+  const check = (delay: number) => {
+    clearTimeout(wakeCheck);
+    wakeCheck = setTimeout(() => {
+      const ws = HeardSocket.newest;
+      if (document.visibilityState !== "visible" || !ws || ws.readyState !== ws.OPEN || ws.heardAt >= wokeAt) return;
+      const silent = Date.now() - ws.heardAt;
+      if (silent >= SILENT_MS) ws.drop();
+      else check(SILENT_MS - silent);
+    }, delay);
+  };
+  check(WAKE_GRACE_MS);
 }
 
 function useWakeCheck() {
