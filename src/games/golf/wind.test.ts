@@ -25,6 +25,7 @@ function moves(frames: ReturnType<typeof play>) {
       slowest = Math.min(slowest, head - before[0]);
       tailJump = Math.max(tailJump, Math.abs(tail - before[1]));
     }
+  expect(slowest).toBeLessThan(Infinity);
   return { slowest, tailJump };
 }
 
