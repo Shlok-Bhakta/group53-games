@@ -182,6 +182,47 @@ test.describe("updates", () => {
     for (const ws of live) await ws.close();
     await expect(page.getByRole("grid", { name: "Classic chess board" })).toBeVisible({ timeout: 20_000 });
   });
+
+  for (const { when, silentMs, slept } of [
+    { when: "after a long sleep", silentMs: 30_000, slept: true },
+    { when: "seconds after it went silent", silentMs: 5_000, slept: false },
+  ])
+    test(`a notification tap on a dead socket ${when} reconnects and opens the game, not a blank screen`, async ({ phones }) => {
+      const [me, chris] = await Promise.all([createPlayer("Shlok"), createPlayer("Chris")]);
+      const page = await phones.open({ player: me, push: "on" });
+      const sockets: WebSocketRoute[] = [];
+      const dead = new Set<WebSocketRoute>();
+      await page.routeWebSocket(/.*/, (ws) => {
+        sockets.push(ws);
+        const server = ws.connectToServer();
+        ws.onMessage((m) => void (dead.has(ws) || server.send(m)));
+        server.onMessage((m) => void (dead.has(ws) || ws.send(m)));
+      });
+      const id = await admin().action(anyApi.testing.startMatch, { mode: "chess:classic", a: me.userId, b: chris.userId });
+      await page.goto("/crew");
+      await ready(page);
+      const opened = sockets.length;
+      const shown = (visible: boolean) =>
+        page.evaluate((visible) => {
+          Object.defineProperty(document, "hidden", { configurable: true, get: () => !visible });
+          Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (visible ? "visible" : "hidden") });
+          document.dispatchEvent(new Event("visibilitychange"));
+        }, visible);
+      if (slept) await shown(false);
+      for (const ws of sockets) dead.add(ws);
+      await page.evaluate((ms) => {
+        const real = Date.now.bind(Date);
+        Date.now = () => real() + ms;
+      }, silentMs);
+      if (slept) await shown(true);
+      await page.evaluate(
+        (url) => navigator.serviceWorker.dispatchEvent(new MessageEvent("message", { data: { type: "navigate", url } })),
+        `${new URL(page.url()).origin}/chess/${id}`,
+      );
+      await expect(page).toHaveURL(new RegExp(`/chess/${id}$`));
+      await expect(page.getByRole("grid", { name: "Classic chess board" })).toBeVisible({ timeout: 25_000 });
+      expect(sockets.length).toBeGreaterThan(opened);
+    });
 });
 
 test.describe("signed in", () => {
