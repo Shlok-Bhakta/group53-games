@@ -4,6 +4,49 @@ import { AnimatePresence, motion } from "motion/react";
 import { WifiSlashIcon } from "@phosphor-icons/react";
 
 const SHOW_AFTER_MS = 3000;
+const SERVER_PINGS_EVERY_MS = 15_000;
+const SILENT_MS = SERVER_PINGS_EVERY_MS + 5_000;
+const WAKE_GRACE_MS = 2_000;
+
+export class HeardSocket extends WebSocket {
+  static newest: HeardSocket | null = null;
+  heardAt = Date.now();
+  constructor(url: string | URL, protocols?: string | string[]) {
+    super(url, protocols);
+    HeardSocket.newest = this;
+    const heard = () => void (this.heardAt = Date.now());
+    this.addEventListener("open", heard);
+    this.addEventListener("message", heard);
+  }
+
+  drop() {
+    const onclose = this.onclose;
+    this.onopen = this.onmessage = this.onerror = this.onclose = null;
+    this.close();
+    onclose?.call(this, new CloseEvent("close", { code: 1000, reason: "SilentAfterWake" }));
+  }
+}
+
+let wakeCheck: ReturnType<typeof setTimeout> | undefined;
+export function checkSocketAfterWake() {
+  clearTimeout(wakeCheck);
+  wakeCheck = setTimeout(() => {
+    const ws = HeardSocket.newest;
+    if (document.visibilityState !== "visible" || !ws || ws.readyState !== ws.OPEN) return;
+    if (Date.now() - ws.heardAt > SILENT_MS) ws.drop();
+  }, WAKE_GRACE_MS);
+}
+
+function useWakeCheck() {
+  useEffect(() => {
+    const onVisible = () => document.visibilityState === "visible" && checkSocketAfterWake();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      clearTimeout(wakeCheck);
+    };
+  }, []);
+}
 
 function useDownSince() {
   const convex = useConvex();
@@ -35,6 +78,7 @@ function useNow(active: boolean) {
 }
 
 export function ConnectionLost() {
+  useWakeCheck();
   const downSince = useDownSince();
   const now = useNow(downSince !== null);
   const shown = downSince !== null && now - downSince >= SHOW_AFTER_MS;
