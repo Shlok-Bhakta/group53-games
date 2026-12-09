@@ -276,6 +276,7 @@ test.describe("Scrabble", () => {
     await p.getByRole("button", { name: "Play CAT for 10" }).click();
     await expect(second.page.locator('[data-cell="7,7"]')).toHaveAttribute("data-letter", "A");
     await expect(second.page.getByText("Your turn")).toBeVisible();
+    await holdsStill(p);
     await expectFitsScreen(p);
   });
 
