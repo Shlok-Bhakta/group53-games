@@ -2,7 +2,7 @@ import { getAuthUserId } from "@convex-dev/auth/server";
 import { v } from "convex/values";
 import { query, type MutationCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
-import { START_RATING } from "./modes";
+import { START_RATING, retiredMode } from "./modes";
 
 const K = 32;
 
@@ -108,5 +108,18 @@ export const mine = query({
         .filter((r) => r.userId === userId)
         .map((r) => [r.mode, { rating: r.rating, games: r.games, wins: r.wins, losses: r.losses, draws: r.draws }]),
     );
+  },
+});
+
+export const crew = query({
+  args: {},
+  handler: async (ctx) => {
+    if ((await getAuthUserId(ctx)) === null) return [];
+    const rows = await ctx.db.query("ratings").collect();
+    const joined = new Map((await ctx.db.query("users").collect()).map((u, i) => [u._id, i]));
+    return rows
+      .filter((r) => r.games > 0 && !retiredMode(r.mode))
+      .map(({ mode, userId, rating, games, wins, losses, draws }) => ({ mode, userId, rating, games, wins, losses, draws }))
+      .sort((a, b) => b.rating - a.rating || b.wins - a.wins || (joined.get(a.userId) ?? 0) - (joined.get(b.userId) ?? 0));
   },
 });

@@ -60,7 +60,7 @@ The games:
 - `cungeon`: not in `GAMES`; one shared cave with no lobby at `/cungeon`, a plain `GameCard`, drawn with three.js.
 - `crunch`: `crunch:classic`. Retired (`retired: true` on its `GameDef`; see Retiring a game).
 
-Retiring a game: set `retired: true` on its `GameDef` in `convex/<game>/modes.ts` and change nothing else. `matches.queue`, `challenge` and `rematch` refuse it (games already going play out), Games folds its card into a Retired section with a Past games button, its mode page shows a disabled Retired button instead of Open a game and Challenge, the result has no Rematch, and Home's ratings leave it out. Its code, tables, functions, tests and old links stay, so it can come back by deleting the flag. Tests open its lobby with `testing:openLobbyAs`.
+Retiring a game: set `retired: true` on its `GameDef` in `convex/<game>/modes.ts` and change nothing else. `matches.queue`, `challenge` and `rematch` refuse it (games already going play out), Games folds its card into a Retired section with a Past games button, its mode page shows a disabled Retired button instead of Open a game and Challenge, the result has no Rematch, and Crew's ratings leave it out. Its code, tables, functions, tests and old links stay, so it can come back by deleting the flag. Tests open its lobby with `testing:openLobbyAs`.
 
 Routes come from `GAME_UI`: `/<game>` (the game's page), `/<game>/mode/:slug` (a mode's page), `/<game>/:id` (a match: the shared lobby, then the game's screen). Paths always come from `matchPath`, `acceptPath` and `modePath`; never hard-code one.
 

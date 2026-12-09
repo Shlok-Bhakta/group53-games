@@ -47,7 +47,7 @@ async function ship(page: Page) {
 
 const bots = (id: string, userIds: string[], style = "raider") => admin().mutation(anyApi.testing.crunchBots, { id, userIds, style });
 
-test("Crunch is retired: folded away on Games, past games only, and no rating on Home", async ({ phones }) => {
+test("Crunch is retired: folded away on Games, past games only, and no rating on Crew", async ({ phones }) => {
   test.setTimeout(180_000);
   const { id, pages, players } = await startGame(phones, { sprints: 6 });
   const [pa] = pages;
@@ -81,9 +81,9 @@ test("Crunch is retired: folded away on Games, past games only, and no rating on
   await ready(pa);
   await shot(pa, "mode");
 
-  await pa.goto("/");
+  await pa.goto("/crew");
   await ready(pa);
-  await expect(pa.getByRole("heading", { name: "Your ratings" })).toHaveCount(0);
+  await expect(pa.getByRole("region", { name: "Ratings" })).toHaveCount(0);
 });
 
 test("two phones: a sprint stays hidden until it ships, then ops land when it closes", async ({ phones }) => {

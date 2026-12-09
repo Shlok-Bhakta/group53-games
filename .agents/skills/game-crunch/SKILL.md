@@ -5,7 +5,7 @@ description: The Crunch package's feature map. Use for any Crunch work: its one 
 
 # Crunch
 
-**Retired** (`retired: true` on `CRUNCH_GAME`, see Retiring a game in AGENTS.md): no new games, no rematches, folded under Retired on Games and left out of Home's ratings. Why, from the one real game and the bots (December 2026): the ringed best buy plays the sprint for you, a sprint is about 12 seconds of Run, the last two sprints are about 91% of a score, and a raider loses every game to three builders, so the ops nobody needed went unused (3 of 15 chances) and the intern covered 4 of 18 sprints. Bringing it back means a redesign, not a retune. Tests open lobbies with `testing:openLobbyAs`.
+**Retired** (`retired: true` on `CRUNCH_GAME`, see Retiring a game in AGENTS.md): no new games, no rematches, folded under Retired on Games and left out of Crew's ratings. Why, from the one real game and the bots (December 2026): the ringed best buy plays the sprint for you, a sprint is about 12 seconds of Run, the last two sprints are about 91% of a score, and a raider loses every game to three builders, so the ops nobody needed went unused (3 of 15 chances) and the intern covered 4 of 18 sprints. Bringing it back means a redesign, not a retune. Tests open lobbies with `testing:openLobbyAs`.
 
 AGENTS.md is the overview and the `framework` skill covers matches, secrets, pushes and the harness; the `ui` skill covers `GameFrame`, sheets and landscape. Crunch is our own idle game, made PvP: everyone runs a startup, the score is lines of code written, and you spend minutes on ops against whoever's ahead. One async mode, `crunch:classic` (2 to 8, `minPlayers` 2 so the host taps Start).
 
