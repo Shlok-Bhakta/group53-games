@@ -6,6 +6,7 @@ import {
   H,
   W,
   adjacent,
+  aimFor,
   applyBoon,
   buildFloor,
   campSpots,
@@ -131,6 +132,33 @@ describe("walking", () => {
   test("rock and blocked tiles can't be reached", () => {
     expect(plan(f, from, { x: 0, y: 0 }, [], [])).toBeNull();
     expect(plan(f, from, { x: -1, y: 3 }, [], [])).toBeNull();
+  });
+
+  test("a tap on rock beside the floor walks to the nearest floor tile, and a tap deep in rock goes nowhere", () => {
+    const tiles = new Uint8Array(W * H);
+    for (let x = 5; x <= 15; x++) tiles[idx(x, 11)] = 1;
+    const corridor = { ...f, tiles };
+    const start = { x: 5, y: 11 };
+    expect(aimFor(corridor, start, { x: 9, y: 11 }, [], [])).toEqual({ x: 9, y: 11 });
+    expect(aimFor(corridor, start, { x: 12, y: 10 }, [], [])).toEqual({ x: 12, y: 11 });
+    expect(aimFor(corridor, start, { x: 12, y: 13 }, [], [])).toEqual({ x: 12, y: 11 });
+    expect(aimFor(corridor, start, { x: 12, y: 20 }, [], [])).toBeNull();
+    expect(aimFor(corridor, start, { x: -3, y: 11 }, [], [])).toBeNull();
+  });
+
+  test("every rock tile next to the cave floor aims at a floor tile you can walk to", () => {
+    for (const seed of SEEDS) {
+      const cave = buildFloor(seed);
+      const at = campSpots(cave)[0];
+      const blockers = [...cave.chests, cave.fire];
+      for (let y = 0; y < H; y++)
+        for (let x = 0; x < W; x++) {
+          if (isFloor(cave, x, y) || ![-1, 0, 1].some((dy) => [-1, 0, 1].some((dx) => isFloor(cave, x + dx, y + dy)))) continue;
+          const aim = aimFor(cave, at, { x, y }, blockers, cave.enemies);
+          expect(aim, `seed ${seed} rock ${x},${y}`).not.toBeNull();
+          expect(plan(cave, at, aim!, blockers, cave.enemies)).not.toBeNull();
+        }
+    }
   });
 
   test("tapping a chest walks up beside it", () => {

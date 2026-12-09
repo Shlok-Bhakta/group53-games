@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { H, W, idx, isFloor, rngOf, roomAt, type EnemyKind, type Floor, type Rng } from "../../../convex/cungeon/engine";
+import { H, W, idx, isFloor, rngOf, roomAt, type EnemyKind, type Floor, type Rng, type Spot } from "../../../convex/cungeon/engine";
 import { GRADIENTS, THINGS, type CaveStyle } from "./palette";
 
 export type ScenePlayer = { id: string; x: number; y: number; path: number[]; moves: number; color: string; me: boolean };
@@ -21,6 +21,7 @@ const TORCH_POWER = 7;
 const TORCH_SHARE = 4;
 const SHAFT_LIGHTS = 3;
 const FRAME_MS = 1000 / 30 - 2;
+const MARGIN = 2;
 const DRIPS = 40;
 const ENEMY_HEIGHT: Record<EnemyKind, number> = { slime: 1.0, bat: 1.8, skeleton: 1.6, spider: 1.0, troll: 2.6 };
 const MONSTER_SCALE: Record<EnemyKind, number> = { slime: 1.3, bat: 1.3, skeleton: 1.3, spider: 1.3, troll: 1.6 };
@@ -220,7 +221,14 @@ const GRASS_SWAY = (shader: THREE.WebGLProgramParametersWithUniforms, time: { va
     .replace("#include <common>", "#include <common>\nuniform float time;")
     .replace(
       "#include <begin_vertex>",
-      "#include <begin_vertex>\nvec4 swayAt = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);\ntransformed.x += sin(time * 1.7 + swayAt.x * 1.3 + swayAt.z * 0.7) * position.y * 0.35;\ntransformed.z += cos(time * 1.3 + swayAt.z * 1.1) * position.y * 0.2;",
+      [
+        "#include <begin_vertex>",
+        "vec4 swayAt = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);",
+        "float along = dot(swayAt.xz, vec2(0.8, 0.6));",
+        "float gust = smoothstep(0.55, 1.0, sin(along * 0.22 - time * 0.5) * 0.5 + 0.5);",
+        "float bend = (0.3 + gust) * (0.5 + 0.5 * sin(along * 0.9 - time * 1.1)) * position.y * 0.16;",
+        "transformed.xz += vec2(0.8, 0.6) * bend;",
+      ].join("\n"),
     );
 };
 
@@ -250,6 +258,16 @@ export class CungeonScene {
   private postMat: THREE.ShaderMaterial;
   private lowW = 1;
   private lowH = 1;
+  private renderW = 1;
+  private renderH = 1;
+  private scale = 1;
+  private dpr = 1;
+  private shiftX = 0;
+  private shiftY = 0;
+  private drawnGrid = new THREE.Vector2();
+  private camOff = new THREE.Vector3(Math.sin(YAW) * Math.cos(PITCH), Math.sin(PITCH), Math.cos(YAW) * Math.cos(PITCH)).multiplyScalar(
+    DIST,
+  );
   private snapQ = new THREE.Quaternion();
   private fogData = new Uint8Array(W * H * 2);
   private fogTex = new THREE.DataTexture(this.fogData, W, H, THREE.RGFormat);
@@ -305,11 +323,14 @@ export class CungeonScene {
     private canvas: HTMLCanvasElement,
     private overlay: HTMLElement | null,
     private style: CaveStyle,
-    private opts: { reduced: boolean; onTap: (x: number, y: number) => void; onReady?: () => void },
+    private opts: { reduced: boolean; onTap: (x: number, y: number) => Spot | null; onReady?: () => void },
   ) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" });
     this.renderer.setPixelRatio(1);
     this.renderer.toneMapping = THREE.NoToneMapping;
+    this.camera.position.copy(this.camOff);
+    this.camera.lookAt(0, 0, 0);
+    this.snapQ.copy(this.camera.quaternion).invert();
     canvas.style.imageRendering = "pixelated";
     this.target = new THREE.WebGLRenderTarget(1, 1, {
       minFilter: THREE.NearestFilter,
@@ -368,13 +389,17 @@ export class CungeonScene {
     this.height = Math.max(1, height);
     const dpr = window.devicePixelRatio || 1;
     const scale = Math.max(1, Math.round((Math.min(this.width, this.height * 0.75) * dpr) / ART_PIXELS_ACROSS));
+    this.dpr = dpr;
+    this.scale = scale;
     this.lowW = Math.max(1, Math.ceil((this.width * dpr) / scale));
     this.lowH = Math.max(1, Math.ceil((this.height * dpr) / scale));
-    this.renderer.setSize(this.lowW, this.lowH, false);
-    this.canvas.style.width = `${(this.lowW * scale) / dpr}px`;
-    this.canvas.style.height = `${(this.lowH * scale) / dpr}px`;
-    this.target.setSize(this.lowW, this.lowH);
-    this.postMat.uniforms.texel.value.set(1 / this.lowW, 1 / this.lowH);
+    this.renderW = this.lowW + MARGIN * 2;
+    this.renderH = this.lowH + MARGIN * 2;
+    this.renderer.setSize(this.renderW, this.renderH, false);
+    this.canvas.style.width = `${(this.renderW * scale) / dpr}px`;
+    this.canvas.style.height = `${(this.renderH * scale) / dpr}px`;
+    this.target.setSize(this.renderW, this.renderH);
+    this.postMat.uniforms.texel.value.set(1 / this.renderW, 1 / this.renderH);
     this.frameCamera();
   }
 
@@ -383,10 +408,11 @@ export class CungeonScene {
     const across = TILES_ACROSS / this.zoom;
     const halfW = aspect < 1 ? across / 2 : (across / 2) * Math.min(aspect, 1.8);
     const halfH = halfW / aspect;
-    this.camera.left = -halfW;
-    this.camera.right = halfW;
-    this.camera.top = halfH;
-    this.camera.bottom = -halfH;
+    const edge = (MARGIN * 2 * halfW) / this.lowW;
+    this.camera.left = -halfW - edge;
+    this.camera.right = halfW + edge;
+    this.camera.top = halfH + edge;
+    this.camera.bottom = -halfH - edge;
     this.camera.updateProjectionMatrix();
   }
 
@@ -1529,8 +1555,8 @@ export class CungeonScene {
     if (!p || p.moved || this.pointer.length > 0 || performance.now() - p.at > 600) return;
     const tile = this.tileAt(e.clientX, e.clientY);
     if (!tile) return;
-    this.marker(tile.x, tile.y);
-    this.opts.onTap(tile.x, tile.y);
+    const aim = this.opts.onTap(tile.x, tile.y);
+    if (aim) this.marker(aim.x, aim.y);
   };
 
   private onWheel = (e: WheelEvent) => {
@@ -1564,18 +1590,70 @@ export class CungeonScene {
     if (this.disposed) return;
     this.frame = requestAnimationFrame(this.loop);
     const now = performance.now();
-    if (now - this.drawnAt < FRAME_MS) return;
-    this.drawnAt = now;
     const real = Math.min(0.5, this.clock.getDelta());
-    const t = this.clock.elapsedTime;
-    this.step(Math.min(0.05, real), t, real);
-    this.postMat.uniforms.invPV.value.multiplyMatrices(this.camera.matrixWorld, this.camera.projectionMatrixInverse);
-    this.renderer.setRenderTarget(this.target);
-    this.renderer.render(this.scene, this.camera);
-    this.renderer.setRenderTarget(null);
-    this.renderer.render(this.post, this.postCam);
+    this.followMe(real);
+    const target = this.viewTarget();
+    const at = this.toView(target);
+    if (now - this.drawnAt >= FRAME_MS || this.offGrid(at)) {
+      const since = Math.min(0.5, (now - this.drawnAt) / 1000);
+      this.drawnAt = now;
+      this.step(Math.min(0.05, since), this.clock.elapsedTime, since);
+      this.aimSunSpots(target);
+      this.snapCamera(at, target);
+      this.postMat.uniforms.invPV.value.multiplyMatrices(this.camera.matrixWorld, this.camera.projectionMatrixInverse);
+      this.renderer.setRenderTarget(this.target);
+      this.renderer.render(this.scene, this.camera);
+      this.renderer.setRenderTarget(null);
+      this.renderer.render(this.post, this.postCam);
+    }
+    this.slide(at);
     this.placeLabels();
   };
+
+  private followMe(real: number) {
+    const mine = this.me ? this.walkers.get(this.me) : null;
+    if (!mine) return;
+    if (mine.queue.length && performance.now() - this.panAt > 300) this.pan.multiplyScalar(Math.max(0, 1 - real * 4));
+    const goal = new THREE.Vector3(mine.pos.x, 0, mine.pos.y).add(this.pan);
+    this.focus.lerp(goal, 1 - Math.exp(-real * 6));
+  }
+
+  private viewTarget() {
+    const mine = this.me ? this.walkers.get(this.me) : null;
+    return mine ? this.focus.clone() : this.focus.clone().add(this.pan);
+  }
+
+  private get unit() {
+    return (this.camera.right - this.camera.left) / this.renderW;
+  }
+
+  private toView(target: THREE.Vector3) {
+    const local = target.clone().applyQuaternion(this.snapQ);
+    return new THREE.Vector2(local.x / this.unit, local.y / this.unit);
+  }
+
+  private snapCamera(at: THREE.Vector2, target: THREE.Vector3) {
+    this.drawnGrid.set(Math.round(at.x), Math.round(at.y));
+    const depth = target.clone().applyQuaternion(this.snapQ).z;
+    const snapped = new THREE.Vector3(this.drawnGrid.x * this.unit, this.drawnGrid.y * this.unit, depth).applyQuaternion(
+      this.camera.quaternion,
+    );
+    this.camera.position.copy(snapped).add(this.camOff);
+    this.camera.updateMatrixWorld();
+  }
+
+  private offGrid(at: THREE.Vector2) {
+    return Math.max(Math.abs(at.x - this.drawnGrid.x), Math.abs(at.y - this.drawnGrid.y)) > MARGIN - 0.5;
+  }
+
+  private slide(at: THREE.Vector2) {
+    const px = Math.round((-MARGIN - (at.x - this.drawnGrid.x)) * this.scale);
+    const py = Math.round((-MARGIN + (at.y - this.drawnGrid.y)) * this.scale);
+    if (px / this.dpr === this.shiftX && py / this.dpr === this.shiftY) return;
+    this.shiftX = px / this.dpr;
+    this.shiftY = py / this.dpr;
+    this.canvas.style.transform = `translate3d(${this.shiftX}px, ${this.shiftY}px, 0)`;
+  }
 
   private step(dt: number, t: number, real: number) {
     this.applyReveal();
@@ -1717,25 +1795,6 @@ export class CungeonScene {
       (mk.mesh.material as THREE.Material).dispose();
     }
     this.markers = this.markers.filter((q) => q.t <= 0.6);
-
-    const mine = this.me ? this.walkers.get(this.me) : null;
-    if (mine) {
-      if (mine.queue.length && performance.now() - this.panAt > 300) this.pan.multiplyScalar(Math.max(0, 1 - dt * 4));
-      const goal = new THREE.Vector3(mine.pos.x, 0, mine.pos.y).add(this.pan);
-      this.focus.lerp(goal, 1 - Math.exp(-real * 6));
-    } else this.focus.lerp(this.focus.clone().add(this.pan), 0);
-    const target = mine ? this.focus : this.focus.clone().add(this.pan);
-    this.aimSunSpots(target);
-    const off = new THREE.Vector3(Math.sin(YAW) * Math.cos(PITCH), Math.sin(PITCH), Math.cos(YAW) * Math.cos(PITCH)).multiplyScalar(DIST);
-    this.camera.position.copy(off);
-    this.camera.lookAt(0, 0, 0);
-    this.snapQ.copy(this.camera.quaternion).invert();
-    const unit = (this.camera.right - this.camera.left) / this.lowW;
-    const local = target.clone().applyQuaternion(this.snapQ);
-    local.x = Math.round(local.x / unit) * unit;
-    local.y = Math.round(local.y / unit) * unit;
-    const snapped = local.applyQuaternion(this.camera.quaternion);
-    this.camera.position.copy(snapped).add(off);
   }
 
   private stepDrips(dt: number) {
@@ -1820,8 +1879,8 @@ export class CungeonScene {
       if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
       const shown = this.seen.has(roomAt(Math.round(x), Math.round(y))) || follow?.startsWith("p:");
       v.set(x, h, y).project(this.camera);
-      const sx = ((v.x + 1) / 2) * this.canvas.clientWidth;
-      const sy = ((1 - v.y) / 2) * this.canvas.clientHeight;
+      const sx = ((v.x + 1) / 2) * this.canvas.clientWidth + this.shiftX;
+      const sy = ((1 - v.y) / 2) * this.canvas.clientHeight + this.shiftY;
       el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
       el.style.visibility = shown && v.z < 1 ? "visible" : "hidden";
     }

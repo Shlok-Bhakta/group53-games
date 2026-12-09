@@ -6,7 +6,7 @@ import { ArrowLeftIcon, CoinsIcon, CrosshairIcon, DiceFiveIcon, HeartIcon, ListI
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
-import { BOONS, ENEMIES, buildFloor, type Boon } from "../../../convex/cungeon/engine";
+import { BOONS, ENEMIES, aimFor, buildFloor, type Boon, type Spot } from "../../../convex/cungeon/engine";
 import { useGoBack } from "@/components/AppHeader";
 import { usePending } from "@/components/AsyncButton";
 import { ConfirmButton } from "@/components/ConfirmButton";
@@ -102,16 +102,22 @@ function Cave({ view, meId, crew }: { view: View; meId: Id<"users">; crew: Crew 
   );
 
   const walkTo = useCallback(
-    (x: number, y: number) => {
-      const { me: now } = latest.current;
-      if (now.fighting || now.offer.length) return;
+    (x: number, y: number): Spot | null => {
+      const { me: now, view: v } = latest.current;
+      if (now.fighting || now.offer.length) return null;
+      const aim = aimFor(floor, now, { x, y }, [...v.chests, floor.fire], v.enemies);
+      if (!aim) {
+        sfx("invalid");
+        return null;
+      }
       sfx("tick");
-      move({ x, y }).catch((e: unknown) => {
+      move(aim).catch((e: unknown) => {
         sfx("invalid");
         toast.error(errorText(e));
       });
+      return aim;
     },
-    [move],
+    [move, floor],
   );
 
   useEffect(() => {
