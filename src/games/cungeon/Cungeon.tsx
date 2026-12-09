@@ -38,7 +38,9 @@ const sum = (xs: readonly number[] | null) => (xs ?? []).reduce((a, b) => a + b,
 
 function canDrawGl() {
   try {
-    return !!document.createElement("canvas").getContext("webgl2");
+    const gl = document.createElement("canvas").getContext("webgl2");
+    gl?.getExtension("WEBGL_lose_context")?.loseContext();
+    return !!gl;
   } catch {
     return false;
   }
@@ -76,6 +78,7 @@ function Cave({ view, meId, crew }: { view: View; meId: Id<"users">; crew: Crew 
   const stageRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<CungeonScene | null>(null);
   const [glFailed] = useState(() => !canDrawGl());
+  const [booted, setBooted] = useState(false);
   const [menu, setMenu] = useState(false);
   const [floaters, setFloaters] = useState<Floater[]>([]);
   const [ticker, setTicker] = useState<{ text: string; key: string } | null>(null);
@@ -115,7 +118,11 @@ function Cave({ view, meId, crew }: { view: View; meId: Id<"users">; crew: Crew 
     const canvas = canvasRef.current;
     const stage = stageRef.current;
     if (!canvas || !stage || glFailed) return;
-    const scene = new CungeonScene(canvas, overlayRef.current, style, { reduced: prefersReducedMotion(), onTap: walkTo });
+    const scene = new CungeonScene(canvas, overlayRef.current, style, {
+      reduced: prefersReducedMotion(),
+      onTap: walkTo,
+      onReady: () => setBooted(true),
+    });
     scene.setFloor(floor);
     sceneRef.current = scene;
     const fit = () => scene.resize(stage.clientWidth, stage.clientHeight);
@@ -227,6 +234,7 @@ function Cave({ view, meId, crew }: { view: View; meId: Id<"users">; crew: Crew 
       data-cungeon
       data-floor={view.floor.n}
       data-gl={glFailed ? "off" : "on"}
+      data-booted={booted || glFailed ? "yes" : "no"}
       data-fighting={foe ? "yes" : "no"}
       data-hp={me.hp}
       data-gold={me.gold}

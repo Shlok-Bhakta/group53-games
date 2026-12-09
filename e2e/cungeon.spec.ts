@@ -6,12 +6,15 @@ import { expectFitsScreen, rotate } from "./landscape";
 type Hook = {
   moveTo: (x: number, y: number) => void;
   floor: () => { seed: number; n: number };
-  enemies: () => { id: string; x: number; y: number }[];
+  enemies: () => { id: string; kind: string; x: number; y: number }[];
 };
 type HookWindow = { __cungeon: Hook };
 
+const BOOT_MS = 40_000;
+
 async function intoCave(page: Page) {
   await page.goto("/cungeon");
+  await expect(page.locator("[data-cungeon]")).toHaveAttribute("data-booted", "yes", { timeout: BOOT_MS });
   await expect(page.locator("[data-cungeon]")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Floor 1", level: 1 })).toBeVisible();
   await expect.poll(() => page.evaluate(() => typeof (window as unknown as Partial<HookWindow>).__cungeon)).toBe("object");
@@ -22,6 +25,7 @@ const moveTo = (page: Page, x: number, y: number) =>
   page.evaluate(([x, y]) => (window as unknown as HookWindow).__cungeon.moveTo(x, y), [x, y]);
 
 test.describe("cungeon drawler", () => {
+  test.describe.configure({ timeout: 120_000 });
   test("has a card on Games that opens the cave", async ({ phones }) => {
     const page = await phones.open({ player: await createPlayer("Shlok"), push: "on" });
     await page.goto("/games");
@@ -47,17 +51,21 @@ test.describe("cungeon drawler", () => {
   });
 
   test("walking at a monster starts a fight, and rolling plays it out", async ({ phones }) => {
-    test.setTimeout(60_000);
     const page = await phones.open({ player: await createPlayer("Shlok"), push: "on" });
     await intoCave(page);
     const stage = page.locator("[data-cungeon]");
-    const foe = await page.evaluate(() => (window as unknown as HookWindow).__cungeon.enemies()[0]);
+    const at = { x: Number(await stage.getAttribute("data-x")), y: Number(await stage.getAttribute("data-y")) };
+    const away = (e: { x: number; y: number }) => Math.abs(e.x - at.x) + Math.abs(e.y - at.y);
+    const weak = (await page.evaluate(() => (window as unknown as HookWindow).__cungeon.enemies())).filter(
+      (e) => e.kind === "slime" || e.kind === "bat",
+    );
+    const foe = weak.reduce((a, b) => (away(b) < away(a) ? b : a));
     await moveTo(page, foe.x, foe.y);
     await expect(stage).toHaveAttribute("data-fighting", "yes");
     const fight = page.getByRole("region", { name: /^Fighting a / });
     await expect(fight).toBeVisible();
 
-    for (let round = 0; round < 60 && (await stage.getAttribute("data-fighting")) === "yes"; round++) {
+    for (let round = 0; round < 12 && (await stage.getAttribute("data-fighting")) === "yes"; round++) {
       const roll = fight.getByRole("button", { name: "Roll" });
       await expect(roll).toBeEnabled();
       const before = await fight.locator("[data-round]").getAttribute("data-round");

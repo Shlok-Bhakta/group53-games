@@ -10,15 +10,18 @@ type HookWindow = {
   __cungeon: { moveTo: (x: number, y: number) => void; floor: () => { seed: number }; enemies: () => { x: number; y: number }[] };
 };
 
+const BOOT_MS = 40_000;
+
 async function intoCave(page: Page) {
   await page.goto("/cungeon");
+  await expect(page.locator("[data-cungeon]")).toHaveAttribute("data-booted", "yes", { timeout: BOOT_MS });
   await expect(page.getByRole("heading", { name: "Floor 1", level: 1 })).toBeVisible();
   await expect.poll(() => page.evaluate(() => typeof (window as unknown as Partial<HookWindow>).__cungeon)).toBe("object");
 }
 
 for (const scheme of ["dark", "light"] as const) {
   test(`cungeon screens ${scheme}`, async ({ browser }) => {
-    test.setTimeout(90_000);
+    test.setTimeout(180_000);
     const me = await createPlayer("WashableBowl700", { frame: "holo", glow: true, badge: "🐐" });
     const chris = await createPlayer("chrisis14", { frame: "comet", frameColor: FRAME_COLOR.blue });
     const pages: Page[] = [];

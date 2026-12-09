@@ -19,6 +19,8 @@ const WALK_TPS = 7;
 const TORCHES = 6;
 const TORCH_POWER = 7;
 const TORCH_SHARE = 4;
+const SHAFT_LIGHTS = 3;
+const FRAME_MS = 1000 / 30 - 2;
 const DRIPS = 40;
 const ENEMY_HEIGHT: Record<EnemyKind, number> = { slime: 1.0, bat: 1.8, skeleton: 1.6, spider: 1.0, troll: 2.6 };
 const MONSTER_SCALE: Record<EnemyKind, number> = { slime: 1.3, bat: 1.3, skeleton: 1.3, spider: 1.3, troll: 1.6 };
@@ -279,6 +281,10 @@ export class CungeonScene {
   private fireLight: THREE.PointLight | null = null;
   private embers: { points: THREE.Points; seeds: Float32Array } | null = null;
   private torches: THREE.PointLight[] = [];
+  private warming = false;
+  private drawnAt = 0;
+  private sunSpots: THREE.SpotLight[] = [];
+  private shaftSpots: THREE.Vector3[] = [];
   private walkers = new Map<string, Walker>();
   private monsters = new Map<string, Monster>();
   private chests = new Map<string, { group: THREE.Group; lid: THREE.Object3D; open: number; target: number; x: number; y: number }>();
@@ -299,7 +305,7 @@ export class CungeonScene {
     private canvas: HTMLCanvasElement,
     private overlay: HTMLElement | null,
     private style: CaveStyle,
-    private opts: { reduced: boolean; onTap: (x: number, y: number) => void },
+    private opts: { reduced: boolean; onTap: (x: number, y: number) => void; onReady?: () => void },
   ) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" });
     this.renderer.setPixelRatio(1);
@@ -333,6 +339,11 @@ export class CungeonScene {
     const sun = new THREE.DirectionalLight(color(style.skyLight), style.sunPower);
     sun.position.copy(SUN_DIR).multiplyScalar(12);
     this.scene.add(sun);
+    for (let i = 0; i < SHAFT_LIGHTS; i++) {
+      const spot = new THREE.SpotLight(color(style.skyLight), 0, 0, 0.17, 0.5, 0);
+      this.sunSpots.push(spot);
+      this.scene.add(spot, spot.target);
+    }
     for (let i = 0; i < TORCHES; i++) {
       const light = new THREE.PointLight(color(style.torch), 0, 6, 1);
       this.torches.push(light);
@@ -345,7 +356,6 @@ export class CungeonScene {
     window.addEventListener("pointercancel", this.onUp);
     canvas.addEventListener("wheel", this.onWheel, { passive: false });
     document.addEventListener("visibilitychange", this.onVisible);
-    this.loop();
   }
 
   private track<T extends THREE.Material>(m: T) {
@@ -390,6 +400,7 @@ export class CungeonScene {
     this.vines = [];
     this.dust = [];
     this.shafts = [];
+    this.shaftSpots = [];
     this.flames = [];
     this.drips = [];
     this.walkers.clear();
@@ -417,6 +428,24 @@ export class CungeonScene {
     if (!this.opts.reduced) this.buildDrips();
     const camp = f.rooms[f.start];
     this.focus.set(camp.x, 0, camp.y);
+    this.warm();
+  }
+
+  private warm() {
+    cancelAnimationFrame(this.frame);
+    this.warming = true;
+    const start = () => {
+      if (this.disposed) return;
+      this.warming = false;
+      this.clock.getDelta();
+      if (!document.hidden) this.loop();
+      this.opts.onReady?.();
+    };
+    this.renderer.setRenderTarget(this.target);
+    const world = this.renderer.compileAsync(this.scene, this.camera);
+    this.renderer.setRenderTarget(null);
+    const post = this.renderer.compileAsync(this.post, this.postCam);
+    Promise.all([world, post]).then(start, start);
   }
 
   private buildGround(f: Floor, rng: Rng) {
@@ -991,7 +1020,6 @@ export class CungeonScene {
         ribbon.position.copy(SUN_DIR).multiplyScalar(length / 2);
         g.add(ribbon);
       }
-      const spot = new THREE.SpotLight(color(this.style.skyLight), this.style.sunPower * 2.4, 0, 0.17, 0.5, 0);
       const n = 46;
       const base = new Float32Array(n * 3);
       for (let i = 0; i < n; i++) {
@@ -1022,13 +1050,21 @@ export class CungeonScene {
       this.dust.push({ points: motes, base, phase: rng() * 10 });
       g.position.set(room.x + (rng() - 0.5) * 1.5, 0, room.y + (rng() - 0.5) * 1.5);
       this.addToRoom(id, g);
-      spot.target.position.copy(g.position);
-      spot.position
-        .copy(SUN_DIR)
-        .multiplyScalar(length * 1.4)
-        .add(g.position);
-      this.world.add(spot, spot.target);
+      this.shaftSpots.push(g.position.clone());
     }
+  }
+
+  private aimSunSpots(around: THREE.Vector3) {
+    const away = (p: THREE.Vector3) => Math.abs(p.x - around.x) + Math.abs(p.z - around.z);
+    const nearest = [...this.shaftSpots].sort((a, b) => away(a) - away(b));
+    const reach = (BEAM_HEIGHT / SUN_DIR.y) * 1.4;
+    this.sunSpots.forEach((light, i) => {
+      const at = nearest[i];
+      light.intensity = at ? this.style.sunPower * 2.4 : 0;
+      if (!at) return;
+      light.target.position.copy(at);
+      light.position.copy(SUN_DIR).multiplyScalar(reach).add(at);
+    });
   }
 
   private buildDrips() {
@@ -1505,7 +1541,7 @@ export class CungeonScene {
 
   private onVisible = () => {
     if (document.hidden) cancelAnimationFrame(this.frame);
-    else {
+    else if (!this.warming) {
       this.clock.getDelta();
       this.loop();
     }
@@ -1527,6 +1563,9 @@ export class CungeonScene {
   private loop = () => {
     if (this.disposed) return;
     this.frame = requestAnimationFrame(this.loop);
+    const now = performance.now();
+    if (now - this.drawnAt < FRAME_MS) return;
+    this.drawnAt = now;
     const real = Math.min(0.5, this.clock.getDelta());
     const t = this.clock.elapsedTime;
     this.step(Math.min(0.05, real), t, real);
@@ -1686,6 +1725,7 @@ export class CungeonScene {
       this.focus.lerp(goal, 1 - Math.exp(-real * 6));
     } else this.focus.lerp(this.focus.clone().add(this.pan), 0);
     const target = mine ? this.focus : this.focus.clone().add(this.pan);
+    this.aimSunSpots(target);
     const off = new THREE.Vector3(Math.sin(YAW) * Math.cos(PITCH), Math.sin(PITCH), Math.cos(YAW) * Math.cos(PITCH)).multiplyScalar(DIST);
     this.camera.position.copy(off);
     this.camera.lookAt(0, 0, 0);
