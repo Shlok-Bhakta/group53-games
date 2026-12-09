@@ -32,13 +32,31 @@ async function startGame(phones: Phones, settings: Record<string, string> = {}, 
   for (const p of pages) await expect(p.getByRole("group", { name: "Your hand" })).toBeVisible({ timeout: 20_000 });
   const m = await getMatch(id);
   const seatOf = (i: number) => m.players.findIndex((x: { userId: string }) => x.userId === players[i].userId);
+  seated.set(
+    id,
+    pages.map((page, i) => ({ page, seat: seatOf(i) })),
+  );
   return { id, pages, players, seatOf };
 }
+
+const seated = new Map<string, { page: Page; seat: number }[]>();
+const sorted = (cards: string[]) => [...cards].sort().join(" ");
 
 async function deal(id: string, bySeat: Record<number, string[]>, top: string, turn: number, deck?: string[], patch?: object) {
   const n = (await getMatch(id)).players.length;
   const hands = Array.from({ length: n }, (_, i) => bySeat[i] ?? ["g9", "g8", "g7"]);
   await admin().mutation(anyApi.testing.unoDeal, { id, hands, top, turn, deck, patch });
+  for (const { page, seat } of seated.get(id) ?? []) {
+    await expect
+      .poll(async () =>
+        sorted(
+          await hand(page)
+            .locator("button[data-card]")
+            .evaluateAll((els) => els.map((el) => el.getAttribute("data-card") ?? "")),
+        ),
+      )
+      .toBe(sorted(hands[seat]));
+  }
 }
 
 const hand = (page: Page) => page.getByRole("group", { name: "Your hand" });
@@ -51,6 +69,7 @@ async function play(page: Page, c: string, at?: { x: number; y: number }) {
 }
 
 async function drag(page: Page, c: string, to: "table" | "hand", aim?: "ok" | "no", held?: () => Promise<void>) {
+  await card(page, c).click({ trial: true });
   const from = (await card(page, c).boundingBox())!;
   const box = (await (to === "table" ? table(page) : hand(page)).boundingBox())!;
   const start = { x: from.x + from.width / 2, y: from.y + from.height / 2 };
