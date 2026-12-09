@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import { authTables } from "@convex-dev/auth/server";
 import { chessTables } from "./chess/schema";
 import { dailyTables } from "./daily/schema";
+import { cungeonTables } from "./cungeon/schema";
 import { golfTables } from "./golf/schema";
 import { landlordTables } from "./landlord/schema";
 import { stonksTables } from "./stonks/schema";
@@ -12,6 +13,7 @@ export default defineSchema({
   ...authTables,
   ...chessTables,
   ...dailyTables,
+  ...cungeonTables,
   ...golfTables,
   ...landlordTables,
   ...stonksTables,

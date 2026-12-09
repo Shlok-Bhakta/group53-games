@@ -252,6 +252,7 @@ test.describe("4-player chess", () => {
     const chris = await createPlayer("Chris");
     const page = await phones.open({ player: chris, push: "on" });
     await page.goto("/");
+    await expect(page.getByRole("heading", { name: "Home", level: 1 })).toBeVisible();
     const id = await admin().action(anyApi.testing.startMatch, { mode: "chess:classic", a: shlok.userId, b: chris.userId });
     const leavePendingNavigationAsServiceWorkerDoes = (url: string) =>
       page.evaluate(async (url) => {

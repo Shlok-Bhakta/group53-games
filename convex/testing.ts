@@ -553,6 +553,8 @@ export const removeTestData = internalMutation({
       "stockPositions",
       "stockOrders",
       "dailyResults",
+      "cungeonPlayers",
+      "cungeonEvents",
     ] as const) {
       for (const doc of await ctx.db.query(table).collect()) if (testIds.has(doc.userId)) await ctx.db.delete(doc._id);
     }
