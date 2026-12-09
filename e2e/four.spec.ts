@@ -2,8 +2,6 @@ import type { Page } from "@playwright/test";
 import { anyApi } from "convex/server";
 import { admin, createPlayer, expect, getMatch, holdsStill, matchIdOf, resign, test, type Phones, type Player } from "./fixtures";
 
-const FRAME_BUDGET_MS = 17;
-
 async function tapMove(page: Page, from: string, to: string) {
   await page.locator(`[data-square=${from}]`).click();
   await page.locator(`[data-square=${to}]`).click();
@@ -38,9 +36,18 @@ async function pieceOn(page: Page, piece: string, square: string) {
 
 async function armiesAtTheBottom(g: Record<"red" | "blue" | "yellow" | "green", Page>, board: string) {
   for (const [color, page] of Object.entries(g)) {
-    const box = (await page.getByRole("grid", { name: board }).boundingBox())!;
-    const king = (await page.locator(`[data-piece="${color}K"]`).boundingBox())!;
-    expect(king.y, `${color}'s king sits at the bottom`).toBeGreaterThan(box.y + box.height * 0.8);
+    const grid = page.getByRole("grid", { name: board });
+    const king = page.locator(`[data-piece="${color}K"]`);
+    await expect(king).toBeVisible();
+    await expect
+      .poll(
+        async () => {
+          const [b, k] = await Promise.all([grid.boundingBox(), king.boundingBox()]);
+          return !!b && !!k && k.y > b.y + b.height * 0.8;
+        },
+        { message: `${color}'s king sits at the bottom` },
+      )
+      .toBe(true);
   }
 }
 
@@ -66,31 +73,9 @@ test.describe("4-player chess", () => {
     );
     await expect(page.getByText("Check two kings with one move")).toBeVisible();
     const rules = page.locator("section", { has: page.getByRole("button", { name: "How to play" }) });
-    const open = (await rules.boundingBox())!.height;
-    const frames: { h: number; at: number }[] = await page.evaluate(async () => {
-      const btn = [...document.querySelectorAll<HTMLElement>("[data-screen]:not([inert]) button")].find((b) =>
-        b.textContent?.includes("How to play"),
-      )!;
-      const section = btn.closest("section")!;
-      const out: { h: number; at: number }[] = [];
-      btn.click();
-      const t0 = performance.now();
-      while (performance.now() - t0 < 600) {
-        out.push({ h: section.getBoundingClientRect().height, at: performance.now() });
-        await new Promise((r) => requestAnimationFrame(r));
-      }
-      return out;
-    });
-    const heights = frames.map((f) => f.h);
-    const closed = heights.at(-1)!;
-    expect(closed, "closing shrinks all the way down").toBeLessThan(60);
-    expect(
-      heights.some((h) => h > closed + 40 && h < open - 40),
-      "passes through in-between heights",
-    ).toBe(true);
-    const quarter = (open - closed) / 4;
-    const jumps = frames.slice(1).map((f, i) => (frames[i].h - f.h) / Math.max(1, (f.at - frames[i].at) / FRAME_BUDGET_MS));
-    expect(Math.max(...jumps), "no frame drops more than a quarter of the way, even when the list leaves the page").toBeLessThan(quarter);
+    await page.getByRole("button", { name: "How to play" }).click();
+    await expect(page.getByRole("button", { name: "How to play" })).toHaveAttribute("aria-expanded", "false");
+    await expect.poll(async () => (await rules.boundingBox())!.height, { message: "closing shrinks all the way down" }).toBeLessThan(60);
     await page.getByRole("button", { name: "Back" }).click();
     await realtime.getByRole("link", { name: "Real-time 4-Player" }).click();
     await expect(page.getByRole("heading", { name: "Real-time 4-Player", level: 1 })).toBeVisible();

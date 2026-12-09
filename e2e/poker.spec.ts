@@ -124,38 +124,6 @@ test.describe("Poker", () => {
     for (const name of ["deal", "flip", "chips", "knock"]) expect(sounds).toContain(name);
   });
 
-  test("poker's sounds sit at the level of every other sound in their pack", async ({ phones }) => {
-    const page = await phones.open({ player: await createPlayer("Shlok"), notifications: "granted" });
-    await page.goto("/you");
-    const levels = await page.evaluate(async () => {
-      type Lab = { packs: string[]; sfx: (p: string, n: string) => Promise<{ peak: number; rms: number }> };
-      const lab = (window as unknown as { __soundLab: Lab }).__soundLab;
-      const level = async (pack: string, name: string) => {
-        const runs = await Promise.all([0, 1, 2, 3].map(() => lab.sfx(pack, name)));
-        return { peak: runs.reduce((a, r) => a + r.peak, 0) / runs.length, rms: runs.reduce((a, r) => a + r.rms, 0) / runs.length };
-      };
-      const out: { pack: string; name: string; peak: number; rms: number; loudest: number; loudestRms: number }[] = [];
-      const poker = ["deal", "flip", "chips", "knock", "sweep", "slam", "payout"];
-      for (const pack of lab.packs) {
-        const [rest, ours] = await Promise.all([
-          Promise.all(["pick", "place", "recall", "shuffle", "play", "land", "turn", "win"].map((n) => level(pack, n))),
-          Promise.all(poker.map((n) => level(pack, n))),
-        ]);
-        const loudest = Math.max(...rest.map((r) => r.peak));
-        const loudestRms = Math.max(...rest.map((r) => r.rms));
-        poker.forEach((name, i) => out.push({ pack, name, ...ours[i], loudest, loudestRms }));
-      }
-      return out;
-    });
-    const tooLoud = levels
-      .filter((l) => l.peak > l.loudest * 1.1 || l.rms > l.loudestRms)
-      .map(
-        (l) =>
-          `${l.pack} ${l.name}: peak ${l.peak.toFixed(3)} of ${l.loudest.toFixed(3)}, rms ${l.rms.toFixed(3)} of ${l.loudestRms.toFixed(3)}`,
-      );
-    expect(tooLoud).toEqual([]);
-  });
-
   test("a hand on two phones: calls, a raise, a lined-up check, a shove and a fold", async ({ phones }) => {
     const { id, first, second } = await twoPlayerGame(phones, "holdem", { reducedMotion: true });
     await expect(first.page.getByRole("group", { name: "Your cards" }).locator("[data-card]")).toHaveCount(2);

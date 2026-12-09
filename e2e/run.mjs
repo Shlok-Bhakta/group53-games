@@ -3,6 +3,7 @@ import { cpSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } fr
 import os from "node:os";
 import path from "node:path";
 import { APP_PORT, appUrl, buildApp, hostOf, startBackend, stopBackend, stopRunning, waitForUrl } from "./backend.mjs";
+import { describe, scope, specsFor } from "./scope.mjs";
 import { LAST_TIMINGS, parseShard, planShards, readJson, testsFor, TIMINGS, writeTestList } from "./shards.mjs";
 
 const LOCK = "/tmp/group53-e2e.lock";
@@ -28,7 +29,8 @@ const args = process.argv.slice(2);
 const flag = (name) => args.find((a) => a.startsWith(`--${name}=`));
 const shardArg = flag("shard");
 const slotsArg = flag("slots");
-const rest = args.filter((a) => a !== shardArg && a !== slotsArg);
+const everything = args.includes("--all");
+const rest = args.filter((a) => a !== shardArg && a !== slotsArg && a !== "--all");
 const shard = shardArg ? parseShard(shardArg.slice("--shard=".length)) : null;
 const wanted = slotsArg
   ? Number(slotsArg.slice("--slots=".length))
@@ -43,9 +45,23 @@ const distOf = (slot) => path.join(slotDir(slot), "dist");
 
 const started = Date.now();
 const since = () => `${Math.round((Date.now() - started) / 1000)}s`;
+function chooseSpecs() {
+  if (rest.length) return rest;
+  if (everything) {
+    console.log("e2e scope: everything (--all).");
+    return [];
+  }
+  const decision = scope();
+  const specs = specsFor(decision);
+  console.log(describe(decision, specs ?? []));
+  if (specs === null) return [];
+  return specs.length ? specs : null;
+}
+const chosen = chooseSpecs();
+if (chosen === null) process.exit(0);
 const built = buildApp(TEMPLATE, PLACEHOLDER);
 built.catch(() => {});
-const keys = await testsFor(shard, rest);
+const keys = await testsFor(shard, chosen);
 if (keys.length === 0) {
   console.log("No e2e tests match.");
   await built;

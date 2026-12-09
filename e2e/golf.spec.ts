@@ -198,6 +198,8 @@ test("an ice hole plays, and the putt goes further than you'd think", async ({ p
   expect(errors).toEqual([]);
 });
 
+const SLOW_LINK_MS = 1500;
+
 async function slowConnection(page: Page, ms: number) {
   await page.addInitScript((delay) => {
     const Real = window.WebSocket;
@@ -227,7 +229,7 @@ test("on a slow connection a putt plays at once and the ball never jumps, even a
   test.setTimeout(120_000);
   const player = await createPlayer("Shlok");
   const page = await phones.open({ player, push: "on" });
-  await slowConnection(page, 600);
+  await slowConnection(page, SLOW_LINK_MS);
   await page.goto("/golf/plains/3");
   await expect(page.getByLabel("Tilt, hole 3", { exact: true })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText("Teeing up")).toHaveCount(0, { timeout: 30_000 });
@@ -255,7 +257,7 @@ test("on a slow connection a putt plays at once and the ball never jumps, even a
             last = at;
             lastAt = now;
             if (movedAfter === null && Math.hypot(at.x - start.x, at.y - start.y) > 0.05) movedAfter = performance.now() - t0;
-            if (performance.now() - t0 > 1500) done({ movedAfter, biggest });
+            if (performance.now() - t0 > 2500) done({ movedAfter, biggest });
             else requestAnimationFrame(frame);
           };
           requestAnimationFrame(frame);
@@ -264,7 +266,7 @@ test("on a slow connection a putt plays at once and the ball never jumps, even a
     );
     console.log(`putt ${i + 1}: moved after ${result.movedAfter}ms, biggest step ${result.biggest.toFixed(2)}`);
     expect(result.movedAfter).not.toBeNull();
-    expect(result.movedAfter!).toBeLessThan(600);
+    expect(result.movedAfter!, "the putt starts before the server could have answered").toBeLessThan(SLOW_LINK_MS * 0.8);
     expect(result.biggest).toBeLessThan(1.5);
   }
 });
