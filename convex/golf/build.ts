@@ -1,7 +1,9 @@
-import { POWERS, groundAt, HAZARDS, inPoly, rng, type Course, type Power, type Vec } from "./engine";
+import { POWERS, compile, groundAt, HAZARDS, inPoly, rng, type Course, type Power, type Vec } from "./engine";
 import { hyp } from "./dmath";
 import { COURSES, worldOf } from "./holes";
 import { generateHole } from "./gen";
+import { joinRooms } from "./chain";
+import { checkpointsFor } from "./checkpoints";
 import { maskOn, type Settings } from "../modes";
 
 export const holeKey = (matchId: string, n: number) => `m:${matchId}:${n}`;
@@ -28,7 +30,7 @@ function boxesFor(c: Course, level: number, seed: number): Vec[] {
   const r = rng(seed);
   const extra: Vec[] = [];
   const want = Math.max(2, c.boxes.length);
-  const busy = [c.tee, c.cup, ...c.boxes, ...(c.mines ?? []), ...c.bumpers.map((b) => b.at)];
+  const busy = [c.tee, c.cup, ...c.boxes, ...(c.mines ?? []), ...c.bumpers.map((b) => b.at), ...c.props.map((p) => p.at)];
   for (let i = 0; i < 400 && extra.length < want; i++) {
     const p = { x: r() * c.w, y: r() * c.h };
     const g = groundAt(w, p);
@@ -58,15 +60,20 @@ export const genOpts = (s: Settings, n: number) => ({
   style: s.style ?? 2,
   hazards: s.hazards ?? 1,
 });
+const GENERATOR = 3;
 export const genKey = (s: Settings) => {
   const o = genOpts(s, 0);
-  return `${o.seed}:${o.terrain}:${o.style}:${o.hazards}`;
+  return `g${GENERATOR}:${o.seed}:${o.terrain}:${o.style}:${o.hazards}`;
 };
 
-export function buildHole(s: Settings, n: number, key: string, made?: Course): Course {
+export const roomOf = (s: Settings, n: number) => generateHole(genOpts(s, n));
+export const chained = (s: Settings, n: number) => s.chain === 1 && s.course === 0 && n > 0;
+
+export function buildHole(s: Settings, n: number, key: string, made?: Course, before?: Course): Course {
   const seed = s.seed ?? 1;
-  const base = s.course === 0 ? (made ?? generateHole(genOpts(s, n))) : handmade(s, n);
+  const room = s.course === 0 ? (made ?? roomOf(s, n)) : handmade(s, n);
+  const base = chained(s, n) ? joinRooms(before ?? roomOf(s, n - 1), room) : room;
   const powers = powersOf(s);
   const out: Course = { ...base, id: key, boxes: boxesFor(base, s.boxes ?? 2, seed * 31 + n), ...(powers ? { powers } : {}) };
-  return out;
+  return { ...out, checkpoints: base.checkpoints ?? checkpointsFor(out, compile(out)) };
 }

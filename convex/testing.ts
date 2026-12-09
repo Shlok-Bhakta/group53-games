@@ -7,12 +7,16 @@ import { play as landlordPlay } from "./landlord";
 import { load as hexhavenLoad, play as hexhavenPlay } from "./hexhaven";
 import { botMove as hexhavenBot, nextBotSeat as hexhavenNext } from "./hexhaven/bot";
 import type { HexState } from "./hexhaven/engine";
-import { addPlayer } from "./matches";
+import { addPlayer, create as openMatch } from "./matches";
 import { guessAs as wordleGuess, pickAs as wordlePick } from "./wordle";
 import { isItem, type WordleState } from "./wordle/engine";
 import { moveAs as unoMove } from "./uno";
 import type { UnoState } from "./uno/engine";
-import { writeSecret } from "./lib/secrets";
+import type { PokerState } from "./poker/engine";
+import { readSecret, writeSecret } from "./lib/secrets";
+import { actAs as crunchAct } from "./crunch";
+import { STYLES as CRUNCH_STYLES, plan as crunchPlan } from "./crunch/bot";
+import type { Action as CrunchAction, CrunchState, Desk as CrunchDesk } from "./crunch/engine";
 import { postResult } from "./daily";
 import { botMove, nextBotSeat } from "./landlord/bot";
 import type { MonoState } from "./landlord/engine";
@@ -20,6 +24,7 @@ import { SignJWT, importPKCS8 } from "jose";
 import { internalAction, internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { DEFAULT_PROFILE } from "./profileOptions";
+import { isMode } from "./modes";
 import schema from "./schema";
 import type { Id, TableNames } from "./_generated/dataModel";
 
@@ -252,6 +257,15 @@ export const joinAs = internalMutation({
   },
 });
 
+export const openLobbyAs = internalMutation({
+  args: { userId: v.id("users"), mode: v.string(), settings: changedSettingsArg },
+  handler: async (ctx, { userId, mode, settings }) => {
+    assertTestDeployment();
+    if (!isMode(mode)) throw new Error(`Unknown mode: ${mode}`);
+    return await openMatch(ctx, userId, mode, [], settings);
+  },
+});
+
 export const dailyAs = internalMutation({
   args: { userId: v.id("users"), text: v.string(), day: v.string() },
   handler: async (ctx, { userId, text, day }) => {
@@ -304,6 +318,15 @@ export const hexhavenBots = internalMutation({
       await hexhavenPlay(ctx, id, a, m.players[seat].userId);
     }
     return made;
+  },
+});
+
+export const pokerPatch = internalMutation({
+  args: { id: v.id("matches"), state: v.any() },
+  handler: async (ctx, { id, state }) => {
+    assertTestDeployment();
+    const m = (await ctx.db.get(id))!;
+    await ctx.db.patch(id, { state: { ...(m.state as PokerState), ...state } });
   },
 });
 
@@ -412,6 +435,40 @@ export const unoMoveAs = internalMutation({
   },
 });
 
+export const crunchActAs = internalMutation({
+  args: { id: v.id("matches"), userId: v.id("users"), actions: v.array(v.any()) },
+  handler: async (ctx, { id, userId, actions }) => {
+    assertTestDeployment();
+    const m = (await ctx.db.get(id))!;
+    const desk = await readSecret<CrunchDesk | null>(ctx, id, userId, null);
+    return await crunchAct(ctx, id, (m.state as CrunchState).sprint, desk?.seq ?? 0, actions as CrunchAction[], userId);
+  },
+});
+
+export const crunchDesk = internalQuery({
+  args: { id: v.id("matches"), userId: v.id("users") },
+  handler: async (ctx, { id, userId }) => {
+    assertTestDeployment();
+    return await readSecret<CrunchDesk | null>(ctx, id, userId, null);
+  },
+});
+
+export const crunchBots = internalMutation({
+  args: { id: v.id("matches"), userIds: v.array(v.id("users")), style: v.optional(v.string()) },
+  handler: async (ctx, { id, userIds, style }) => {
+    assertTestDeployment();
+    for (const userId of userIds) {
+      const m = (await ctx.db.get(id))!;
+      const s = m.state as CrunchState;
+      const seat = m.players.findIndex((p) => p.userId === userId);
+      const desk = await readSecret<CrunchDesk | null>(ctx, id, userId, null);
+      if (m.status !== "active" || seat < 0 || !desk || desk.done) continue;
+      const how = CRUNCH_STYLES[(style ?? "raider") as keyof typeof CRUNCH_STYLES];
+      await crunchAct(ctx, id, s.sprint, desk.seq, crunchPlan(s, desk, seat, how, Math.random), userId);
+    }
+  },
+});
+
 const EVERY_TABLE = Object.keys(schema.tables) as TableNames[];
 // platform: Convex caps the writes in one transaction, so reset deletes at most this many rows and is called until it returns done.
 const ROWS_DELETED_PER_CALL = 4000;
@@ -496,6 +553,8 @@ export const removeTestData = internalMutation({
       "stockPositions",
       "stockOrders",
       "dailyResults",
+      "cungeonPlayers",
+      "cungeonEvents",
     ] as const) {
       for (const doc of await ctx.db.query(table).collect()) if (testIds.has(doc.userId)) await ctx.db.delete(doc._id);
     }

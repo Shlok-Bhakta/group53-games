@@ -7,6 +7,8 @@ import {
   activate,
   compile,
   groundAt,
+  inPoly,
+  rng,
   newSim,
   poseOf,
   shoot,
@@ -18,6 +20,8 @@ import {
   type World,
 } from "./engine";
 import { BUMPER_PLAINS } from "./plains";
+import { COLD_START } from "./coldstart";
+import { SANDBOX } from "./sandbox";
 
 const settle = (sim: Sim, world: World, seconds = 40) => {
   for (let i = 0; i < seconds / DT && (sim.mode === "roll" || sim.mode === "out"); i++) step(sim, world);
@@ -186,5 +190,207 @@ describe("golf physics", () => {
       if (pose.kind === "windmill") states.add(pose.closed);
     }
     expect(states).toEqual(new Set([true, false]));
+  });
+});
+
+describe("the shape of the ground", () => {
+  const uphill = plain({ zones: [{ kind: "slope", poly: box(5, 36, 25, 42), dir: v(0, 1), strength: 12 }] });
+  const fly = (c: Course, power: number, angle = -Math.PI / 2) => {
+    const world = compile(c);
+    const sim = newSim(c);
+    shoot(sim, angle, power);
+    let top = 0,
+      launches = 0;
+    for (let i = 0; i < 20 / DT && sim.mode === "roll"; i++) {
+      step(sim, world);
+      top = Math.max(top, sim.z);
+      launches += sim.events.filter((e) => e.type === "launch").length;
+      sim.events.length = 0;
+    }
+    return { sim, top, launches };
+  };
+
+  test("hit hard up a slope, the ball leaves the ground at the top and comes down past it", () => {
+    const { sim, top, launches } = fly(uphill, 0.9);
+    expect(top).toBeGreaterThan(0.5);
+    expect(launches).toBe(1);
+    expect(sim.y).toBeLessThan(36);
+    expect(sim.z).toBe(0);
+  });
+
+  test("a ball that can't make it up rolls back down to the bottom", () => {
+    const { sim, top } = fly(uphill, 0.42);
+    expect(top).toBe(0);
+    expect(sim.mode).toBe("aim");
+    expect(sim.y).toBeGreaterThan(42);
+  });
+
+  test("a slope too steep to stop on that runs into a wall holds the ball against it, at rest within seconds", () => {
+    const steep = plain({ zones: [{ kind: "slope", poly: box(5, 40, 25, 65), dir: v(0, 1), strength: 7 }] });
+    for (const [x, angle] of [
+      [15, Math.PI / 2],
+      [15, Math.PI / 2 + 0.6],
+      [8, Math.PI / 2 - 0.4],
+    ]) {
+      const { sim } = fly({ ...steep, tee: v(x, 45) }, 0.15, angle);
+      expect(sim.mode, `from x ${x} at ${angle}`).toBe("aim");
+      expect(sim.rollT, `from x ${x} at ${angle}`).toBeLessThan(8);
+      expect(sim.y).toBeGreaterThan(64);
+    }
+  });
+
+  test("a slope that ends in a sharp V holds the ball in it between both walls, at rest within seconds", () => {
+    const vee = plain({
+      greens: [{ poly: [v(5, 5), v(25, 5), v(25, 40), v(15, 65), v(5, 40)] }],
+      zones: [{ kind: "slope", poly: box(5, 30, 25, 65), dir: v(0, 1), strength: 7 }],
+    });
+    for (const x of [15, 11, 19.5]) {
+      const { sim } = fly({ ...vee, tee: v(x, 35) }, 0.05, Math.PI / 2);
+      expect(sim.mode, `from x ${x}`).toBe("aim");
+      expect(sim.rollT, `from x ${x}`).toBeLessThan(10);
+      expect(sim.y).toBeGreaterThan(60);
+    }
+  });
+
+  test("a slope that runs along a wall at an angle still slides the ball down beside it", () => {
+    const s = Math.SQRT1_2;
+    const slanted = plain({ zones: [{ kind: "slope", poly: box(5, 5, 25, 65), dir: v(s, s), strength: 9 }] });
+    const { sim } = fly({ ...slanted, tee: v(24.4, 20) }, 0.02, 0);
+    expect(sim.y).toBeGreaterThan(60);
+  });
+
+  test("going fast off the top of a drop, it sails out over the slope", () => {
+    const drop = plain({ zones: [{ kind: "slope", poly: box(5, 30, 25, 42), dir: v(0, -1), strength: 9 }] });
+    const { top, launches } = fly(drop, 0.8);
+    expect(top).toBeGreaterThan(0.3);
+    expect(launches).toBe(1);
+  });
+
+  test("flat ground, and a wall bounce on a slope, never throw it in the air", () => {
+    expect(fly(plain(), 1).top).toBe(0);
+    const tilted = plain({ zones: [{ kind: "slope", poly: box(5, 5, 25, 65), dir: v(0, 1), strength: 3 }] });
+    expect(fly(tilted, 1).top).toBe(0);
+    expect(fly(tilted, 0.6, Math.PI / 2).top).toBe(0);
+  });
+
+  test("rolling into a cross slope through its side is no drop, so no hop", () => {
+    const cross = plain({ zones: [{ kind: "slope", poly: box(5, 30, 25, 42), dir: v(1, 0), strength: 7 }] });
+    for (const lean of [-0.5, 0.5]) expect(fly(cross, 0.7, -Math.PI / 2 + lean).top).toBe(0);
+    const inset = plain({ zones: [{ kind: "slope", poly: box(8, 30, 22, 42), dir: v(1, 0), strength: 7 }] });
+    for (const x of [7.3, 7.6, 20.6, 20.9]) expect(fly({ ...inset, tee: v(x, 60) }, 0.7, -Math.PI / 2 + 0.05).top, `from x ${x}`).toBe(0);
+  });
+
+  test("a ball loaded from before balls kept their tilt starts from the ground it's on", () => {
+    const world = compile(uphill);
+    const sim = newSim(uphill);
+    Object.assign(sim, { y: 38, vy: 6, mode: "roll", rollT: 1 });
+    delete sim.tilt;
+    let top = 0;
+    for (let i = 0; i < 2 / DT && sim.mode === "roll"; i++) {
+      step(sim, world);
+      top = Math.max(top, sim.z);
+    }
+    expect(top).toBe(0);
+    expect(sim.tilt).toBeDefined();
+  });
+
+  test("a rise that ends at the water's edge throws a fast ball over it; a slow one still splashes", () => {
+    const lip = plain({
+      zones: [
+        { kind: "slope", poly: box(5, 36, 25, 42), dir: v(0, 1), strength: 12 },
+        { kind: "water", poly: box(5, 31, 25, 36) },
+      ],
+    });
+    const fast = fly(lip, 1);
+    expect(fast.top).toBeGreaterThan(0.5);
+    expect(fast.sim.mode).not.toBe("out");
+    expect(fast.sim.y).toBeLessThan(31);
+    expect(fast.sim.strokes).toBe(1);
+    const world = compile(lip);
+    const splashes = [0.46, 0.5, 0.54, 0.58, 0.62].some((power) => {
+      const slow = newSim(lip);
+      Object.assign(slow, { y: 43, rest: v(15, 43) });
+      shoot(slow, -Math.PI / 2, power);
+      for (let i = 0; i < 6 / DT && slow.mode === "roll"; i++) step(slow, world);
+      return slow.mode === "out";
+    });
+    expect(splashes).toBe(true);
+  });
+
+  test("a long bowl is a valley: a ball rolling down it is drawn to its middle line", () => {
+    const valley = plain({
+      zones: [{ kind: "mound", poly: box(8, 20, 22, 55), center: v(15, 55), to: v(15, 20), radius: 7, strength: -6 }],
+      tee: v(19, 58),
+    });
+    const { sim } = fly(valley, 0.5);
+    expect(Math.abs(sim.x - 15)).toBeLessThan(1.5);
+  });
+
+  test("a hill's crest sends a fast ball airborne and lets a slow one roll over", () => {
+    const hill = plain({
+      zones: [{ kind: "mound", poly: box(11, 31, 19, 39), center: v(15, 35), radius: 4, strength: 9 }],
+      tee: v(15.02, 60),
+    });
+    expect(fly(hill, 1).top).toBeGreaterThan(0.02);
+    expect(fly(hill, 0.5).top).toBeLessThan(0.02);
+  });
+});
+
+describe("the ground under a ball", () => {
+  const plainly = (c: Course, p: { x: number; y: number }): Ground => {
+    for (let i = c.zones.length - 1; i >= 0; i--) {
+      const z = c.zones[i];
+      if (z.kind in DECEL && inPoly(p, z.poly)) return z.kind as Ground;
+    }
+    let inside = false;
+    for (const g of c.greens) if (inPoly(p, g.poly)) inside = !inside;
+    return inside ? (c.surface ?? "green") : c.off;
+  };
+
+  test("the per-cell cache answers exactly what checking every zone and board would, the second time too", () => {
+    const islands = plain({
+      greens: [{ poly: box(5, 5, 25, 65) }, { poly: box(12, 30, 18, 36) }],
+      zones: [
+        { kind: "water", poly: box(5, 40, 25, 44.5) },
+        { kind: "bridge", poly: box(13.2, 39, 16.8, 45.5) },
+        { kind: "sand", poly: [v(7, 12), v(11.3, 10.1), v(12.6, 15.4), v(8.2, 17.7)] },
+      ],
+    });
+    for (const c of [islands, SANDBOX, ...BUMPER_PLAINS, ...COLD_START]) {
+      const world = compile(c);
+      const r = rng(c.w * 31 + c.h);
+      const spots = Array.from({ length: 3000 }, () => ({ x: -2 + r() * (c.w + 4), y: -2 + r() * (c.h + 4) }));
+      for (let pass = 0; pass < 2; pass++)
+        for (const p of spots) expect(groundAt(world, p), `${c.id} at ${p.x},${p.y}`).toBe(plainly(c, p));
+    }
+  });
+});
+
+describe("wind over the whole hole", () => {
+  const drift = (c: Course, armed: Sim["armed"] = null) => {
+    const world = compile(c);
+    const sim = newSim(c);
+    sim.armed = armed;
+    shoot(sim, -Math.PI / 2, 0.6);
+    settle(sim, world);
+    return sim.x - c.tee.x;
+  };
+  const windy = plain({ wind: { dir: v(1, 0), strength: 6 } });
+
+  test("a rolling ball is nudged downwind, and one in the air is carried much further", () => {
+    const rolled = drift(windy),
+      flown = drift(windy, "spring");
+    expect(rolled).toBeGreaterThan(0.3);
+    expect(rolled).toBeLessThan(4);
+    expect(flown).toBeGreaterThan(rolled * 1.5);
+    expect(drift(plain())).toBe(0);
+    expect(drift(plain({ wind: { dir: v(-1, 0), strength: 6 } }))).toBeLessThan(-0.3);
+  });
+
+  test("even a gale lets a ball come to rest, on ice too", () => {
+    const rink = plain({ wind: { dir: v(1, 0), strength: 6 }, zones: [{ kind: "ice", poly: box(5, 5, 25, 65) }] });
+    const sim = newSim(rink);
+    shoot(sim, -Math.PI / 2, 0.2);
+    expect(settle(sim, compile(rink)).mode).toBe("aim");
   });
 });

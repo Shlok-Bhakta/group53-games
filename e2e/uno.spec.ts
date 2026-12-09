@@ -32,13 +32,31 @@ async function startGame(phones: Phones, settings: Record<string, string> = {}, 
   for (const p of pages) await expect(p.getByRole("group", { name: "Your hand" })).toBeVisible({ timeout: 20_000 });
   const m = await getMatch(id);
   const seatOf = (i: number) => m.players.findIndex((x: { userId: string }) => x.userId === players[i].userId);
+  seated.set(
+    id,
+    pages.map((page, i) => ({ page, seat: seatOf(i) })),
+  );
   return { id, pages, players, seatOf };
 }
+
+const seated = new Map<string, { page: Page; seat: number }[]>();
+const sorted = (cards: string[]) => [...cards].sort().join(" ");
 
 async function deal(id: string, bySeat: Record<number, string[]>, top: string, turn: number, deck?: string[], patch?: object) {
   const n = (await getMatch(id)).players.length;
   const hands = Array.from({ length: n }, (_, i) => bySeat[i] ?? ["g9", "g8", "g7"]);
   await admin().mutation(anyApi.testing.unoDeal, { id, hands, top, turn, deck, patch });
+  for (const { page, seat } of seated.get(id) ?? []) {
+    await expect
+      .poll(async () =>
+        sorted(
+          await hand(page)
+            .locator("button[data-card]")
+            .evaluateAll((els) => els.map((el) => el.getAttribute("data-card") ?? "")),
+        ),
+      )
+      .toBe(sorted(hands[seat]));
+  }
 }
 
 const hand = (page: Page) => page.getByRole("group", { name: "Your hand" });
@@ -49,6 +67,33 @@ async function play(page: Page, c: string, at?: { x: number; y: number }) {
   await expect(card(page, c)).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "Play", exact: true }).click();
 }
+
+async function drag(page: Page, c: string, to: "table" | "hand", aim?: "ok" | "no", held?: () => Promise<void>) {
+  await card(page, c).click({ trial: true });
+  const from = (await card(page, c).boundingBox())!;
+  const box = (await (to === "table" ? table(page) : hand(page)).boundingBox())!;
+  const start = { x: from.x + from.width / 2, y: from.y + from.height / 2 };
+  const end = to === "table" ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : { x: start.x + 30, y: start.y };
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  for (let i = 1; i <= 8; i++) await page.mouse.move(start.x + ((end.x - start.x) * i) / 8, start.y + ((end.y - start.y) * i) / 8);
+  if (aim) await expect(page.locator("[data-pile]")).toHaveAttribute("data-aim", aim);
+  await held?.();
+  await page.mouse.up();
+}
+
+test("the colour sheet closes when the game moves on under it", async ({ phones }) => {
+  const { id, pages, seatOf } = await startGame(phones);
+  const [pa] = pages;
+  const [sa, sb] = [seatOf(0), seatOf(1)];
+  await deal(id, { [sa]: ["wW", "r6"], [sb]: ["b9", "g1", "g2"] }, "r9", sa, Array(40).fill("y3"));
+  await card(pa, "wW").click();
+  await pa.getByRole("button", { name: "Play", exact: true }).click();
+  const sheet = pa.getByRole("dialog", { name: "Pick a color" });
+  await expect(sheet).toBeVisible();
+  await deal(id, { [sa]: ["wW", "r6"], [sb]: ["b9", "g1", "g2"] }, "r9", sb, Array(40).fill("y3"), { seq: (await stateOf(id)).seq + 1 });
+  await expect(sheet).toHaveCount(0);
+});
 
 test("Uno has a card on Games and both modes have their house rules", async ({ phones }) => {
   const page = await phones.open({ player: await createPlayer("Shlok"), push: "on" });
@@ -133,6 +178,38 @@ test("two phones: plays land live, a wild picks its color, a forgotten UNO gets 
   await expect.poll(async () => (await getMatch(id)).status).toBe("finished");
   for (const p of pages) await expect(p.getByRole("region", { name: "Result" })).toBeVisible();
   await shot(pa, "result");
+});
+
+test("a card dragged onto the table plays it, without tapping Play", async ({ phones }) => {
+  test.setTimeout(150_000);
+  const { id, pages, seatOf } = await startGame(phones);
+  const [pa, pb] = pages;
+  const [sa, sb] = [seatOf(0), seatOf(1)];
+  await deal(id, { [sa]: ["r5", "wW", "b2", "y7"], [sb]: ["b9", "g1", "g2"] }, "r9", sa, Array(40).fill("y3"));
+  await expect(card(pa, "r5")).toHaveAttribute("data-playable", "true");
+
+  await drag(pa, "b2", "table", "no", () => shot(pa, "dragging-wrong"));
+  await expect(pa.getByText("That doesn't match.")).toBeVisible();
+  await expect(card(pa, "b2")).toBeVisible();
+  await expect(table(pa)).toHaveAttribute("data-top", "r9");
+
+  await drag(pa, "r5", "hand");
+  await expect(card(pa, "r5")).toHaveAttribute("aria-pressed", "false");
+  await expect(table(pa)).toHaveAttribute("data-top", "r9");
+  await expect(pa.locator("[data-pile]")).not.toHaveAttribute("data-aim");
+
+  await drag(pa, "r5", "table", "ok", () => shot(pa, "dragging"));
+  await expect(table(pb)).toHaveAttribute("data-top", "r5");
+  await expect(card(pa, "r5")).toHaveCount(0);
+  await pb.getByRole("button", { name: "Draw", exact: true }).click();
+  await expect.poll(async () => (await stateOf(id)).turn).toBe(sa);
+
+  await expect(card(pa, "wW")).toHaveAttribute("data-playable", "true");
+  await drag(pa, "wW", "table", "ok");
+  await expect(pa.getByRole("dialog", { name: "Pick a color" })).toBeVisible();
+  await pa.getByRole("dialog").getByRole("button", { name: "Green" }).click();
+  await expect(table(pb)).toHaveAttribute("data-color", "g");
+  await expect(table(pb)).toHaveAttribute("data-top", "wW");
 });
 
 test("stacking and a Wild Draw 4 challenge on two phones", async ({ phones }) => {

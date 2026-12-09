@@ -1,7 +1,16 @@
-import type { Ref } from "react";
+import { useEffect, useRef, useState, type Ref } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { CaretLeftIcon, CornersInIcon, CornersOutIcon, FlagPennantIcon, GolfIcon, ListIcon, XIcon } from "@phosphor-icons/react";
-import { BAG_SIZE, type Course, type Power } from "../../../convex/golf/engine";
+import {
+  ArrowRightIcon,
+  CaretLeftIcon,
+  CornersInIcon,
+  CornersOutIcon,
+  FlagPennantIcon,
+  GolfIcon,
+  ListIcon,
+  XIcon,
+} from "@phosphor-icons/react";
+import { BAG_SIZE, type Course, type Power, type Wind } from "../../../convex/golf/engine";
 import type { Ball } from "../../../convex/golf/world";
 import { Button, IconButton } from "@/components/ui/button";
 import { AvatarStack, type Face } from "@/components/PlayerAvatar";
@@ -117,6 +126,34 @@ export function RoundBar({
   );
 }
 
+const WIND_NAMES: [number, string][] = [
+  [5, "Gale"],
+  [3, "Windy"],
+  [0, "Breeze"],
+];
+const COMPASS = ["east", "south-east", "south", "south-west", "west", "north-west", "north", "north-east"];
+export function WindVane({ wind, lowered }: { wind: Wind; lowered: boolean }) {
+  const turn = Math.atan2(wind.dir.y, wind.dir.x);
+  const name = WIND_NAMES.find(([from]) => wind.strength >= from)![1];
+  const toward = COMPASS[((Math.round(turn / (Math.PI / 4)) % 8) + 8) % 8];
+  return (
+    <FloatPill
+      role="img"
+      aria-label={`${name}, blowing ${toward}`}
+      className={cn(
+        "absolute left-3 z-10 gap-1.5 py-1.5 pl-2.5 pr-3 font-display text-footnote transition-[top] duration-200",
+        "phone-landscape:left-[calc(max(12px,var(--safe-left))+var(--rail-width)+8px)]",
+        lowered
+          ? "top-[calc(var(--safe-top)+148px)] phone-landscape:top-[calc(max(12px,var(--safe-top))+56px)]"
+          : "top-[calc(var(--safe-top)+92px)] phone-landscape:top-[max(12px,var(--safe-top))]",
+      )}
+    >
+      <ArrowRightIcon size={18} weight="bold" style={{ transform: `rotate(${turn}rad)` }} />
+      {name}
+    </FloatPill>
+  );
+}
+
 export function TargetHint({ target, onCancel }: { target: Target | null; onCancel: () => void }) {
   return (
     <AnimatePresence>
@@ -140,6 +177,24 @@ export function TargetHint({ target, onCancel }: { target: Target | null; onCanc
       )}
     </AnimatePresence>
   );
+}
+
+const FOUND_MS = 5000;
+function useFound(bag: Power[]) {
+  const [found, setFound] = useState<{ item: Power } | null>(null);
+  const held = useRef(bag.length);
+  const newest = bag.at(-1);
+  useEffect(() => {
+    const grew = bag.length > held.current;
+    held.current = bag.length;
+    if (grew && newest) setFound({ item: newest });
+  }, [bag.length, newest]);
+  useEffect(() => {
+    if (!found) return;
+    const timer = setTimeout(() => setFound(null), FOUND_MS);
+    return () => clearTimeout(timer);
+  }, [found]);
+  return found && bag.includes(found.item) ? found.item : null;
 }
 
 export function Dock({
@@ -169,6 +224,8 @@ export function Dock({
   onOverview: () => void;
   onReset: () => void;
 }) {
+  const found = useFound(hud.bag);
+  const tip = hud.armed ?? found;
   return (
     <div
       ref={ref}
@@ -177,6 +234,14 @@ export function Dock({
         "phone-landscape:right-[max(12px,var(--safe-right))] phone-landscape:left-[calc(max(12px,var(--safe-left))+var(--rail-width)+8px)] phone-landscape:px-0 phone-landscape:pb-[max(12px,var(--safe-bottom))]",
       )}
     >
+      {tip && (
+        <span
+          className="pointer-events-none absolute inset-x-3 bottom-full pb-1 text-center font-display text-footnote text-foreground [text-shadow:0_1px_3px_var(--background)]"
+          aria-live="polite"
+        >
+          {ITEMS[tip].name}: {ITEMS[tip].does}
+        </span>
+      )}
       <div className="flex gap-2">
         {Array.from({ length: BAG_SIZE }, (_, i) => {
           const p = hud.bag[i];

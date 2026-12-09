@@ -5,7 +5,7 @@ description: The Dailies package's feature map. Use for any Dailies work: the sh
 
 # Dailies
 
-Players paste what a daily web game copied (Scrandle, Krillion, Connections, Strands, the Mini, Framed, Globle, Worldle, Costcodle, Bandle, Contexto, Nerdle, Quordle, Waffle, Travle, TimeGuessr, Queens, Tango, Zip, Pinpoint) and the crew sees who beat who. Not in `GAMES`: no lobbies, matches or ratings. Wordle is left out on purpose: the crew's streak lives in Discord, and PvP Wordle is its own game.
+Players paste what a daily web game copied (Scrandle, Krillion, Minellion, Quarkillion, Connections, Strands, the Mini, Framed, Globle, Worldle, Costcodle, Bandle, Contexto, Nerdle, Quordle, Waffle, Travle, TimeGuessr, Queens, Tango, Zip, Pinpoint) and the crew sees who beat who. Not in `GAMES`: no lobbies, matches or ratings. Wordle is left out on purpose: the crew's streak lives in Discord, and PvP Wordle is its own game.
 
 ## Files
 
@@ -25,6 +25,10 @@ Players paste what a daily web game copied (Scrandle, Krillion, Connections, Str
 - **Crowns** count first places (ties share) only in rounds where at least two people played, so playing alone wins nothing. A streak survives until you miss a whole day.
 - **Parsers** find the result anywhere in the paste (people add comments), strip U+FE0F where emoji vary, and return null for practice rounds, archives and other modes. A wrong parse is worse than none: add a game only from its real share code or real posts, and put those texts in `games.test.ts`.
 - **The Home strip** is one card per game played today, newest first, swiped sideways (snap). It never rotates on a timer (nothing loops while idle); when someone posts it scrolls back to the start, where their game now is, and their face pops in.
+
+## Quarkillion
+
+Quarkillion is ours: a STEM Krillion in its own public repo (`Shlok-Bhakta/quarkillion`), a static page on GitHub Pages that keeps nothing on kiwi. Its prompts are Wikidata categories and an answer's rarity is its Wikidata sitelink count (its pages across Wikipedia's languages and sister sites), so it needs no players' data. A GitHub Action there writes each day's puzzle. Its share text comes from `shared/share.ts` in that repo and its points from `shared/tiers.ts`; `QUARK` and the `quarkillion` reader here must change with them. The reader refuses a result whose seven depths don't add up to the score it states, and works out the puzzle's date from its number (`QUARKILLION_FIRST_DAY` here is `FIRST_DAY` in that repo's `shared/days.ts`), so a result is filed under its own day and an old one is refused. 🌌 (150) is the rarest answer on a prompt's list, past ✨, so a perfect day is 1050.
 
 ## Adding a daily
 

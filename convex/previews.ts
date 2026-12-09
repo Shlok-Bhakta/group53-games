@@ -12,6 +12,7 @@ import { landlordPreview } from "./landlord/preview";
 import { hexhavenPreview } from "./hexhaven/preview";
 import { wordlePreview } from "./wordle/preview";
 import { unoPreview } from "./uno/preview";
+import { crunchPreview } from "./crunch/preview";
 
 export const crew = internalQuery({
   args: {},
@@ -45,6 +46,7 @@ const BOARDS: Record<GameKey, PreviewBoard> = {
   hexhaven: hexhavenPreview,
   wordle: wordlePreview,
   uno: unoPreview,
+  crunch: crunchPreview,
 };
 
 export const match = internalQuery({

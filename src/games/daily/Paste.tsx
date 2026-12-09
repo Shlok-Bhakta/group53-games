@@ -54,7 +54,7 @@ export function PasteButton({ size = "xl", variant, className }: { size?: "xl" |
           data-bwignore
           data-form-type="other"
           onChange={(e) => setDraft(e.target.value)}
-          className="w-full resize-none rounded-md bg-muted p-3 text-body outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="w-full resize-none rounded-md bg-muted p-3 text-body outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         />
         <p
           data-recognized={parsed ? parsed.game : undefined}

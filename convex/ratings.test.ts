@@ -69,6 +69,14 @@ describe("the crew's ratings", () => {
     ]);
   });
 
+  test("a retired game's ratings stay out", async () => {
+    const t = setup();
+    const { as, userId } = await signedIn(t);
+    for (const mode of ["chess:classic", "crunch:classic"])
+      await t.run((ctx) => ctx.db.insert("ratings", { userId, mode, rating: 1216, games: 1, wins: 1, losses: 0, draws: 0 }));
+    expect((await as.query(api.ratings.crew, {})).map((r) => r.mode)).toEqual(["chess:classic"]);
+  });
+
   test("a tie on rating and wins goes the same way as the mode's leaderboard", async () => {
     const t = setup();
     const { as, userId: first } = await signedIn(t, "First");

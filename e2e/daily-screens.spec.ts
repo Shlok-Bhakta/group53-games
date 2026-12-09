@@ -7,9 +7,12 @@ test.skip(!process.env.SCREENS, "Set SCREENS=1 to capture review screenshots");
 
 const KRILLION_DAY = 128;
 const CONNECTIONS_DAY = 1258;
+const MINELLION_DAY = 25;
 const day = () => localDay(new Date());
 const scrandle = (right: number) => `${"🟩".repeat(right)}${"🟥".repeat(10 - right)} ${right}/10 | ${day()} | https://scrandle.com`;
 const krillion = (tiers: string) => `Krillion #${KRILLION_DAY} 🦐\n0\n\n${tiers}`;
+const minellion = (blocks: number, depth: string, tiers: string) =>
+  `Minellion #${MINELLION_DAY}\n${blocks} blocks · ${depth}\n${tiers}\nhttps://minellion.io`;
 const connections = (rows: string[]) => `Connections\nPuzzle #${CONNECTIONS_DAY}\n${rows.join("\n")}`;
 const post = (p: Player, text: string) => admin().mutation(anyApi.testing.dailyAs, { userId: p.userId, text, day: day() });
 
@@ -25,6 +28,8 @@ for (const scheme of ["dark", "light"] as const) {
     await post(wes, scrandle(8));
     await post(chris, krillion("🐟🏮🐟🐟🐟🏮🏮"));
     await post(me, krillion("🐟🦑🐟🦑🌟🏮🦑"));
+    await post(boiler, minellion(118, "Y -54 (Ancient City)", "🟦🟨🟦⬜🟪🟪🟨"));
+    await post(wes, minellion(96, "Y 8 (Iron level)", "🟫🟫⬜🟨🟫⬜🟦"));
     await post(boiler, connections(["🟪🟪🟪🟪", "🟦🟦🟦🟦", "🟨🟨🟨🟨", "🟩🟩🟩🟩"]));
     await post(wes, connections(["🟨🟨🟨🟨", "🟦🟦🟩🟦", "🟩🟩🟩🟩", "🟦🟦🟦🟦", "🟪🟪🟪🟪"]));
 
@@ -50,7 +55,10 @@ for (const scheme of ["dark", "light"] as const) {
     await expect(page.getByRole("list", { name: "Scrandle today" })).toBeVisible();
     await shot("page", true);
     await page.getByRole("button", { name: "Paste result" }).click();
-    await page.getByRole("dialog", { name: "Paste your result" }).getByRole("textbox").fill(scrandle(7));
+    await page
+      .getByRole("dialog", { name: "Paste your result" })
+      .getByRole("textbox")
+      .fill(minellion(131, "fell out of the world", "🟧🟪🟦🟦🟪🟨🟪"));
     await shot("sheet");
     await page.goto("/daily/scrandle");
     await expect(page.getByRole("list", { name: "Last 30 days" })).toBeVisible();

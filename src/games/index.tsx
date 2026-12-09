@@ -1,7 +1,7 @@
 import { lazy, Suspense, type ComponentType, type ReactNode } from "react";
 import type { Id } from "../../convex/_generated/dataModel";
 import type { MatchView } from "../../convex/matches";
-import { GAMES, type GameKey, type ModeKey, type Settings } from "../../convex/modes";
+import { GAMES, isRetired, type GameKey, type ModeKey, type Settings } from "../../convex/modes";
 import { ChessBanner } from "./chess/ChessBanner";
 import { ChessGame } from "./chess/ChessMatch";
 import { ChessModeArt } from "./chess/ModeArt";
@@ -16,6 +16,7 @@ import { GolfHoles } from "./golf/HolesPreview";
 import { golfRules } from "./golf/rules";
 import { MereddiaBanner } from "./mereddia/card";
 import { DailyBanner } from "./daily/DailyBanner";
+import { CungeonBanner } from "./cungeon/CungeonBanner";
 import { StonksBanner } from "./stonks/StonksBanner";
 import { prefetchStonks } from "./stonks/load";
 import type { ConvexReactClient } from "convex/react";
@@ -34,6 +35,9 @@ import { wordleSummary } from "./wordle/summary";
 import { UnoBanner, UnoModeArt } from "./uno/art";
 import { unoRulesText } from "./uno/rules";
 import { unoSummary } from "./uno/summary";
+import { CrunchBanner, CrunchModeArt } from "./crunch/art";
+import { crunchRules } from "./crunch/rules";
+import { crunchSummary } from "./crunch/summary";
 import { chessSummary } from "./chess/summary";
 import { scrabbleSummary } from "./scrabble/summary";
 import { pokerSummary } from "./poker/summary";
@@ -73,6 +77,7 @@ const LandlordGame = downloadedWhenOpened(() => import("./landlord/LandlordGame"
 const HexhavenGame = downloadedWhenOpened(() => import("./hexhaven/HexhavenGame"));
 const WordleGame = downloadedWhenOpened(() => import("./wordle/WordleGame"));
 const UnoGame = downloadedWhenOpened(() => import("./uno/UnoGame"));
+const CrunchGame = downloadedWhenOpened(() => import("./crunch/CrunchGame"));
 
 export const GAME_UI: Record<GameKey, GameUI> = {
   chess: {
@@ -172,6 +177,18 @@ export const GAME_UI: Record<GameKey, GameUI> = {
     Game: UnoGame,
     summary: unoSummary,
   },
+  crunch: {
+    key: "crunch",
+    path: GAMES.crunch.path,
+    name: GAMES.crunch.name,
+    blurb:
+      "An idle game you can't out-wait each other in. Same hours for everyone each sprint: hire, ship, rewrite it in Rust, and force-push whoever's ahead.",
+    banner: () => <CrunchBanner />,
+    modeArt: () => <CrunchModeArt />,
+    rules: crunchRules,
+    Game: CrunchGame,
+    summary: crunchSummary,
+  },
 };
 
 export type GameCard = {
@@ -180,6 +197,7 @@ export type GameCard = {
   blurb: string;
   banner: () => ReactNode;
   wip?: boolean;
+  retired?: boolean;
   prefetch?: (convex: ConvexReactClient) => void;
 };
 const STONKS: GameCard = {
@@ -202,5 +220,12 @@ const DAILY: GameCard = {
   blurb: "Scrandle, Krillion, Connections and the rest. Paste what the game copied and see who beat who today.",
   banner: () => <DailyBanner />,
 };
-export const games: GameCard[] = [...Object.values(GAME_UI), STONKS, DAILY, MEREDDIA];
+const CUNGEON: GameCard = {
+  path: "/cungeon",
+  name: "Cungeon Drawler",
+  blurb: "One shared cave, everyone in it at once. Roll your dice at whatever's down there, grab the gold and get out by the stairs.",
+  banner: () => <CungeonBanner />,
+};
+const matchGames: GameCard[] = Object.values(GAME_UI).map((g) => (isRetired(g.key) ? { ...g, retired: true } : g));
+export const games: GameCard[] = [...matchGames, STONKS, DAILY, CUNGEON, MEREDDIA];
 export { DailyStrip } from "./daily/DailyStrip";

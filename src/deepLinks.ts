@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { useNavigate } from "react-router";
+import { checkSocketAfterWake } from "@/connection";
 
 const PENDING = "group53-pending";
 const KEY = "/__pending-navigation";
@@ -35,6 +36,7 @@ export function useDeepLinks() {
       if (e.data?.type !== "navigate" || typeof e.data.url !== "string") return;
       go(e.data.url);
       void takePending();
+      checkSocketAfterWake();
     };
     const onVisible = () => document.visibilityState === "visible" && check();
     navigator.serviceWorker?.addEventListener("message", onMessage);

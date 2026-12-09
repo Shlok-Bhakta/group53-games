@@ -1,3 +1,5 @@
+import { addDays } from "./days";
+
 export const SHARE_MAX = 2000;
 
 export type Parsed = {
@@ -76,6 +78,38 @@ const krillion: DailyGame = {
     const tiers = emojiOf(m[3], /[🫧🤡🐟🦑🏮🌟⬛]/gu);
     const score = tiers.reduce((t, e) => t + KRILL[e as keyof typeof KRILL], 0);
     return { puzzle: Number(m[1]), score, display: String(score), solved: true, grid: m[3] };
+  },
+};
+
+const minellion: DailyGame = {
+  key: "minellion",
+  name: "Minellion",
+  url: "https://minellion.io",
+  blurb: "Krillion, but it's Minecraft",
+  read: (text) => {
+    const m = text.replace(VS, "").match(/^Minellion #(\d+)[ \t]*\r?\n\s*(\d+) blocks? · .*\r?\n\s*([🟧🟪🟦🟨⬜🟫⬛]+)/mu);
+    if (!m) return null;
+    const blocks = Number(m[2]);
+    return { puzzle: Number(m[1]), score: blocks, display: String(blocks), solved: true, grid: m[3] };
+  },
+};
+
+const QUARK = { "🍃": 10, "🦠": 20, "🧬": 35, "⚛": 55, "💥": 80, "✨": 100, "🌌": 150, "⬛": 0 } as const;
+const QUARKILLION_FIRST_DAY = "2026-12-01";
+const quarkillion: DailyGame = {
+  key: "quarkillion",
+  name: "Quarkillion",
+  url: "https://shlok-bhakta.github.io/quarkillion/",
+  blurb: "Seven science prompts, obscure answers dive deeper",
+  read: (text) => {
+    const m = text.replace(VS, "").match(/^Quarkillion #([1-9]\d{0,4}) 🔬[ \t]*\r?\n\s*(\d+)\s+([🍃🦠🧬⚛💥✨🌌⬛]+)[ \t\r]*$/mu);
+    if (!m) return null;
+    const depths = [...m[3]];
+    const score = depths.reduce((t, e) => t + QUARK[e as keyof typeof QUARK], 0);
+    if (depths.length !== 7 || score !== Number(m[2])) return null;
+    const puzzle = Number(m[1]);
+    const date = addDays(QUARKILLION_FIRST_DAY, puzzle - 1);
+    return { puzzle, date, score, display: String(score), solved: true, grid: m[3].replaceAll("⚛", "⚛\uFE0F") };
   },
 };
 
@@ -348,6 +382,8 @@ const pinpoint: DailyGame = {
 export const DAILY_GAMES: readonly DailyGame[] = [
   scrandle,
   krillion,
+  minellion,
+  quarkillion,
   connections,
   strands,
   mini,

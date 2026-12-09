@@ -25,6 +25,14 @@ const cameraOn = (page: Page) =>
   page.evaluate(() =>
     (window as unknown as { __golf: { camera(): { x: number; y: number; s: number; ox: number; oy: number } } }).__golf.camera(),
   );
+async function teedUp(page: Page) {
+  await expect
+    .poll(async () => {
+      const me = await meOn(page);
+      return (await balls(page)).find((b) => b.id === me)?.mode;
+    })
+    .toBe("aim");
+}
 const meOn = (page: Page) => page.evaluate(() => (window as unknown as { __golf?: { me(): string } }).__golf?.me());
 
 async function twoPhones(phones: Phones) {
@@ -64,8 +72,8 @@ test("Golf has a card on Games, and Play opens the courses and the open world", 
   await expect(page.getByRole("img", { name: "A putt rolling into the cup" })).toBeVisible();
   await page.getByRole("link", { name: "Play Golf" }).click();
   await expect(page).toHaveURL(/\/golf$/);
-  await expect(page.getByRole("link", { name: /^Async/ })).toBeVisible();
-  await expect(page.getByRole("link", { name: /^Real-time/ })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Async" }).getByRole("link")).toHaveText([/Turn-based/, /Marathon/]);
+  await expect(page.getByRole("region", { name: "Real-time" }).getByRole("link", { name: /^Real-time/ })).toBeVisible();
   await page.getByRole("link", { name: /Practice holes/ }).click();
   await expect(page).toHaveURL(/\/golf\/practice$/);
   await expect(page.getByRole("heading", { name: "Bumper Plains" })).toBeVisible();
@@ -203,6 +211,8 @@ test("an ice hole plays, and the putt goes further than you'd think", async ({ p
   expect(errors).toEqual([]);
 });
 
+const SLOW_LINK_MS = 1500;
+
 async function slowConnection(page: Page, ms: number) {
   await page.addInitScript((delay) => {
     const Real = window.WebSocket;
@@ -232,7 +242,7 @@ test("on a slow connection a putt plays at once and the ball never jumps, even a
   test.setTimeout(120_000);
   const player = await createPlayer("Shlok");
   const page = await phones.open({ player, push: "on" });
-  await slowConnection(page, 600);
+  await slowConnection(page, SLOW_LINK_MS);
   await page.goto("/golf/plains/3");
   await expect(page.getByLabel("Tilt, hole 3", { exact: true })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText("Teeing up")).toHaveCount(0, { timeout: 30_000 });
@@ -260,7 +270,7 @@ test("on a slow connection a putt plays at once and the ball never jumps, even a
             last = at;
             lastAt = now;
             if (movedAfter === null && Math.hypot(at.x - start.x, at.y - start.y) > 0.05) movedAfter = performance.now() - t0;
-            if (performance.now() - t0 > 1500) done({ movedAfter, biggest });
+            if (performance.now() - t0 > 2500) done({ movedAfter, biggest });
             else requestAnimationFrame(frame);
           };
           requestAnimationFrame(frame);
@@ -269,7 +279,7 @@ test("on a slow connection a putt plays at once and the ball never jumps, even a
     );
     console.log(`putt ${i + 1}: moved after ${result.movedAfter}ms, biggest step ${result.biggest.toFixed(2)}`);
     expect(result.movedAfter).not.toBeNull();
-    expect(result.movedAfter!).toBeLessThan(600);
+    expect(result.movedAfter!, "the putt starts before the server could have answered").toBeLessThan(SLOW_LINK_MS * 0.8);
     expect(result.biggest).toBeLessThan(1.5);
   }
 });
@@ -288,6 +298,117 @@ test("on a slow connection, sinking one still shows the score", async ({ phones 
     timeout: 15_000,
   });
   await expect.poll(async () => (await balls(page))[0].holes, { timeout: 15_000 }).toBe(1);
+});
+
+type Vec2 = { x: number; y: number };
+type Finger = { id: number; x: number; y: number };
+async function fingers(page: Page) {
+  const cdp = await page.context().newCDPSession(page);
+  const on = new Map<number, Finger>();
+  const send = (type: "touchStart" | "touchMove" | "touchEnd") =>
+    cdp.send("Input.dispatchTouchEvent", { type, touchPoints: [...on.values()].map((f) => ({ id: f.id, x: f.x, y: f.y })) });
+  const frame = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  return {
+    async down(f: Finger) {
+      on.set(f.id, f);
+      await send("touchStart");
+    },
+    async drag(to: Record<number, Vec2>, steps = 8) {
+      const from = new Map([...on].map(([id, f]) => [id, { ...f }]));
+      for (let i = 1; i <= steps; i++) {
+        for (const [id, p] of Object.entries(to)) {
+          const a = from.get(Number(id))!;
+          on.set(Number(id), { id: Number(id), x: a.x + ((p.x - a.x) * i) / steps, y: a.y + ((p.y - a.y) * i) / steps });
+        }
+        await send("touchMove");
+      }
+      await frame();
+    },
+    async up(id: number) {
+      on.delete(id);
+      await send(on.size ? "touchMove" : "touchEnd");
+      await frame();
+    },
+    frame,
+  };
+}
+const myBall = async (page: Page) => {
+  const me = await meOn(page);
+  return (await balls(page)).find((b) => b.id === me)!;
+};
+
+test("pinching zooms out and back in as often as you like, and a pinch never shoots", async ({ phones }) => {
+  const player = await createPlayer("Shlok");
+  const page = await phones.open({ player, push: "on" });
+  await intoGolf(page);
+  await teedUp(page);
+  const box = (await page.getByLabel("Driftwood Bay, an open course").boundingBox())!;
+  const cx = box.x + box.width / 2,
+    cy = box.y + box.height / 2;
+  const t = await fingers(page);
+  const scale = async () => (await cameraOn(page)).s;
+  for (let round = 0; round < 3; round++) {
+    const before = await scale();
+    await t.down({ id: 1, x: cx - 120, y: cy });
+    await t.down({ id: 2, x: cx + 120, y: cy });
+    await t.drag({ 1: { x: cx - 40, y: cy }, 2: { x: cx + 40, y: cy } });
+    await t.up(1);
+    await t.up(2);
+    const out = await scale();
+    expect(out).toBeLessThan(before * 0.8);
+    await t.down({ id: 3, x: cx - 30, y: cy + 40 });
+    await t.down({ id: 4, x: cx + 30, y: cy + 40 });
+    await t.drag({ 3: { x: cx - 130, y: cy + 40 }, 4: { x: cx + 130, y: cy + 40 } });
+    await t.up(4);
+    await t.up(3);
+    expect(await scale()).toBeGreaterThan(out * 1.5);
+  }
+  await t.down({ id: 5, x: cx, y: cy });
+  await t.down({ id: 6, x: cx + 60, y: cy });
+  await t.down({ id: 7, x: cx - 60, y: cy - 60 });
+  await t.drag({ 5: { x: cx - 150, y: cy + 200 }, 6: { x: cx + 150, y: cy + 200 }, 7: { x: cx - 150, y: cy + 250 } });
+  await t.up(5);
+  await t.drag({ 7: { x: cx - 160, y: cy + 300 } });
+  await t.up(7);
+  await t.up(6);
+  expect((await myBall(page)).mode).toBe("aim");
+
+  await t.down({ id: 8, x: cx, y: cy });
+  await t.drag({ 8: { x: cx, y: cy + 200 } });
+  const slot = (await page.getByRole("button", { name: "Empty slot" }).first().boundingBox())!;
+  await t.down({ id: 9, x: slot.x + slot.width / 2, y: slot.y + slot.height / 2 });
+  await t.up(9);
+  await t.drag({ 8: { x: cx + 20, y: cy + 220 } });
+  await t.up(8);
+  expect((await myBall(page)).mode).toBe("aim");
+
+  await t.down({ id: 11, x: slot.x + slot.width / 2, y: slot.y + slot.height / 2 });
+  await t.down({ id: 12, x: cx, y: cy });
+  await t.drag({ 12: { x: cx + 10, y: cy + 220 } });
+  await t.up(12);
+  await t.up(11);
+  expect((await myBall(page)).mode).toBe("aim");
+
+  await page.getByLabel("Driftwood Bay, an open course").evaluate(
+    (cv, [x, y]) => {
+      const at = (type: string, dy: number) =>
+        cv.dispatchEvent(
+          new PointerEvent(type, { pointerId: 99, isPrimary: true, pointerType: "touch", clientX: x, clientY: y + dy, bubbles: true }),
+        );
+      at("pointerdown", 0);
+      for (let i = 1; i <= 8; i++) at("pointermove", i * 30);
+    },
+    [cx, cy],
+  );
+  await t.frame();
+  await t.down({ id: 13, x: cx, y: cy });
+  await t.up(13);
+  expect((await myBall(page)).mode).toBe("aim");
+
+  await t.down({ id: 10, x: cx, y: cy });
+  await t.drag({ 10: { x: cx, y: cy + 60 } });
+  await t.up(10);
+  await expect.poll(async () => (await myBall(page)).mode).toBe("roll");
 });
 
 test("moving obstacles keep moving while your ball sits still", async ({ phones }) => {
@@ -405,6 +526,27 @@ test("a generated course shows its seed, and the same seed plays the same holes"
   await expect(pa.getByRole("button", { name: "Copy seed 4242" })).toBeVisible();
 });
 
+test("a marathon has its own page and settings, and plays in turns", async ({ phones }) => {
+  test.setTimeout(180_000);
+  const [pa, pb] = await twoPhones(phones);
+  await pa.goto("/golf/mode/marathon");
+  await pa.getByRole("button", { name: "Settings" }).click();
+  await expect(pa.getByRole("radiogroup", { name: "Course" })).toHaveCount(0);
+  await expect(pa.getByRole("radiogroup", { name: "Holes like" })).toHaveCount(0);
+  await pa.getByRole("radiogroup", { name: "Rooms" }).getByRole("radio", { name: "3", exact: true }).click();
+  await pa.getByRole("textbox", { name: "Seed" }).fill("3");
+  await pa.getByRole("textbox", { name: "Seed" }).press("Enter");
+  await pa.getByRole("button", { name: "Open a game" }).click();
+  await expect(pa.getByRole("heading", { name: "Waiting for players" })).toBeVisible();
+  await expect(pa.getByRole("list", { name: "The holes" }).getByRole("button", { name: /^Hole 1, / })).toBeVisible({ timeout: 60_000 });
+  await pb.goto(`/golf/${matchIdOf(pa)}?accept=1`);
+  await expect(pb.getByText("3 rooms").first()).toBeVisible();
+  await pa.getByRole("button", { name: "Start with 2" }).click();
+  const course = pa.getByLabel(/hole 1 of 3/);
+  await expect(course).toBeVisible({ timeout: 90_000 });
+  await expect(course).toHaveAttribute("data-turn", /mine|theirs/);
+});
+
 test("the mode page shows the holes the next game will be played on", async ({ phones }) => {
   test.setTimeout(120_000);
   const [pa] = await twoPhones(phones);
@@ -455,6 +597,7 @@ test.describe("landscape", () => {
     const reset = (await page.getByRole("button", { name: "Start the hole again" }).boundingBox())!;
     expect(reset.x, "the dock sits beside the rail").toBeGreaterThan(rail.x + rail.width);
     const [angle, power] = SOLUTIONS["plains-1"][0];
+    await teedUp(page);
     await shoot(page, angle, power);
     const sheet = page.getByRole("dialog", { name: "Hole finished" });
     await expect(sheet.getByRole("heading", { name: "Hole in one" })).toBeVisible({ timeout: 15_000 });

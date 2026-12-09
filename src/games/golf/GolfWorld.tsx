@@ -11,13 +11,18 @@ import { cn } from "@/lib/utils";
 import { usePlayingIn } from "@/presence";
 import * as sound from "./audio";
 import type { Camera } from "./toy";
-import { BESIDE_RAIL, Dock, RoundBar, TargetHint, TopBar, type Hud } from "./Hud";
+import { BESIDE_RAIL, Dock, RoundBar, TargetHint, TopBar, WindVane, type Hud } from "./Hud";
 import { HoleResult } from "./HoleResult";
 import { useGolfLoop, type Aim, type Box, type History, type Target } from "./useGolfLoop";
 import { useGolfNet } from "./useGolfNet";
 import { OVERLAY } from "./palette";
 
 type Vec = { x: number; y: number };
+type Gesture =
+  | { kind: "aim"; id: number; start: Vec }
+  | { kind: "target"; id: number }
+  | { kind: "pan" }
+  | { kind: "pinch"; ids: [number, number]; d0: number; s0: number; mid: Vec };
 
 const OPEN_GAP = 8;
 const PLAY_UNITS_ACROSS = 24;
@@ -164,7 +169,7 @@ export default function GolfWorld({ course: COURSE, hole, round }: { course: Cou
   const myTurn = !round?.turns || round.turn === meId;
 
   const pointers = useRef(new Map<number, Vec>());
-  const gesture = useRef<{ kind: "aim" | "pan" | "pinch" | "target"; start?: Vec; d0?: number; s0?: number; mid?: Vec } | null>(null);
+  const gesture = useRef<Gesture | null>(null);
   const local = (e: { clientX: number; clientY: number }) => {
     const r = cv.current!.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
@@ -175,37 +180,56 @@ export default function GolfWorld({ course: COURSE, hole, round }: { course: Cou
   });
   const maxPull = () => Math.min(190, box.current.w * 0.46);
   const mine = () => net.current.state?.balls.find((b) => b.id === meRef.current);
+  const startPinch = (ids: [number, number]) => {
+    const [a, b] = ids.map((id) => pointers.current.get(id)!);
+    aim.current = null;
+    targetAt.current = null;
+    gesture.current = {
+      kind: "pinch",
+      ids,
+      d0: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
+      s0: cam.current.s,
+      mid: toWorld({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }),
+    };
+  };
+  const capture = (id: number) => {
+    try {
+      cv.current!.setPointerCapture(id);
+    } catch {
+      return;
+    }
+  };
 
   const down = (e: RPointerEvent) => {
     sound.unlock();
-    cv.current!.setPointerCapture(e.pointerId);
+    if (e.isPrimary) {
+      pointers.current.clear();
+      gesture.current = null;
+      aim.current = null;
+      targetAt.current = null;
+    }
+    capture(e.pointerId);
     const p = local(e);
     pointers.current.set(e.pointerId, p);
-    if (pointers.current.size === 2) {
-      const [a, b] = [...pointers.current.values()];
-      aim.current = null;
-      gesture.current = {
-        kind: "pinch",
-        d0: Math.hypot(a.x - b.x, a.y - b.y),
-        s0: cam.current.s,
-        mid: toWorld({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }),
-      };
+    if (pointers.current.size > 1) {
+      const g = gesture.current;
+      if (g?.kind !== "pinch") startPinch([...pointers.current.keys()].slice(-2) as [number, number]);
       return;
     }
     const m = mine();
-    if (!m) {
+    if (!m || !e.isPrimary) {
       gesture.current = { kind: "pan" };
       return;
     }
     if (m.mode === "roll" && m.shot === "brake") return send("brake");
     if (m.mode === "roll" && m.shot === "jump") return send("hop");
     if (targetRef.current && m.mode === "aim") {
-      gesture.current = { kind: "target" };
+      gesture.current = { kind: "target", id: e.pointerId };
       targetAt.current = toWorld(p);
       return;
     }
     const turnOk = !roundRef.current?.turns || roundRef.current.turn === meRef.current;
-    gesture.current = canShoot(m) && turnOk && !e.shiftKey && e.button !== 2 ? { kind: "aim", start: p } : { kind: "pan" };
+    gesture.current = canShoot(m) && turnOk && !e.shiftKey && e.button !== 2 ? { kind: "aim", id: e.pointerId, start: p } : { kind: "pan" };
   };
   const move = (e: RPointerEvent) => {
     const prev = pointers.current.get(e.pointerId);
@@ -215,8 +239,8 @@ export default function GolfWorld({ course: COURSE, hole, round }: { course: Cou
     const g = gesture.current;
     const m = mine();
     if (!g) return;
-    if (g.kind === "target") targetAt.current = toWorld(p);
-    else if (g.kind === "aim" && g.start && m) {
+    if (g.kind === "target" && g.id === e.pointerId) targetAt.current = toWorld(p);
+    else if (g.kind === "aim" && g.id === e.pointerId && m) {
       const dx = g.start.x - p.x,
         dy = g.start.y - p.y;
       const pull = Math.hypot(dx, dy);
@@ -231,34 +255,64 @@ export default function GolfWorld({ course: COURSE, hole, round }: { course: Cou
       cam.current.x -= (p.x - prev.x) / cam.current.s;
       cam.current.y -= (p.y - prev.y) / cam.current.s;
       box.current.panned = performance.now();
-    } else if (g.kind === "pinch" && pointers.current.size === 2 && box.current.big) {
-      const [a, b] = [...pointers.current.values()];
+    } else if (g.kind === "pinch" && g.ids.includes(e.pointerId) && box.current.big) {
+      const [a, b] = g.ids.map((id) => pointers.current.get(id)!);
       const bx = box.current;
-      cam.current.s = Math.max(bx.fit, Math.min(bx.play * 2, g.s0! * (Math.hypot(a.x - b.x, a.y - b.y) / g.d0!)));
+      cam.current.s = Math.max(bx.fit, Math.min(bx.play * 2, g.s0 * (Math.hypot(a.x - b.x, a.y - b.y) / g.d0)));
       const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-      cam.current.x = g.mid!.x - (mid.x - cam.current.ox) / cam.current.s;
-      cam.current.y = g.mid!.y - (mid.y - cam.current.oy) / cam.current.s;
+      cam.current.x = g.mid.x - (mid.x - cam.current.ox) / cam.current.s;
+      cam.current.y = g.mid.y - (mid.y - cam.current.oy) / cam.current.s;
       bx.panned = performance.now();
     }
   };
-  const up = (e: RPointerEvent) => {
-    pointers.current.delete(e.pointerId);
+  const lifted = (id: number) => {
+    pointers.current.delete(id);
     const g = gesture.current;
-    if (g?.kind === "aim" && aim.current && aim.current.power > 0.01) {
-      send("shot", { a: aim.current.angle, p: aim.current.power });
-      box.current.panned = 0;
-      if (overviewRef.current) setOverview(false);
+    const left = pointers.current.size;
+    if (left === 0) gesture.current = null;
+    else if (g?.kind === "pinch" && g.ids.includes(id)) {
+      if (left > 1) startPinch([...pointers.current.keys()].slice(-2) as [number, number]);
+      else gesture.current = { kind: "pan" };
     }
-    if (g?.kind === "aim") aim.current = null;
-    if (g?.kind === "target" && targetRef.current && targetAt.current) {
+  };
+  const release = (e: { pointerId: number }) => {
+    const g = gesture.current;
+    if (g?.kind === "aim" && g.id === e.pointerId) aim.current = null;
+    if (g?.kind === "target" && g.id === e.pointerId) targetAt.current = null;
+    lifted(e.pointerId);
+  };
+  const up = (e: RPointerEvent) => {
+    const g = gesture.current;
+    if (g?.kind === "aim" && g.id === e.pointerId) {
+      if (aim.current && aim.current.power > 0.01) {
+        send("shot", { a: aim.current.angle, p: aim.current.power });
+        box.current.panned = 0;
+        if (overviewRef.current) setOverview(false);
+      }
+      aim.current = null;
+    }
+    if (g?.kind === "target" && g.id === e.pointerId && targetRef.current && targetAt.current) {
       send("fire", { i: targetRef.current.i, ...targetAt.current });
       if (targetRef.current.kind === "mine") sound.knock(0.5);
       targetAt.current = null;
       setTarget(null);
     }
-    if (pointers.current.size === 0) gesture.current = null;
-    else if (g?.kind === "pinch") gesture.current = { kind: "pan" };
+    lifted(e.pointerId);
   };
+  const offBoard = useEffectEvent((e: PointerEvent) => {
+    if (e.type === "pointerdown") {
+      const g = gesture.current;
+      if (e.target === cv.current || (g?.kind !== "aim" && g?.kind !== "target")) return;
+      aim.current = null;
+      targetAt.current = null;
+      gesture.current = { kind: "pan" };
+    } else if (pointers.current.has(e.pointerId)) release(e);
+  });
+  useEffect(() => {
+    const kinds = ["pointerdown", "pointerup", "pointercancel"] as const;
+    kinds.forEach((k) => window.addEventListener(k, offBoard));
+    return () => kinds.forEach((k) => window.removeEventListener(k, offBoard));
+  }, []);
   useEffect(() => {
     const el = cv.current!;
     const wheel = (e: WheelEvent) => {
@@ -297,7 +351,7 @@ export default function GolfWorld({ course: COURSE, hole, round }: { course: Cou
         onPointerDown={down}
         onPointerMove={move}
         onPointerUp={up}
-        onPointerCancel={up}
+        onPointerCancel={release}
         aria-label={
           round
             ? `${COURSE.name}, hole ${round.number} of ${round.total}`
@@ -313,6 +367,7 @@ export default function GolfWorld({ course: COURSE, hole, round }: { course: Cou
       ) : (
         <TopBar ref={top} course={COURSE} hole={hole} others={others} hud={hud} onBack={goBack} />
       )}
+      {COURSE.wind && <WindVane wind={COURSE.wind} lowered={!!target || !!round?.banner} />}
       <TargetHint target={target} onCancel={() => setTarget(null)} />
       {round?.banner && (
         <div className={cn("absolute inset-x-0 top-[calc(var(--safe-top)+92px)] z-20 flex justify-center", BESIDE_RAIL)}>

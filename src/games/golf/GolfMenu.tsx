@@ -8,7 +8,9 @@ import type { GolfState } from "../../../convex/golf/round";
 import { GameMenu } from "@/components/GameMenu";
 import { ResignButton } from "@/components/match";
 import { Button } from "@/components/ui/button";
+import { Group, SectionTitle } from "@/components/parts";
 import { Scorecard } from "./Scorecard";
+import { ITEMS, itemsIn } from "./items";
 import { golfRules } from "./rules";
 
 export function GolfMenu({
@@ -49,7 +51,32 @@ export function GolfMenu({
     >
       <Scorecard match={match} st={st} meId={meId} />
       <SeedRow match={match} />
+      <ItemGuide match={match} />
     </GameMenu>
+  );
+}
+
+function ItemGuide({ match }: { match: MatchView }) {
+  const items = itemsIn(settingsOf(match.mode, match.settings));
+  if (items.length === 0) return null;
+  return (
+    <section aria-label="Items" className="pt-6">
+      <SectionTitle className="pb-2">Items</SectionTitle>
+      <Group className="bg-muted/50">
+        {items.map((p) => {
+          const { icon: Ico, name, does } = ITEMS[p];
+          return (
+            <div key={p} className="flex min-h-12 items-center gap-3 px-3 py-2">
+              <Ico size={22} weight="bold" className="shrink-0" />
+              <span className="min-w-0 flex-1 text-callout">
+                <span className="font-semibold">{name}</span>
+                <span className="block text-footnote text-muted-foreground">{does}</span>
+              </span>
+            </div>
+          );
+        })}
+      </Group>
+    </section>
   );
 }
 

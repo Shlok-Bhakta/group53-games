@@ -138,6 +138,12 @@ await admin.mutation(anyApi.testing.unoMoveAs, {
   action: { kind: "play", card: "wW10", color: "b" },
 });
 
+const cid = await admin.mutation(anyApi.testing.openLobbyAs, { userId: a.userId, mode: "crunch:classic" });
+for (const p of four.slice(1)) await p.client.mutation(anyApi.matches.join, { id: cid });
+await a.client.mutation(anyApi.matches.startGame, { id: cid });
+for (let sprint = 0; sprint < 2; sprint++) await admin.mutation(anyApi.testing.crunchBots, { id: cid, userIds: four.map((p) => p.userId) });
+await admin.mutation(anyApi.testing.crunchBots, { id: cid, userIds: [c.userId, s4.userId] });
+
 const day = Date.parse("2026-10-30T08:00:00Z");
 const walk = (base, k) =>
   Array.from({ length: 16 * 60 }, (_, i) => [
@@ -247,6 +253,19 @@ try {
   const htmlW = await (await fetch(`http://127.0.0.1:8788/wordle/${wid}`)).text();
   const imgW = htmlW.match(/og\/match\/[a-z0-9]+\.png\?v=[a-z0-9]+/)[0];
   writeFileSync("e2e/.state/og-wordle-match.png", Buffer.from(await (await fetch(`http://127.0.0.1:8788/${imgW}`)).arrayBuffer()));
+  const htmlC = await (await fetch(`http://127.0.0.1:8788/crunch/${cid}`)).text();
+  console.log(
+    htmlC
+      .split("\n")
+      .filter((l) => /og:(title|description)"/.test(l))
+      .join("\n"),
+  );
+  const imgC = htmlC.match(/og\/match\/[a-z0-9]+\.png\?v=[a-z0-9]+/)[0];
+  writeFileSync("e2e/.state/og-crunch-match.png", Buffer.from(await (await fetch(`http://127.0.0.1:8788/${imgC}`)).arrayBuffer()));
+  writeFileSync(
+    "e2e/.state/og-crunch-page.png",
+    Buffer.from(await (await fetch("http://127.0.0.1:8788/og/image/crunch.png")).arrayBuffer()),
+  );
   writeFileSync(
     "e2e/.state/og-landlord.png",
     Buffer.from(await (await fetch("http://127.0.0.1:8788/og/image/landlord.png")).arrayBuffer()),

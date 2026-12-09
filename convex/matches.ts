@@ -15,6 +15,7 @@ import {
   modeDef,
   modePath,
   reasonOf,
+  retiredMode,
   settingsOf,
   withSeeds,
   type ModeKey,
@@ -217,7 +218,11 @@ export const expireLobby = internalMutation({
   },
 });
 
-async function create(ctx: MutationCtx, userId: Id<"users">, mode: ModeKey, invited: Id<"users">[], settings?: Settings) {
+function refuseRetired(mode: string) {
+  if (retiredMode(mode)) throw new Error(`${modeDef(mode as ModeKey).title} is retired.`);
+}
+
+export async function create(ctx: MutationCtx, userId: Id<"users">, mode: ModeKey, invited: Id<"users">[], settings?: Settings) {
   const now = Date.now();
   const changed = changedSettings(mode, withSeeds(mode, settings));
   const leavesSeatsForCrew = invited.length > 0 && invited.length < MODES[mode].players - 1;
@@ -276,6 +281,7 @@ export const queue = mutation({
   handler: async (ctx, { mode, settings }) => {
     const userId = await requireUser(ctx);
     if (!isMode(mode)) throw new Error("Unknown mode.");
+    refuseRetired(mode);
     const waiting = await ctx.db
       .query("matches")
       .withIndex("by_mode_status", (q) => q.eq("mode", mode).eq("status", "waiting"))
@@ -311,6 +317,7 @@ export const challenge = mutation({
   handler: async (ctx, { mode, opponent, opponents, settings }) => {
     const userId = await requireUser(ctx);
     if (!isMode(mode)) throw new Error("Unknown mode.");
+    refuseRetired(mode);
     const invited = [...new Set([...(opponents ?? []), ...(opponent ? [opponent] : [])])];
     if (invited.length === 0) throw new Error("Pick someone to challenge.");
     if (invited.includes(userId)) throw new Error("You can't challenge yourself.");
@@ -421,7 +428,8 @@ export const leave = mutation({
   handler: async (ctx, { id }) => {
     const userId = await requireUser(ctx);
     const match = await loadMatch(ctx, id);
-    if (match.status !== "waiting" || !isPlayer(match, userId)) return;
+    if (match.status !== "waiting") return !isPlayer(match, userId);
+    if (!isPlayer(match, userId)) return true;
     if (match.createdBy === userId) throw new Error("Cancel the game instead.");
     const invited = match.invited.filter((x) => x !== userId);
     await ctx.db.patch(id, {
@@ -430,6 +438,7 @@ export const leave = mutation({
       openSeats: match.invited.length > 0 ? true : match.openSeats,
       lastActivityAt: Date.now(),
     });
+    return true;
   },
 });
 
@@ -492,6 +501,7 @@ export const offerDraw = mutation({
     const match = await loadMatch(ctx, id);
     if (match.status !== "active" || !isPlayer(match, userId)) throw new Error("You're not in an active game here.");
     if (!allowsDraws(match.mode)) throw new Error("There are no draws in this game.");
+    if (match.drawOffer === userId) return;
     if (match.drawOffer && match.drawOffer !== userId) {
       await finish(ctx, match, { winners: [], draw: true, reason: "agreement" });
       return;
@@ -527,6 +537,7 @@ export const rematch = mutation({
     const userId = await requireUser(ctx);
     const match = await loadMatch(ctx, id);
     if (match.status !== "finished" || !isPlayer(match, userId)) throw new Error("You can only rematch a game you just played.");
+    refuseRetired(match.mode);
     const offer = match.rematch;
     if (offer?.status === "accepted") return offer.matchId!;
     const live = offer?.status === "pending" && Date.now() - offer.at < REMATCH_TTL_MS;
@@ -570,10 +581,11 @@ export const answerRematch = mutation({
 });
 
 export const get = query({
-  args: { id: v.id("matches") },
-  handler: async (ctx, { id }) => {
+  args: { id: v.string() },
+  handler: async (ctx, args) => {
     if ((await getAuthUserId(ctx)) === null) return null;
-    const match = await ctx.db.get(id);
+    const id = ctx.db.normalizeId("matches", args.id);
+    const match = id && (await ctx.db.get(id));
     return match ? await withPeople(ctx, match) : null;
   },
 });
@@ -634,6 +646,21 @@ export const attention = query({
   },
 });
 
+const FINISHED_SHOWS_MS = 3 * 24 * 60 * 60 * 1000;
+const endUnseen = (m: Doc<"matches">, userId: Id<"users">, now: number) =>
+  isPlayer(m, userId) && !m.endSeen?.includes(userId) && (m.endedAt ?? 0) > now - FINISHED_SHOWS_MS;
+
+export const sawEnd = mutation({
+  args: { id: v.id("matches") },
+  handler: async (ctx, { id }) => {
+    const userId = await requireUser(ctx);
+    const match = await ctx.db.get(id);
+    if (!match || match.status !== "finished" || !isPlayer(match, userId) || match.endSeen?.includes(userId)) return null;
+    await ctx.db.patch(id, { endSeen: [...(match.endSeen ?? []), userId] });
+    return null;
+  },
+});
+
 export const inbox = query({
   args: {},
   handler: async (ctx) => {
@@ -647,6 +674,11 @@ export const inbox = query({
       .query("matches")
       .withIndex("by_status", (q) => q.eq("status", "waiting"))
       .collect();
+    const finished = await ctx.db
+      .query("matches")
+      .withIndex("by_status", (q) => q.eq("status", "finished"))
+      .collect();
+    const now = Date.now();
     const views = async (ms: Doc<"matches">[]) =>
       Promise.all(ms.sort((a, b) => b.lastActivityAt - a.lastActivityAt).map((m) => withPeople(ctx, m)));
     const mineActive = active.filter((m) => isPlayer(m, userId));
@@ -659,6 +691,7 @@ export const inbox = query({
       open: await views(waiting.filter((m) => !m.invited.includes(userId) && canJoin(m, userId))),
       waiting: await views(waiting.filter((m) => isPlayer(m, userId))),
       watch: await views(active.filter((m) => !isPlayer(m, userId))),
+      ended: (await views(finished.filter((m) => endUnseen(m, userId, now)))).sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0)),
     };
   },
 });

@@ -96,8 +96,8 @@ export const HEXHAVEN = {
 };
 
 export const GOLF = {
-  grass: { ice: "#86aec2", hills: "#5c9a4b" },
-  mow: { ice: "#91b7c9", hills: "#67a455" },
+  grass: { ice: "#86aec2", hills: "#5c9a4b", desert: "#b9744c" },
+  mow: { ice: "#91b7c9", hills: "#67a455", desert: "#c17e55" },
   railShadow: "inset 0 0 0 14px #ece4d0, 0 18px 40px rgba(0,0,0,0.4)",
   cup: "#1d2a1a",
   ink: "#fbf9f3",
@@ -123,4 +123,17 @@ export const UNO = {
   cardShadow: "0 6px 14px rgba(0,0,0,0.4)",
   pill: "rgba(0,0,0,0.3)",
   hit: "#e0473f",
+};
+
+export const CRUNCH = {
+  board: "#141a24",
+  track: "#242d3c",
+  ink: "#eef3f8",
+  muted: "#8b98ac",
+  pip: "#2b3546",
+  pipDone: "#6f7f96",
+  shipped: "#5fae57",
+  shippedInk: "#10210f",
+  working: "#56657d",
+  unknownSeat: "#9aa0a6",
 };
