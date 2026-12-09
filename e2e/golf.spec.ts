@@ -73,7 +73,7 @@ test("Golf has a card on Games, and Play opens the courses and the open world", 
   await page.getByRole("link", { name: "Play Golf" }).click();
   await expect(page).toHaveURL(/\/golf$/);
   await expect(page.getByRole("region", { name: "Async" }).getByRole("link")).toHaveText([/Turn-based/, /Marathon/]);
-  await expect(page.getByRole("region", { name: "Real-time" }).getByRole("link", { name: /^Real-time/ })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Real-time" }).getByRole("link")).toHaveText([/Live/]);
   await page.getByRole("link", { name: /Practice holes/ }).click();
   await expect(page).toHaveURL(/\/golf\/practice$/);
   await expect(page.getByRole("heading", { name: "Bumper Plains" })).toBeVisible();

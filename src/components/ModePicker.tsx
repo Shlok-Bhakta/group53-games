@@ -46,10 +46,10 @@ export function ModePicker({ game, art, badge, rating }: Props) {
       </div>
     );
   }
+  const titled = groups.some(({ modes }) => new Set(modes.map(seatLabel)).size < modes.length);
   return (
     <div className="flex flex-col gap-6">
       {groups.map(({ kind, modes }, gi) => {
-        const titled = new Set(modes.map(seatLabel)).size < modes.length;
         return (
           <section key={kind} aria-label={KINDS[kind].title} className="flex flex-col gap-2.5">
             <h2 className="flex items-center gap-2 px-1 font-display text-heading [&_svg]:size-[18px] [&_svg]:text-primary">
