@@ -225,6 +225,7 @@ function Cave({ view, meId, crew }: { view: View; meId: Id<"users">; crew: Crew 
   }, [walkTo, view.floor.seed, view.floor.n]);
 
   const foe = me.fighting ? view.enemies.find((e) => e.id === me.fighting) : undefined;
+  const myLastRoll = view.events.find((e) => e.kind === "roll" && e.userId === meId)?.id ?? "";
   const lastRound = foe ? view.events.find((e) => e.kind === "roll" && e.userId === meId && e.x === foe.x && e.y === foe.y) : undefined;
 
   return (
@@ -236,6 +237,7 @@ function Cave({ view, meId, crew }: { view: View; meId: Id<"users">; crew: Crew 
       data-gl={glFailed ? "off" : "on"}
       data-booted={booted || glFailed ? "yes" : "no"}
       data-fighting={foe ? "yes" : "no"}
+      data-last-roll={myLastRoll}
       data-hp={me.hp}
       data-gold={me.gold}
       data-x={me.x}

@@ -66,19 +66,9 @@ test.describe("cungeon drawler", () => {
     await expect(fight).toBeVisible();
 
     for (let round = 0; round < 12 && (await stage.getAttribute("data-fighting")) === "yes"; round++) {
-      const roll = fight.getByRole("button", { name: "Roll" });
-      await expect(roll).toBeEnabled();
-      const before = await fight.locator("[data-round]").getAttribute("data-round");
-      await roll.click();
-      await expect
-        .poll(
-          async () =>
-            (await stage.getAttribute("data-fighting")) === "no" ||
-            (await fight.locator("[data-round]").getAttribute("data-round")) !== before,
-        )
-        .toBe(true);
-      if ((await stage.getAttribute("data-fighting")) === "yes")
-        await expect(fight.locator("[data-round]")).not.toHaveAttribute("data-round", "");
+      const before = await stage.getAttribute("data-last-roll");
+      await fight.getByRole("button", { name: "Roll" }).click();
+      await expect(stage).not.toHaveAttribute("data-last-roll", before ?? "");
     }
     await expect(stage).toHaveAttribute("data-fighting", "no");
   });
