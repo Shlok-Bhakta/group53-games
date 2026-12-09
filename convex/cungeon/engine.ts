@@ -360,6 +360,18 @@ export function plan(f: Floor, from: Spot, to: Spot, blockers: readonly Spot[], 
   return { path, engaged: null };
 }
 
+const AIM_REACH = 2;
+
+export function aimFor(f: Floor, from: Spot, tap: Spot, blockers: readonly Spot[], foes: readonly Spot[]): Spot | null {
+  if (plan(f, from, tap, blockers, foes)) return tap;
+  const near: Spot[] = [];
+  for (let dy = -AIM_REACH; dy <= AIM_REACH; dy++)
+    for (let dx = -AIM_REACH; dx <= AIM_REACH; dx++) if (dx || dy) near.push({ x: tap.x + dx, y: tap.y + dy });
+  const gap = (s: Spot) => (s.x - tap.x) * (s.x - tap.x) + (s.y - tap.y) * (s.y - tap.y);
+  near.sort((a, b) => gap(a) - gap(b));
+  return near.find((s) => isFloor(f, s.x, s.y) && plan(f, from, s, blockers, foes)) ?? null;
+}
+
 function engagedAt(at: Spot, foes: readonly Spot[], target: Spot) {
   const aimed = foes.findIndex((e) => e.x === target.x && e.y === target.y && adjacent(e, at));
   if (aimed >= 0) return aimed;

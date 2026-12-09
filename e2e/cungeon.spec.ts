@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
-import { buildFloor, campSpots } from "../convex/cungeon/engine";
-import { createPlayer, expect, ready, test } from "./fixtures";
+import { aimFor, buildFloor, campSpots, isFloor } from "../convex/cungeon/engine";
+import { createPlayer, expect, holdsStill, ready, test } from "./fixtures";
 import { expectFitsScreen, rotate } from "./landscape";
 
 type Hook = {
@@ -18,6 +18,25 @@ async function intoCave(page: Page) {
   await expect(page.locator("[data-cungeon]")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Floor 1", level: 1 })).toBeVisible();
   await expect.poll(() => page.evaluate(() => typeof (window as unknown as Partial<HookWindow>).__cungeon)).toBe("object");
+}
+
+async function restingX(page: Page, label: string) {
+  let last = Number.NaN;
+  await expect
+    .poll(
+      async () => {
+        const x = await page.evaluate(async (sel) => {
+          for (let i = 0; i < 10; i++) await new Promise(requestAnimationFrame);
+          return document.querySelector(sel)!.getBoundingClientRect().x;
+        }, label);
+        const still = Math.abs(x - last) < 0.02;
+        last = x;
+        return still;
+      },
+      { message: "the view comes to rest" },
+    )
+    .toBe(true);
+  return last;
 }
 
 const seedOn = (page: Page) => page.evaluate(() => (window as unknown as HookWindow).__cungeon.floor().seed);
@@ -73,6 +92,50 @@ test.describe("cungeon drawler", () => {
     await expect(stage).toHaveAttribute("data-fighting", "no");
   });
 
+  test("dragging the view moves the cave with your finger pixel for pixel, not in jumps", async ({ phones }) => {
+    const player = await createPlayer("Shlok");
+    const page = await phones.open({ player, push: "on" });
+    await intoCave(page);
+    const label = `[data-follow="p:${player.userId}"]`;
+    const box = (await page.locator("[data-cungeon]").boundingBox())!;
+    let x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    for (let i = 0; i < 6; i++) await page.mouse.move((x += 5), y);
+    let was = await restingX(page, label);
+    for (let i = 0; i < 4; i++) {
+      await page.mouse.move((x += 1), y);
+      const now = await restingX(page, label);
+      expect(now - was, `a 1px drag moves the cave 1px (step ${i})`).toBeGreaterThan(0.6);
+      expect(now - was, `a 1px drag moves the cave 1px (step ${i})`).toBeLessThan(1.4);
+      was = now;
+    }
+    await page.mouse.up();
+  });
+
+  test("tapping rock beside the floor walks to the floor next to it, with no error", async ({ phones }) => {
+    const page = await phones.open({ player: await createPlayer("Shlok"), push: "on" });
+    await intoCave(page);
+    const stage = page.locator("[data-cungeon]");
+    const at = { x: Number(await stage.getAttribute("data-x")), y: Number(await stage.getAttribute("data-y")) };
+    const f = buildFloor(await seedOn(page));
+    const blockers = [...f.chests, f.fire];
+    let rock = null;
+    for (let r = 1; r < 8 && !rock; r++)
+      for (let dy = -r; dy <= r && !rock; dy++)
+        for (let dx = -r; dx <= r && !rock; dx++) {
+          const s = { x: at.x + dx, y: at.y + dy };
+          if (!isFloor(f, s.x, s.y) && isFloor(f, s.x, s.y + 1) && !(s.x === at.x && s.y + 1 === at.y)) rock = s;
+        }
+    expect(rock, "a rock tile next to the floor near camp").not.toBeNull();
+    const aim = aimFor(f, at, rock!, blockers, f.enemies)!;
+    await moveTo(page, rock!.x, rock!.y);
+    await expect(stage).toHaveAttribute("data-x", String(aim.x));
+    await expect(stage).toHaveAttribute("data-y", String(aim.y));
+    await expect(page.getByText(/hiccuped|can't get there/)).toHaveCount(0);
+  });
+
   test("fits a phone turned sideways, menu included", async ({ phones }) => {
     const page = await phones.open({ player: await createPlayer("Shlok"), push: "on" });
     await intoCave(page);
@@ -80,6 +143,7 @@ test.describe("cungeon drawler", () => {
     await expectFitsScreen(page);
     await page.getByRole("button", { name: "Menu" }).click();
     await expect(page.getByRole("region", { name: "Hauls" })).toBeVisible();
+    await holdsStill(page);
     await expectFitsScreen(page);
   });
 });
