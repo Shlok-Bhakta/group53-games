@@ -28,6 +28,8 @@ export type ChessReview = {
   total: number;
 };
 
+const RENUDGE_MS = 150_000;
+
 export function useReview(match: MatchView): ChessReview | null {
   const finished = match.mode === "chess:classic" && match.status === "finished";
   const lans = useMemo(() => (match.state as ClassicState).moves.map((m) => m.lan), [match.state]);
@@ -39,6 +41,12 @@ export function useReview(match: MatchView): ChessReview | null {
     asked.current = match._id;
     void request({ id: match._id }).catch(() => {});
   }, [finished, lans.length, data, match._id, request]);
+  const running = data?.status === "running";
+  useEffect(() => {
+    if (!running) return;
+    const nudge = setInterval(() => void request({ id: match._id }).catch(() => {}), RENUDGE_MS);
+    return () => clearInterval(nudge);
+  }, [running, match._id, request]);
   return useMemo(() => {
     if (!data) return null;
     return {

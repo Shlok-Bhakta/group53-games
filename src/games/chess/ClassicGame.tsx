@@ -171,17 +171,16 @@ export function ClassicGame({
   const moveList = <MoveList moves={sans} history={history} verdicts={verdicts} />;
   const finishedDock =
     match.status === "finished" && state.moves.length > 0 ? (
-      inReview ? (
-        <ReviewDock chess={chessReview} match={match} sans={sans} history={history} onClose={() => setReviewing(null)} />
-      ) : (
-        <>
+      <>
+        {inReview && <ReviewDock chess={chessReview} match={match} sans={sans} history={history} onClose={() => setReviewing(null)} />}
+        <div hidden={inReview}>
           {dock()}
           <div className="mt-2.5 grid grid-cols-[1fr_auto] gap-2.5">
             <ReviewButton onOpen={() => setReviewing(match._id)} />
             <CopyPgn match={match} review={chessReview} />
           </div>
-        </>
-      )
+        </div>
+      </>
     ) : null;
 
   return (

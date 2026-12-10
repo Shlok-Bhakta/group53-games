@@ -1,4 +1,7 @@
-import Stockfish from "../../public/stockfish/engine.js";
+import loadStockfish from "../../public/stockfish/engine.js";
+import type { default as StockfishFactory, StockfishModule } from "../../public/stockfish/engine.d.ts";
+
+const Stockfish: typeof StockfishFactory = loadStockfish;
 import { parseSearch, type Eval } from "./review";
 
 export const STOCKFISH_WASM_URL = "https://unpkg.com/stockfish@18.0.8/bin/stockfish-18-lite-single.wasm";
@@ -14,7 +17,7 @@ export type Engine = { analyse: (fen: string, ply: number, depth: number) => Pro
 export async function startEngine(wasm: ArrayBuffer): Promise<Engine> {
   let lines: string[] = [];
   let waiting: { done: RegExp; resolve: () => void } | null = null;
-  const engine = await Stockfish({
+  const engine: StockfishModule = await Stockfish({
     locateFile: (file) => file,
     instantiateWasm: (imports, done) => {
       void WebAssembly.instantiate(wasm, imports).then((r) => done(r.instance, r.module));

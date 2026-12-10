@@ -99,6 +99,7 @@ describe("PGN", () => {
         '[Event "Group 53 Classic"]',
         '[Site "https://group53.shlokbhakta.dev/chess/abc"]',
         '[Date "2026.12.09"]',
+        '[Round "-"]',
         `[White "Shlok 'the goat'"]`,
         '[Black "Chris"]',
         '[Result "0-1"]',

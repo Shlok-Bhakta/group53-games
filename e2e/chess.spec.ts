@@ -276,6 +276,8 @@ test.describe("chess", () => {
 
     await resign(white);
     await expect(white.getByRole("heading", { name: "You lost" })).toBeVisible();
+    await black.getByRole("button", { name: "Rematch" }).click();
+    await expect(white.getByText("Chris wants a rematch")).toBeVisible();
     await white.getByRole("button", { name: "Game review" }).click();
     const review = white.getByRole("region", { name: "Game review" });
     await expect(review.getByRole("slider", { name: "Evaluation graph" })).toBeVisible();
@@ -301,6 +303,7 @@ test.describe("chess", () => {
 
     await review.getByRole("button", { name: "Result" }).click();
     await expect(white.getByRole("heading", { name: "You lost" })).toBeAttached();
+    await expect(white.getByText("Chris wants a rematch"), "looking at the review doesn't turn the rematch down").toBeVisible();
 
     await white.context().grantPermissions(["clipboard-read", "clipboard-write"]);
     await white.getByRole("button", { name: "PGN", exact: true }).click();

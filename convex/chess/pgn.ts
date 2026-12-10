@@ -30,6 +30,7 @@ export function pgnOf(game: PgnGame): string {
     ["Event", "Group 53 Classic"],
     ["Site", game.site],
     ["Date", date],
+    ["Round", "-"],
     ["White", game.white],
     ["Black", game.black],
     ["Result", result],
