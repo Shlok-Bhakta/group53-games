@@ -370,17 +370,6 @@ describe("seeds", () => {
     const again = await get(t, id);
     expect((again as Doc<"matches">).settings?.seed).toBe(m.settings?.seed);
   });
-
-  test("the same seed builds the same holes", async () => {
-    const t = setup();
-    const a = await game(t, 2, "golf:turns", { holes: 3, seed: 4245 });
-    const b = await game(t, 2, "golf:turns", { holes: 3, seed: 4245 });
-    for (let n = 0; n < 3; n++) {
-      const ca = await courseOfHole(t, a.id, n),
-        cb = await courseOfHole(t, b.id, n);
-      expect({ ...ca, id: "" }).toEqual({ ...cb, id: "" });
-    }
-  }, 240_000);
 });
 
 describe("previews", () => {

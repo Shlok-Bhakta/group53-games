@@ -3,7 +3,7 @@ import { cpSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } fr
 import os from "node:os";
 import path from "node:path";
 import { APP_PORT, appUrl, buildApp, hostOf, startBackend, stopBackend, stopRunning, waitForUrl } from "./backend.mjs";
-import { describe, scope, specsFor } from "./scope.mjs";
+import { describeE2e, scope, specsFor } from "../scripts/scope.mjs";
 import { LAST_TIMINGS, parseShard, planShards, readJson, testsFor, TIMINGS, writeTestList } from "./shards.mjs";
 
 const LOCK = "/tmp/group53-e2e.lock";
@@ -53,7 +53,7 @@ function chooseSpecs() {
   }
   const decision = scope();
   const specs = specsFor(decision);
-  console.log(describe(decision, specs ?? []));
+  console.log(describeE2e(decision, specs ?? []));
   if (specs === null) return [];
   return specs.length ? specs : null;
 }

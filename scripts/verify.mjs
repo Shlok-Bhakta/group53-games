@@ -1,6 +1,7 @@
-import { spawnSync, execFileSync } from "node:child_process";
+import { spawn, spawnSync, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { scope, sidecarInScope } from "./scope.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 process.chdir(ROOT);
@@ -27,15 +28,25 @@ const sidecar = has("cargo")
       ],
     ];
 
+const CACHE = "node_modules/.cache";
+
 const STEPS = [
-  { key: "format", title: "Formatting", run: ["npx", ["prettier", "--check", "--log-level", "warn", "."]] },
-  { key: "lint", title: "Lint rules", run: ["npx", ["eslint", ".", "--max-warnings", "0"]] },
+  {
+    key: "format",
+    title: "Formatting",
+    run: ["npx", ["prettier", "--check", "--log-level", "warn", "--cache", "--cache-location", `${CACHE}/prettier`, "."]],
+  },
+  {
+    key: "lint",
+    title: "Lint rules",
+    run: ["npx", ["eslint", ".", "--max-warnings", "0", "--cache", "--cache-strategy", "content", "--cache-location", `${CACHE}/eslint/`]],
+  },
   { key: "dead", title: "Dead code", run: ["npx", ["knip"]] },
   { key: "types", title: "Typecheck", run: ["npx", ["tsc", "-b"]] },
-  { key: "unit", title: "Unit tests and simulations", needs: ["bun"], run: ["npx", ["vitest", "run"]] },
+  { key: "unit", title: "Unit tests and simulations", needs: ["bun"], run: ["node", ["scripts/unit.mjs"]] },
   { key: "build", title: "Build", run: ["npx", ["vite", "build"]] },
-  { key: "sidecar", title: "Stonks sidecar", run: sidecar },
-  { key: "e2e", title: "End-to-end on phones (portrait and landscape)", needs: ["docker"], run: ["node", ["e2e/run.mjs"]] },
+  { key: "sidecar", title: "Stonks sidecar", run: sidecar, inScope: sidecarInScope },
+  { key: "e2e", title: "End-to-end on phones (portrait and landscape)", needs: ["docker"], run: ["node", ["e2e/run.mjs"]], last: true },
 ];
 
 const args = process.argv.slice(2);
@@ -57,8 +68,10 @@ const tree = git("rev-parse", "HEAD^{tree}");
 const bold = (s) => `\x1b[1m${s}\x1b[0m`;
 const red = (s) => `\x1b[31m${s}\x1b[0m`;
 const green = (s) => `\x1b[32m${s}\x1b[0m`;
+const dim = (s) => `\x1b[2m${s}\x1b[0m`;
 
 const started = Date.now();
+const seconds = (since) => Math.round((Date.now() - since) / 1000);
 const unchanged = () => git("rev-parse", "HEAD^{tree}") === tree && (git("status", "--porcelain") === "") === clean;
 const stopIfChanged = () => {
   if (unchanged()) return;
@@ -68,14 +81,52 @@ const stopIfChanged = () => {
   process.exit(1);
 };
 
-for (const [i, step] of steps.entries()) {
+const missing = steps.flatMap((s) => (s.needs ?? []).filter((b) => !has(b)).map((b) => `${s.title} needs ${b}`));
+if (missing.length) {
+  console.error(red(`\n${missing.join("\n")}\nInstall it and run again; nothing is skipped.`));
+  process.exit(1);
+}
+
+const decision = steps.some((s) => s.inScope) ? scope() : null;
+
+function runCaptured(step) {
+  const t = Date.now();
+  return new Promise((resolve) => {
+    const [cmd, cmdArgs] = step.run;
+    const child = spawn(cmd, cmdArgs, { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, FORCE_COLOR: "1" } });
+    const out = [];
+    child.stdout.on("data", (c) => out.push(c));
+    child.stderr.on("data", (c) => out.push(c));
+    child.on("close", (code) => resolve({ step, code: code ?? 1, output: Buffer.concat(out).toString(), seconds: seconds(t) }));
+  });
+}
+
+function report({ step, code, output, seconds: s }) {
+  console.log(bold(`\n${step.title}`));
+  if (output.trim()) process.stdout.write(output.endsWith("\n") ? output : `${output}\n`);
+  console.log(code === 0 ? green(`✔ ${step.title} (${s}s)`) : red(`✘ ${step.title} failed (${s}s)`));
+}
+
+stopIfChanged();
+const together = steps.filter((s) => !s.last);
+const skipped = together.filter((s) => s.inScope && !s.inScope(decision));
+const running = together.filter((s) => !skipped.includes(s));
+if (running.length) console.log(bold(`Running ${running.map((s) => s.key).join(", ")} side by side...`));
+for (const s of skipped) console.log(dim(`${s.title}: skipped, nothing it tests changed.`));
+const results = await Promise.all(running.map((s) => runCaptured(s).then((r) => (report(r), r))));
+const failed = results.filter((r) => r.code !== 0);
+if (failed.length) {
+  console.error(
+    red(
+      `\n✘ ${failed.map((r) => r.step.title).join(", ")} failed. Fix it and run \`npm run verify\` again; every step has to pass before a push.`,
+    ),
+  );
+  process.exit(1);
+}
+
+for (const step of steps.filter((s) => s.last)) {
   stopIfChanged();
-  const missing = (step.needs ?? []).filter((b) => !has(b));
-  if (missing.length) {
-    console.error(red(`\n${step.title} needs ${missing.join(", ")} installed. Nothing is skipped: install it and run again.`));
-    process.exit(1);
-  }
-  console.log(bold(`\n[${i + 1}/${steps.length}] ${step.title}`));
+  console.log(bold(`\n${step.title}`));
   const t = Date.now();
   const [cmd, cmdArgs] = step.run;
   const result = spawnSync(cmd, cmdArgs, { stdio: "inherit", env: { ...process.env, FORCE_COLOR: "1" } });
@@ -83,10 +134,11 @@ for (const [i, step] of steps.entries()) {
     console.error(red(`\n✘ ${step.title} failed. Fix it and run \`npm run verify\` again; every step has to pass before a push.`));
     process.exit(result.status ?? 1);
   }
-  console.log(green(`✔ ${step.title} (${Math.round((Date.now() - t) / 1000)}s)`));
+  console.log(green(`✔ ${step.title} (${seconds(t)}s)`));
 }
 
-const total = Math.round((Date.now() - started) / 1000);
+stopIfChanged();
+const total = seconds(started);
 if (only) {
   console.log(green(`\n✔ ${steps.map((s) => s.key).join(", ")} passed in ${total}s. Partial runs don't count for a push.`));
 } else if (clean && unchanged()) {

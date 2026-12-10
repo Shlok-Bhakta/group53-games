@@ -1,7 +1,8 @@
 # Every PR and every push to main runs the same checks as `npm run verify` (scripts/verify.mjs), spread over many
 # machines so a run takes a couple of minutes. Nothing here deploys: whatever lands on main is deployed by the deployer
-# on kiwi, which pulls main from this public repo every minute (deploy/README.md). So main should only ever get commits
-# that passed these.
+# on kiwi, which pulls main from this public repo every minute (deploy/README.md).
+# Unit tests, e2e and the sidecar are scoped by scripts/scope.mjs to the games the change touches: a PR against its
+# base, a push to main against the commit main was on before. Run it by hand with `all` ticked to run everything.
 # Require these job names on main: check, sidecar, e2e. `check` and `e2e` only pass when every part under them did.
 name: CI
 
@@ -9,10 +10,19 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      all:
+        description: Run every test, not just the games that changed
+        type: boolean
+        default: true
 
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
+
+env:
+  SCOPE_ALL: ${{ github.event_name == 'workflow_dispatch' && inputs.all && '1' || '' }}
 
 jobs:
   checks:
@@ -52,14 +62,19 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - id: scope
+        run: node scripts/scope.mjs --github
+      - if: steps.scope.outputs.sidecar == 'true'
+        uses: dtolnay/rust-toolchain@stable
+      - if: steps.scope.outputs.sidecar == 'true'
+        uses: Swatinem/rust-cache@v2
         with:
           workspaces: stonks
-      - run: npm run verify -- --only=sidecar
+      - if: steps.scope.outputs.sidecar == 'true'
+        run: npm run verify -- --only=sidecar
 
-  # Each shard has its own throwaway backend. e2e/run.mjs splits the tests by e2e/timings.json so every shard takes
-  # about as long; `node e2e/shards.mjs plan 12` shows the split. Change the count here and in `name` together.
+  # Each shard has its own throwaway backend. e2e/run.mjs splits the tests in scope by e2e/timings.json so every shard
+  # takes about as long; `node e2e/shards.mjs plan 12` shows the split. Change the count here and in `name` together.
   e2e-shards:
     name: e2e ${{ matrix.shard }}/12
     runs-on: ubuntu-latest
@@ -72,38 +87,49 @@ jobs:
       PLAYWRIGHT_BROWSERS_PATH: "0"
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - id: scope
+        run: node scripts/scope.mjs --github
       # The throwaway Convex backend, pinned to kiwi's image (e2e/backend.mjs), pulled while the rest gets ready.
-      - run: nohup sh -c 'docker pull ghcr.io/convex/convex-backend@sha256:01aaebb72d7e9a32c82d183b3a25ffe15278f4dc656ecf30b21777691929d1ab; echo $? > /tmp/backend-pulled' > /tmp/backend-pull.log 2>&1 &
-      - uses: ./.github/actions/setup
-      - id: browsers
+      - if: steps.scope.outputs.e2e == 'true'
+        run: nohup sh -c 'docker pull ghcr.io/convex/convex-backend@sha256:01aaebb72d7e9a32c82d183b3a25ffe15278f4dc656ecf30b21777691929d1ab; echo $? > /tmp/backend-pulled' > /tmp/backend-pull.log 2>&1 &
+      - if: steps.scope.outputs.e2e == 'true'
+        uses: ./.github/actions/setup
+      - if: steps.scope.outputs.e2e == 'true'
+        id: browsers
         uses: actions/cache@v4
         with:
           path: node_modules/playwright-core/.local-browsers
           key: playwright-shell-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-      - if: steps.browsers.outputs.cache-hit != 'true'
+      - if: steps.scope.outputs.e2e == 'true' && steps.browsers.outputs.cache-hit != 'true'
         run: npx playwright install --with-deps chromium-headless-shell
       # A cached browser skips apt; the runner image already has Chrome's libraries, so this only installs them if not.
-      - if: steps.browsers.outputs.cache-hit == 'true'
+      - if: steps.scope.outputs.e2e == 'true' && steps.browsers.outputs.cache-hit == 'true'
         run: |
           if ldd node_modules/playwright-core/.local-browsers/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell | grep -q "not found"; then
             npx playwright install-deps chromium-headless-shell
           fi
-      - run: |
+      - if: steps.scope.outputs.e2e == 'true'
+        run: |
           until [ -f /tmp/backend-pulled ]; do sleep 1; done
           cat /tmp/backend-pull.log
           exit "$(cat /tmp/backend-pulled)"
-      - run: node e2e/run.mjs --shard=${{ matrix.shard }}/12
+      - if: steps.scope.outputs.e2e == 'true'
+        run: node e2e/run.mjs --shard=${{ matrix.shard }}/12
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: e2e-results-${{ matrix.shard }}
           path: test-results
           retention-days: 7
-      - if: always()
+      - if: always() && steps.scope.outputs.e2e == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: e2e-timings-${{ matrix.shard }}
           path: e2e/.state/timings.json
+          if-no-files-found: ignore
           retention-days: 7
 
   e2e:
