@@ -374,7 +374,7 @@ async function startReview(ctx: MutationCtx, match: Doc<"matches">) {
   }
   if (row) await ctx.db.patch(row._id, { status: "running", startedAt: now, error: undefined });
   else await ctx.db.insert("chessReviews", { matchId: match._id, status: "running", depth: REVIEW_DEPTH, startedAt: now });
-  await ctx.scheduler.runAfter(0, internal.chess.runReview, { id: match._id });
+  await ctx.scheduler.runAfter(0, internal.chess.runReview, { id: match._id, attempt: now });
 }
 
 export const review = query({
@@ -399,12 +399,15 @@ export const requestReview = mutation({
   },
 });
 
+const current = (row: Doc<"chessReviews"> | null, attempt: number): row is Doc<"chessReviews"> =>
+  row?.status === "running" && row.startedAt === attempt;
+
 export const reviewWork = internalQuery({
-  args: { id: v.id("matches") },
-  handler: async (ctx, { id }) => {
+  args: { id: v.id("matches"), attempt: v.number() },
+  handler: async (ctx, { id, attempt }) => {
     const match = await ctx.db.get(id);
     const row = await reviewOfMatch(ctx, id);
-    if (!reviewable(match) || row?.status !== "running") return null;
+    if (!reviewable(match) || !current(row, attempt)) return null;
     const done = (await evalsOf(ctx, id)).map((e) => e.ply);
     return { lans: (match.state as ClassicState).moves.map((m) => m.lan), depth: row.depth, done };
   },
@@ -422,10 +425,9 @@ export const stockfishFile = internalQuery({
 });
 
 export const recordEval = internalMutation({
-  args: { id: v.id("matches"), eval: v.object(evalFields) },
-  handler: async (ctx, { id, eval: e }) => {
-    const row = await reviewOfMatch(ctx, id);
-    if (row?.status !== "running") return false;
+  args: { id: v.id("matches"), attempt: v.number(), eval: v.object(evalFields) },
+  handler: async (ctx, { id, attempt, eval: e }) => {
+    if (!current(await reviewOfMatch(ctx, id), attempt)) return false;
     const had = await ctx.db
       .query("chessEvals")
       .withIndex("by_match_ply", (q) => q.eq("matchId", id).eq("ply", e.ply))
@@ -436,10 +438,10 @@ export const recordEval = internalMutation({
 });
 
 export const endReview = internalMutation({
-  args: { id: v.id("matches"), error: v.optional(v.string()) },
-  handler: async (ctx, { id, error }) => {
+  args: { id: v.id("matches"), attempt: v.number(), error: v.optional(v.string()) },
+  handler: async (ctx, { id, attempt, error }) => {
     const row = await reviewOfMatch(ctx, id);
-    if (row?.status !== "running") return;
+    if (!current(row, attempt)) return;
     await ctx.db.patch(row._id, error ? { status: "failed", error } : { status: "done", finishedAt: Date.now() });
   },
 });
@@ -457,9 +459,9 @@ async function stockfishWasm(ctx: ActionCtx): Promise<ArrayBuffer> {
 }
 
 export const runReview = internalAction({
-  args: { id: v.id("matches") },
-  handler: async (ctx, { id }) => {
-    const work = await ctx.runQuery(internal.chess.reviewWork, { id });
+  args: { id: v.id("matches"), attempt: v.number() },
+  handler: async (ctx, { id, attempt }) => {
+    const work = await ctx.runQuery(internal.chess.reviewWork, { id, attempt });
     if (!work) return;
     const done = new Set(work.done);
     const todo = fensOf(work.lans)
@@ -472,15 +474,15 @@ export const runReview = internalAction({
         const known = terminalEval(fen, ply);
         if (!known) engine ??= await startEngine(await stockfishWasm(ctx));
         const e = known ?? (await engine!.analyse(fen, ply, work.depth));
-        if (!(await ctx.runMutation(internal.chess.recordEval, { id, eval: e }))) return;
+        if (!(await ctx.runMutation(internal.chess.recordEval, { id, attempt, eval: e }))) return;
         if (Date.now() > until) {
-          await ctx.scheduler.runAfter(0, internal.chess.runReview, { id });
+          await ctx.scheduler.runAfter(0, internal.chess.runReview, { id, attempt });
           return;
         }
       }
-      await ctx.runMutation(internal.chess.endReview, { id });
+      await ctx.runMutation(internal.chess.endReview, { id, attempt });
     } catch (error) {
-      await ctx.runMutation(internal.chess.endReview, { id, error: error instanceof Error ? error.message : String(error) });
+      await ctx.runMutation(internal.chess.endReview, { id, attempt, error: error instanceof Error ? error.message : String(error) });
     }
   },
 });

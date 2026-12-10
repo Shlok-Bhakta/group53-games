@@ -194,6 +194,7 @@ const reviewRow = (t: T, id: Id<"matches">) =>
       .withIndex("by_match", (q) => q.eq("matchId", id))
       .unique(),
   );
+const attemptOf = async (t: T, id: Id<"matches">) => (await reviewRow(t, id))!.startedAt;
 const reviewJobs = (t: T) =>
   t.run(async (ctx) =>
     (await ctx.db.system.query("_scheduled_functions").collect()).filter((s) => s.name === "chess:runReview" && s.state.kind === "pending"),
@@ -219,22 +220,23 @@ describe("the review on the server", () => {
     expect(await reviewJobs(t)).toHaveLength(1);
     expect(await g.black.as.query(api.chess.review, { id: g.id })).toEqual({ status: "running", depth: 16, evals: [] });
 
+    const attempt = await attemptOf(t, g.id);
     for (const e of [
       { ply: 0, cp: 35, best: "e2e4" },
       { ply: 1, cp: -60, best: "e7e5" },
       { ply: 2, cp: -70, best: "b1c3" },
       { ply: 3, mate: -1, best: "d8h4" },
     ])
-      expect(await t.mutation(internal.chess.recordEval, { id: g.id, eval: e })).toBe(true);
-    await t.mutation(internal.chess.recordEval, { id: g.id, eval: { ply: 1, cp: 999 } });
-    await t.action(internal.chess.runReview, { id: g.id });
+      expect(await t.mutation(internal.chess.recordEval, { id: g.id, attempt, eval: e })).toBe(true);
+    await t.mutation(internal.chess.recordEval, { id: g.id, attempt, eval: { ply: 1, cp: 999 } });
+    await t.action(internal.chess.runReview, { id: g.id, attempt });
 
     const review = await g.white.as.query(api.chess.review, { id: g.id });
     expect(review?.status).toBe("done");
     expect(review?.evals.map((e) => e.ply)).toEqual([0, 1, 2, 3, 4]);
     expect(review?.evals[1].cp).toBe(-60);
     expect(review?.evals[4]).toMatchObject({ end: "b" });
-    expect(await t.mutation(internal.chess.recordEval, { id: g.id, eval: { ply: 5, cp: 0 } })).toBe(false);
+    expect(await t.mutation(internal.chess.recordEval, { id: g.id, attempt, eval: { ply: 5, cp: 0 } })).toBe(false);
   });
 
   test("a resignation before any move has nothing to review", async () => {
@@ -259,7 +261,7 @@ describe("the review on the server", () => {
     await play(t, g, FOOLS_MATE);
     const fetched = vi.fn(async () => new Response("nope", { status: 503 }));
     vi.stubGlobal("fetch", fetched);
-    await t.action(internal.chess.runReview, { id: g.id });
+    await t.action(internal.chess.runReview, { id: g.id, attempt: await attemptOf(t, g.id) });
     expect(fetched).toHaveBeenCalledOnce();
     expect(await reviewRow(t, g.id)).toMatchObject({ status: "failed", error: "Stockfish download answered 503" });
     expect((await g.white.as.query(api.chess.review, { id: g.id }))?.status).toBe("failed");
@@ -277,7 +279,7 @@ describe("the review on the server", () => {
     const g = await classicGame(t);
     await play(t, g, FOOLS_MATE);
     vi.stubGlobal("fetch", async () => new Response(new Uint8Array([0, 97, 115, 109])));
-    await t.action(internal.chess.runReview, { id: g.id });
+    await t.action(internal.chess.runReview, { id: g.id, attempt: await attemptOf(t, g.id) });
     expect(await reviewRow(t, g.id)).toMatchObject({ status: "failed", error: "Stockfish download didn't match its checksum" });
   });
 
@@ -291,13 +293,19 @@ describe("the review on the server", () => {
     await g.white.as.mutation(api.chess.requestReview, { id: g.id });
     expect(await reviewJobs(t)).toHaveLength(jobs);
     vi.advanceTimersByTime(60_000);
-    await t.mutation(internal.chess.recordEval, { id: g.id, eval: { ply: 0, cp: 30 } });
+    const lostAttempt = await attemptOf(t, g.id);
+    await t.mutation(internal.chess.recordEval, { id: g.id, attempt: lostAttempt, eval: { ply: 0, cp: 30 } });
     vi.advanceTimersByTime(90_000);
     await g.white.as.mutation(api.chess.requestReview, { id: g.id });
     expect(await reviewJobs(t)).toHaveLength(jobs);
     vi.advanceTimersByTime(31_000);
     await g.white.as.mutation(api.chess.requestReview, { id: g.id });
     expect(await reviewJobs(t)).toHaveLength(jobs + 1);
+
+    expect(await t.mutation(internal.chess.recordEval, { id: g.id, attempt: lostAttempt, eval: { ply: 1, cp: 0 } })).toBe(false);
+    await t.mutation(internal.chess.endReview, { id: g.id, attempt: lostAttempt, error: "late failure" });
+    expect(await reviewRow(t, g.id)).toMatchObject({ status: "running" });
+    expect(await attemptOf(t, g.id)).not.toBe(lostAttempt);
   });
 
   test("the checksum is the one Convex keeps for stored files", async () => {
