@@ -34,10 +34,10 @@ function rounds(rows: Doc<"dailyResults">[]) {
   }));
 }
 
-const since = (ctx: QueryCtx, from: string, to: string) =>
+const through = (ctx: QueryCtx, from: string, today: string) =>
   ctx.db
     .query("dailyResults")
-    .withIndex("by_day", (q) => q.gte("day", from).lte("day", to))
+    .withIndex("by_day", (q) => q.gte("day", from).lte("day", addDays(today, 1)))
     .collect();
 
 export async function postResult(ctx: MutationCtx, userId: Id<"users">, text: string, today: string) {
@@ -99,10 +99,7 @@ export const today = query({
   args: { day: v.string() },
   handler: async (ctx, { day }) => {
     if ((await getAuthUserId(ctx)) === null || !isDay(day)) return [];
-    const rows = await ctx.db
-      .query("dailyResults")
-      .withIndex("by_day", (q) => q.eq("day", day))
-      .collect();
+    const rows = await through(ctx, day, day);
     return rounds(rows).sort((a, b) => b.latest - a.latest);
   },
 });
@@ -111,7 +108,7 @@ export const week = query({
   args: { day: v.string() },
   handler: async (ctx, { day }) => {
     if ((await getAuthUserId(ctx)) === null || !isDay(day)) return [];
-    const rows = await since(ctx, addDays(day, -(HISTORY_DAYS - 1)), day);
+    const rows = await through(ctx, addDays(day, -(HISTORY_DAYS - 1)), day);
     return board(rows, day, addDays(day, -(WEEK_DAYS - 1)));
   },
 });
@@ -121,7 +118,7 @@ export const history = query({
   handler: async (ctx, { game, day }) => {
     if ((await getAuthUserId(ctx)) === null || !isDay(day)) return null;
     const days = lastDays(day, HISTORY_DAYS);
-    const rows = (await since(ctx, days.at(-1)!, day)).filter((r) => r.game === game);
+    const rows = (await through(ctx, days.at(-1)!, day)).filter((r) => r.game === game);
     return {
       board: board(rows, day, days.at(-1)!),
       days: rounds(rows).sort((a, b) => (a.day < b.day ? 1 : -1)),
