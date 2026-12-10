@@ -59,6 +59,14 @@ function chooseSpecs() {
 }
 const chosen = chooseSpecs();
 if (chosen === null) process.exit(0);
+const browser = spawnSync("npx", ["playwright", "install", "chromium-headless-shell"], {
+  stdio: ["ignore", "inherit", "inherit"],
+  env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: "0" },
+});
+if (browser.status !== 0) {
+  console.error("Couldn't install Chromium for Playwright (npm run test:e2e:install).");
+  process.exit(1);
+}
 const built = buildApp(TEMPLATE, PLACEHOLDER);
 built.catch(() => {});
 const keys = await testsFor(shard, chosen);

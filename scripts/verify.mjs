@@ -31,11 +31,7 @@ const sidecar = has("cargo")
 const CACHE = "node_modules/.cache";
 
 const STEPS = [
-  {
-    key: "format",
-    title: "Formatting",
-    run: ["npx", ["prettier", "--check", "--log-level", "warn", "--cache", "--cache-location", `${CACHE}/prettier`, "."]],
-  },
+  { key: "format", title: "Formatting", run: ["npx", ["prettier", "--check", "--log-level", "warn", "--cache", "."]] },
   {
     key: "lint",
     title: "Lint rules",
