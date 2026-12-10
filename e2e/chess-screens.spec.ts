@@ -98,6 +98,35 @@ test("chess screens", async ({ browser }) => {
   await expect(white.getByLabel("Moves").locator("[aria-current=step]")).toHaveText("Nf3");
   await shot(white, "classic-history");
   await white.getByRole("button", { name: "Back to the current position" }).click();
+  for (const [pg, f, t, san] of [
+    [black, "g8", "f6", "Nf6"],
+    [white, "f3", "g5", "Ng5"],
+    [black, "d7", "d5", "d5"],
+    [white, "e4", "d5", "exd5"],
+    [black, "f6", "d5", "Nxd5"],
+    [white, "g5", "f7", "Nxf7"],
+  ] as const) {
+    await tap(pg, f, t);
+    await pg.getByRole("button", { name: /^Confirm/ }).click();
+    await expect((pg === white ? black : white).getByLabel("Moves")).toContainText(san);
+  }
+  await shot(white, "classic-captured");
+  await white.emulateMedia({ colorScheme: "dark" });
+  await shot(white, "classic-captured-dark");
+  await white.emulateMedia({ colorScheme: white === a ? "dark" : "light" });
+  await black.getByRole("button", { name: "Resign" }).click();
+  await black.getByRole("alertdialog").getByRole("button", { name: "Resign" }).click();
+  await expect(white.getByRole("heading", { name: "You won" })).toBeVisible();
+  await shot(white, "classic-result", true);
+  await white.getByRole("button", { name: "Game review" }).click();
+  await expect(white.locator("[data-accuracy]")).toHaveCount(2, { timeout: 60_000 });
+  await shot(white, "classic-review");
+  await white.getByRole("region", { name: "Game review" }).getByRole("button", { name: "Previous mistake" }).click();
+  await expect(white.locator("[data-best-move]")).toBeVisible();
+  await shot(white, "classic-review-mistake");
+  await black.getByRole("button", { name: "Game review" }).click();
+  await expect(black.locator("[data-accuracy]")).toHaveCount(2);
+  await shot(black, "classic-review-light");
 
   await a.goto("/chess/mode/realtime");
   await a.getByRole("button", { name: "Find a game" }).click();
@@ -127,10 +156,12 @@ test("chess screens", async ({ browser }) => {
   await white.goto(`/chess/${id}`);
   await rotate(white, "landscape");
   await shot(white, "classic-landscape");
+  await white.getByRole("button", { name: "Game review" }).click();
+  await shot(white, "classic-review-landscape");
 });
 
 test("four-player screens", async ({ browser }) => {
-  test.setTimeout(150_000);
+  test.setTimeout(240_000);
   const people = await Promise.all([
     createPlayer("WashableBowl700", { image: AV.shlok, frame: "holo", badge: "🐐" }),
     createPlayer("chrisis14", { image: AV.chris, frame: "comet", frameColor: FRAME_COLOR.blue }),
@@ -185,6 +216,27 @@ test("four-player screens", async ({ browser }) => {
   await c.locator("[data-square=f10]").click();
   await shot(c, "four-confirm", true);
   await c.getByRole("button", { name: "Cancel", exact: true }).click();
+  const trades: [number, string, string][] = [
+    [2, "j14", "i12"],
+    [3, "n9", "j13"],
+    [0, "e4", "d5"],
+    [1, "a6", "f1"],
+    [2, "i14", "j13"],
+    [3, "n5", "l4"],
+    [0, "d1", "f1"],
+    [1, "b4", "c4"],
+    [2, "e14", "f12"],
+    [3, "l4", "k2"],
+    [0, "d5", "c6"],
+    [1, "b7", "c6"],
+  ];
+  for (const [n, [i, f, t]] of trades.entries()) {
+    await tap(pages[i], f, t);
+    await pages[i].getByRole("button", { name: /^Confirm/ }).click();
+    await expect(pages[(i + 1) % 4].getByLabel("Moves").getByRole("button")).toHaveCount(moves.length + n + 1);
+  }
+  await expect(a.locator('[data-seat=red] [data-captured="3"]')).toBeVisible();
+  await shot(a, "four-captured", true);
 
   const rid = await admin().action(anyApi.testing.startFour, { mode: "chess:realtime4", players: people.map((p) => p.userId) });
   for (const p of pages) await p.goto(`/chess/${rid}`);

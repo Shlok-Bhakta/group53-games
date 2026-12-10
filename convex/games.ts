@@ -18,6 +18,7 @@ export type GameHooks = {
   timeout: (ctx: MutationCtx, match: Doc<"matches">, userId: Id<"users">) => Promise<void>;
   timeoutWarning: string;
   unstarted?: (match: Doc<"matches">) => boolean;
+  finished?: (ctx: MutationCtx, match: Doc<"matches">) => Promise<void>;
 };
 
 export const hooksFor = (mode: string): GameHooks => {

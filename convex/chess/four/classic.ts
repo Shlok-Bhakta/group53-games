@@ -360,3 +360,27 @@ export function fourBoards(s: FourState): FourBoard[] {
   }
   return boards;
 }
+
+export type Capture4 = { kind: Kind; color: Color4; dead: boolean };
+
+export function fourCaptures(s: FourState, ply = s.moves.length): Record<Color4, Capture4[]> {
+  const at = new Map(initialFour().pieces.map((p) => [p.y * SIZE + p.x, p.color]));
+  const taken: Record<Color4, Capture4[]> = { red: [], blue: [], yellow: [], green: [] };
+  s.moves.slice(0, ply).forEach((m, i) => {
+    const from = m.from[1] * SIZE + m.from[0];
+    const to = m.to[1] * SIZE + m.to[0];
+    const victim = at.get(to);
+    if (m.captured && victim)
+      taken[m.color].push({ kind: m.captured, color: victim, dead: s.out.some((o) => o.color === victim && o.ply <= i) });
+    at.delete(from);
+    at.set(to, m.color);
+    const castle = m.castle && CASTLES.find((c) => rotate(m.color, c.kingTo[0], c.kingTo[1]).every((v, k) => v === m.to[k]));
+    if (castle) {
+      const [rx, ry] = rotate(m.color, castle.rook[0], castle.rook[1]);
+      const [tx, ty] = rotate(m.color, castle.rookTo[0], castle.rookTo[1]);
+      at.delete(ry * SIZE + rx);
+      at.set(ty * SIZE + tx, m.color);
+    }
+  });
+  return taken;
+}
