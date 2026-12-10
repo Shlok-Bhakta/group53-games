@@ -7,7 +7,12 @@ import { admin, createPlayer, expect, phone, readyForShot, test } from "./fixtur
 test.skip(!process.env.SCREENS, "Set SCREENS=1 to capture review screenshots");
 
 type HookWindow = {
-  __cungeon: { moveTo: (x: number, y: number) => void; floor: () => { seed: number }; enemies: () => { x: number; y: number }[] };
+  __cungeon: {
+    moveTo: (x: number, y: number) => void;
+    floor: () => { seed: number; depth: number; wyrm: boolean };
+    enemies: () => { x: number; y: number; guard: boolean }[];
+    merchant: () => { x: number; y: number };
+  };
 };
 
 const BOOT_MS = 40_000;
@@ -15,7 +20,7 @@ const BOOT_MS = 40_000;
 async function intoCave(page: Page) {
   await page.goto("/cungeon");
   await expect(page.locator("[data-cungeon]")).toHaveAttribute("data-booted", "yes", { timeout: BOOT_MS });
-  await expect(page.getByRole("heading", { name: "Floor 1", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^(Camp|Floor)/);
   await expect.poll(() => page.evaluate(() => typeof (window as unknown as Partial<HookWindow>).__cungeon)).toBe("object");
 }
 
@@ -40,27 +45,62 @@ for (const scheme of ["dark", "light"] as const) {
     const [page, other] = pages;
     await intoCave(other);
     await intoCave(page);
-    const spot = campSpots(buildFloor(await page.evaluate(() => (window as unknown as HookWindow).__cungeon.floor().seed)))[7];
-    await other.evaluate(([x, y]) => (window as unknown as HookWindow).__cungeon.moveTo(x, y), [spot.x, spot.y]);
-    await expect(page.locator(`[data-player="${chris.userId}"]`)).toHaveAttribute("data-at", `${spot.x},${spot.y}`);
-
+    await expect(page.getByRole("region", { name: "Start a run" })).toContainText("2 here");
     const shot = async (name: string) => {
       await readyForShot(page);
       await page.screenshot({ path: `e2e/.state/screens/${scheme}-cungeon-${name}.png`, animations: "allow" });
     };
     await shot("camp");
+    await page
+      .getByRole("region", { name: "Start a run" })
+      .getByRole("button", { name: /^Co-op/ })
+      .click();
+    await expect(page.getByRole("heading", { name: "Floor 1/5", level: 1 })).toBeVisible();
+    await expect(page.locator("[data-cungeon]")).toHaveAttribute("data-booted", "yes", { timeout: BOOT_MS });
+    await expect(other.getByRole("heading", { name: "Floor 1/5", level: 1 })).toBeVisible();
+    await expect.poll(() => page.evaluate(() => typeof (window as unknown as Partial<HookWindow>).__cungeon)).toBe("object");
+    const fl = await page.evaluate(() => (window as unknown as HookWindow).__cungeon.floor());
+    const f = buildFloor(fl.seed, fl.depth, fl.wyrm);
+    const spot = campSpots(f)[7];
+    await other.evaluate(([x, y]) => (window as unknown as HookWindow).__cungeon.moveTo(x, y), [spot.x, spot.y]);
+    await expect(page.locator(`[data-player="${chris.userId}"]`)).toHaveAttribute("data-at", `${spot.x},${spot.y}`);
+    await shot("run");
 
+    const patch = (userId: string, fields: Record<string, unknown>) =>
+      admin().mutation(anyApi.testing.cungeonPatch, { userId, patch: fields });
+    await patch(me.userId, { gold: 120, edge: 1, items: ["fang", "lantern"], bag: ["bomb", "potion"], dice: [8, 6, 6] });
     await page.getByRole("button", { name: "Menu" }).click();
-    await expect(page.getByRole("region", { name: "Hauls" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Your kit" })).toContainText("Vampire fang");
     await shot("menu");
     await page.keyboard.press("Escape");
-    await expect(page.getByRole("region", { name: "Hauls" })).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Your kit" })).toHaveCount(0);
+
+    await page.evaluate(([x, y]) => (window as unknown as HookWindow).__cungeon.moveTo(x, y), [f.merchant.x, f.merchant.y]);
+    await expect(page.getByRole("dialog", { name: "Merchant" })).toBeVisible();
+    await shot("shop");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: "Merchant" })).toHaveCount(0);
+
+    await patch(me.userId, { offer: ["giant", "twins", "smoke"] });
+    await expect(page.getByRole("region", { name: "Pick an item" })).toBeVisible();
+    await shot("items");
+    await page.getByRole("region", { name: "Pick an item" }).getByRole("button", { name: "Skip" }).click();
+    await expect(page.getByRole("region", { name: "Pick an item" })).toHaveCount(0);
+    const kinds = ["goblin", "ghost", "wraith", "golem", "mimic", "wyrm", "spider"];
+    const around = campSpots(f).slice(2, 2 + kinds.length);
+    await admin().mutation(anyApi.testing.cungeonSpawn, {
+      spawns: around.map((s, i) => ({ kind: kinds[i], x: s.x, y: s.y, elite: kinds[i] === "spider" })),
+    });
+    await expect
+      .poll(async () => (await page.evaluate(() => (window as unknown as HookWindow).__cungeon.enemies())).length)
+      .toBe(kinds.length);
+    await shot("monsters");
 
     const at = {
       x: Number(await page.locator("[data-cungeon]").getAttribute("data-x")),
       y: Number(await page.locator("[data-cungeon]").getAttribute("data-y")),
     };
-    const foes = await page.evaluate(() => (window as unknown as HookWindow).__cungeon.enemies());
+    const foes = (await page.evaluate(() => (window as unknown as HookWindow).__cungeon.enemies())).filter((e) => !e.guard);
     const foe = foes.reduce((a, b) => (Math.abs(b.x - at.x) + Math.abs(b.y - at.y) < Math.abs(a.x - at.x) + Math.abs(a.y - at.y) ? b : a));
     await page.evaluate(([x, y]) => (window as unknown as HookWindow).__cungeon.moveTo(x, y), [foe.x, foe.y]);
     const fight = page.getByRole("region", { name: /^Fighting a / });
@@ -71,5 +111,17 @@ for (const scheme of ["dark", "light"] as const) {
     await shot("rolled");
     await page.setViewportSize({ width: 852, height: 393 });
     await shot("landscape");
+    await page.setViewportSize({ width: 393, height: 852 });
+
+    await patch(chris.userId, { down: true, hp: 0 });
+    await expect(other.getByRole("region", { name: "You're down" })).toBeVisible();
+    await readyForShot(other);
+    await other.screenshot({ path: `e2e/.state/screens/${scheme}-cungeon-down.png`, animations: "allow" });
+
+    await page.getByRole("button", { name: "Menu" }).click();
+    await page.getByRole("button", { name: "End the run" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "End the run" }).click();
+    await expect(page.getByRole("region", { name: "Run results" })).toBeVisible();
+    await shot("results");
   });
 }

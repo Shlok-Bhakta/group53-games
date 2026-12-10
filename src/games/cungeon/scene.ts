@@ -3,8 +3,18 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { H, W, idx, isFloor, rngOf, roomAt, type EnemyKind, type Floor, type Rng, type Spot } from "../../../convex/cungeon/engine";
 import { GRADIENTS, THINGS, type CaveStyle } from "./palette";
 
-export type ScenePlayer = { id: string; x: number; y: number; path: number[]; moves: number; color: string; me: boolean };
-export type SceneEnemy = { id: string; kind: EnemyKind; x: number; y: number };
+export type ScenePlayer = {
+  id: string;
+  x: number;
+  y: number;
+  path: number[];
+  moves: number;
+  color: string;
+  me: boolean;
+  down: boolean;
+  below: boolean;
+};
+export type SceneEnemy = { id: string; kind: EnemyKind; x: number; y: number; elite: boolean };
 export type SceneChest = { id: string; x: number; y: number; opened: boolean };
 export type ScenePile = { id: string; x: number; y: number };
 export type SceneData = { players: ScenePlayer[]; enemies: SceneEnemy[]; chests: SceneChest[]; piles: ScenePile[]; seen: number[] };
@@ -23,8 +33,33 @@ const SHAFT_LIGHTS = 3;
 const FRAME_MS = 1000 / 30 - 2;
 const MARGIN = 2;
 const DRIPS = 40;
-const ENEMY_HEIGHT: Record<EnemyKind, number> = { slime: 1.0, bat: 1.8, skeleton: 1.6, spider: 1.0, troll: 2.6 };
-const MONSTER_SCALE: Record<EnemyKind, number> = { slime: 1.3, bat: 1.3, skeleton: 1.3, spider: 1.3, troll: 1.6 };
+const ENEMY_HEIGHT: Record<EnemyKind, number> = {
+  slime: 1.0,
+  bat: 1.8,
+  skeleton: 1.6,
+  spider: 1.0,
+  goblin: 1.3,
+  ghost: 1.9,
+  wraith: 2.0,
+  golem: 2.4,
+  mimic: 1.1,
+  troll: 2.6,
+  wyrm: 3.2,
+};
+const MONSTER_SCALE: Record<EnemyKind, number> = {
+  slime: 1.3,
+  bat: 1.3,
+  skeleton: 1.3,
+  spider: 1.3,
+  goblin: 1.3,
+  ghost: 1.3,
+  wraith: 1.35,
+  golem: 1.5,
+  mimic: 1.3,
+  troll: 1.6,
+  wyrm: 1.7,
+};
+const ELITE_SCALE = 1.15;
 
 const color = (c: string) => new THREE.Color(c);
 const TONES = (() => {
@@ -242,9 +277,20 @@ type Walker = {
   walking: number;
   light: THREE.PointLight | null;
   target: { x: number; y: number };
+  down: number;
+  isDown: boolean;
 };
 
-type Monster = { group: THREE.Group; kind: EnemyKind; x: number; y: number; phase: number; parts: THREE.Object3D[]; hit: number };
+type Monster = {
+  group: THREE.Group;
+  kind: EnemyKind;
+  x: number;
+  y: number;
+  phase: number;
+  parts: THREE.Object3D[];
+  hit: number;
+  size: number;
+};
 
 type Drip = { drop: THREE.Mesh; ring: THREE.Mesh; x: number; z: number; y: number; v: number; wait: number; ring_t: number };
 
@@ -305,7 +351,10 @@ export class CungeonScene {
   private shaftSpots: THREE.Vector3[] = [];
   private walkers = new Map<string, Walker>();
   private monsters = new Map<string, Monster>();
-  private chests = new Map<string, { group: THREE.Group; lid: THREE.Object3D; open: number; target: number; x: number; y: number }>();
+  private chests = new Map<
+    string,
+    { group: THREE.Group; lid: THREE.Object3D; open: number; target: number; x: number; y: number; mimic: boolean }
+  >();
   private piles = new Map<string, { group: THREE.Group; x: number; y: number }>();
   private drips: Drip[] = [];
   private sparks: Spark[] = [];
@@ -667,7 +716,7 @@ export class CungeonScene {
         return g;
       }),
     );
-    const blocked = new Set([...f.enemies, ...f.chests, f.fire, f.stairs].map((sp) => idx(sp.x, sp.y)));
+    const blocked = new Set([...f.enemies, ...f.chests, f.fire, f.merchant, f.stairs].map((sp) => idx(sp.x, sp.y)));
     const tufts: THREE.Matrix4[] = [];
     const ferns: THREE.Matrix4[] = [];
     const flowers: { m: THREE.Matrix4; c: THREE.Color }[] = [];
@@ -898,7 +947,7 @@ export class CungeonScene {
     const stemGeo = new THREE.CylinderGeometry(0.035, 0.045, 0.14, 5);
     const capMats = [this.track(basic(this.style.glow)), this.track(basic(this.style.glowAlt))];
     const stemMat = this.track(lambert(THINGS.stem));
-    const blocked = new Set([...f.enemies, ...f.chests, f.fire, f.stairs].map((s) => idx(s.x, s.y)));
+    const blocked = new Set([...f.enemies, ...f.chests, f.fire, f.merchant, f.stairs].map((s) => idx(s.x, s.y)));
     for (let y = 0; y < H; y++)
       for (let x = 0; x < W; x++) {
         if (!isFloor(f, x, y) || blocked.has(idx(x, y))) continue;
@@ -982,6 +1031,42 @@ export class CungeonScene {
     this.embers = { points: embers, seeds };
     camp.position.set(f.fire.x, 0, f.fire.y);
     this.addToRoom(f.start, camp);
+    this.buildMerchant(f);
+  }
+
+  private buildMerchant(f: Floor) {
+    const g = new THREE.Group();
+    const cloak = this.track(lambert(THINGS.cloak));
+    const rugMat = this.track(lambert(THINGS.rug));
+    const trim = this.track(lambert(THINGS.rugTrim));
+    const rug = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.03, 0.7), rugMat);
+    rug.position.y = 0.015;
+    const edge = new THREE.Mesh(new THREE.BoxGeometry(0.94, 0.02, 0.74), trim);
+    edge.position.y = 0.005;
+    const robe = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.6, 8), cloak);
+    robe.position.set(-0.12, 0.33, -0.1);
+    const head = new THREE.Mesh(new THREE.IcosahedronGeometry(0.12, 1), this.track(lambert(THINGS.skin)));
+    head.position.set(-0.12, 0.68, -0.08);
+    const hat = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.34, 8), cloak);
+    hat.position.set(-0.12, 0.88, -0.1);
+    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.02, 12), trim);
+    brim.position.set(-0.12, 0.74, -0.1);
+    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.34, 0.2), this.track(lambert(THINGS.log)));
+    pack.position.set(-0.12, 0.36, -0.32);
+    const wares = [THINGS.slime, THINGS.eye, THINGS.trim].map((c, i) => {
+      const bottle = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.16, 6), this.track(basic(c)));
+      bottle.position.set(0.12 + i * 0.12, 0.11, 0.16);
+      return bottle;
+    });
+    const lamp = new THREE.Mesh(new THREE.OctahedronGeometry(0.07, 0), this.track(basic(THINGS.fireCore)));
+    lamp.position.set(0.18, 0.62, -0.12);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.62, 4), this.track(lambert(THINGS.log)));
+    pole.position.set(0.18, 0.31, -0.12);
+    g.add(edge, rug, robe, head, hat, brim, pack, pole, lamp, ...wares);
+    g.position.set(f.merchant.x, 0, f.merchant.y);
+    g.rotation.y = Math.atan2(f.rooms[f.start].x - f.merchant.x, f.rooms[f.start].y - f.merchant.y);
+    g.userData.tile = { x: f.merchant.x, y: f.merchant.y };
+    this.addToRoom(f.start, g);
   }
 
   private buildStairs(f: Floor) {
@@ -1167,7 +1252,9 @@ export class CungeonScene {
         if (p.path.length <= 2) w.queue.push(new THREE.Vector2(p.x, p.y));
       }
       w.target = { x: p.x, y: p.y };
-      w.light = this.torches[i] ?? null;
+      w.isDown = p.down;
+      w.group.visible = !p.below;
+      w.light = p.below ? null : (this.torches[i] ?? null);
     });
     for (const [id, w] of this.walkers)
       if (!live.has(id)) {
@@ -1184,15 +1271,26 @@ export class CungeonScene {
       }
     for (const e of data.enemies)
       if (!this.monsters.has(e.id)) {
-        const m = this.makeMonster(e.kind, e.x, e.y);
+        const m = this.makeMonster(e.kind, e.x, e.y, e.elite);
         this.monsters.set(e.id, m);
       }
     for (const m of this.monsters.values()) m.group.visible = this.seen.has(roomAt(m.x, m.y));
 
+    const boxes = new Set(data.chests.map((c) => c.id));
+    for (const [id, c] of this.chests)
+      if (!boxes.has(id)) {
+        this.world.remove(c.group);
+        this.chests.delete(id);
+      }
     for (const c of data.chests) {
       let chest = this.chests.get(c.id);
       if (!chest) {
-        chest = this.makeChest(c.x, c.y, c.opened);
+        chest = this.makeChest(
+          c.x,
+          c.y,
+          c.opened,
+          f.chests.some((m) => m.mimic && m.x === c.x && m.y === c.y),
+        );
         this.chests.set(c.id, chest);
       }
       chest.target = c.opened ? 1 : 0;
@@ -1271,10 +1369,12 @@ export class CungeonScene {
       walking: 0,
       light: null,
       target: { x: p.x, y: p.y },
+      down: p.down ? 1 : 0,
+      isDown: p.down,
     };
   }
 
-  private makeMonster(kind: EnemyKind, x: number, y: number): Monster {
+  private makeMonster(kind: EnemyKind, x: number, y: number, elite: boolean): Monster {
     const g = new THREE.Group();
     const parts: THREE.Object3D[] = [];
     const eyeMat = this.track(basic(THINGS.eye));
@@ -1383,8 +1483,170 @@ export class CungeonScene {
       parts.push(body, club);
       eyes(eyeMat, 1.26, 0.25, 0.08, 0.035);
     }
+    if (kind === "goblin") {
+      const skin = this.track(lambert(THINGS.goblin));
+      const dark = this.track(lambert(THINGS.goblinDark));
+      const body = new THREE.Group();
+      const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.13, 0.16, 4, 8), dark);
+      torso.position.y = 0.3;
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 10), skin);
+      head.position.set(0, 0.58, 0.02);
+      for (const sd of [-1, 1]) {
+        const ear = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.22, 5), skin);
+        ear.position.set(sd * 0.17, 0.62, 0);
+        ear.rotation.z = -sd * 1.2;
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.16, 5), skin);
+        leg.position.set(sd * 0.06, 0.08, 0);
+        body.add(ear, leg);
+      }
+      const arm = new THREE.Group();
+      arm.position.set(0.16, 0.36, 0.04);
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.26, 0.06), this.track(lambert(THINGS.blade)));
+      blade.position.set(0.02, 0.1, 0.06);
+      arm.add(blade);
+      body.add(torso, head, arm);
+      g.add(body);
+      parts.push(body, arm);
+      const e1 = new THREE.Mesh(new THREE.SphereGeometry(0.03, 6, 5), eyeMat);
+      const e2 = e1.clone();
+      e1.position.set(-0.06, 0.6, 0.15);
+      e2.position.set(0.06, 0.6, 0.15);
+      body.add(e1, e2);
+    }
+    if (kind === "ghost" || kind === "wraith") {
+      const wraith = kind === "wraith";
+      const sheet = this.track(lambert(wraith ? THINGS.wraith : THINGS.ghost, { transparent: true, opacity: wraith ? 0.9 : 0.72 }));
+      const body = new THREE.Group();
+      const hood = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), sheet);
+      hood.position.y = 0.72;
+      const robe = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.62, 10, 1, true), sheet);
+      robe.position.y = 0.42;
+      body.add(hood, robe);
+      if (wraith)
+        for (const sd of [-1, 1]) {
+          const claw = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.3, 5), sheet);
+          claw.position.set(sd * 0.26, 0.5, 0.06);
+          claw.rotation.z = sd * 2.4;
+          body.add(claw);
+        }
+      const glow = this.track(basic(wraith ? THINGS.wraithEye : THINGS.eyeDark));
+      for (const sd of [-1, 1]) {
+        const e = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 5), glow);
+        e.position.set(sd * 0.07, 0.74, 0.17);
+        body.add(e);
+      }
+      body.position.y = 0.15;
+      g.add(body);
+      parts.push(body);
+    }
+    if (kind === "golem") {
+      const stone = this.track(lambert(THINGS.golem));
+      const dark = this.track(lambert(THINGS.golemDark));
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.5, 0.4), stone);
+      body.position.y = 0.62;
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.24, 0.26), dark);
+      head.position.set(0, 1.0, 0.04);
+      const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.09, 0), this.track(basic(THINGS.golemGlow)));
+      core.position.set(0, 0.66, 0.21);
+      for (const sd of [-1, 1]) {
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.5, 0.2), dark);
+        arm.position.set(sd * 0.4, 0.52, 0);
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.36, 0.2), dark);
+        leg.position.set(sd * 0.15, 0.18, 0);
+        g.add(arm, leg);
+      }
+      g.add(body, head, core);
+      parts.push(core);
+      const glow = this.track(basic(THINGS.golemGlow));
+      for (const sd of [-1, 1]) {
+        const e = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.03, 0.02), glow);
+        e.position.set(sd * 0.07, 1.02, 0.18);
+        g.add(e);
+      }
+    }
+    if (kind === "mimic") {
+      const wood = this.track(lambert(THINGS.chest));
+      const trim = this.track(lambert(THINGS.trim));
+      const base = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.32, 0.42), wood);
+      base.position.y = 0.16;
+      const jaw = new THREE.Group();
+      jaw.position.set(0, 0.32, -0.21);
+      const lid = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.16, 0.42), wood);
+      lid.position.set(0, 0.08, 0.21);
+      const band = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.04, 0.44), trim);
+      band.position.set(0, 0.02, 0.21);
+      jaw.add(lid, band);
+      const toothMat = this.track(lambert(THINGS.teeth));
+      for (let i = 0; i < 6; i++) {
+        const t = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.09, 4), toothMat);
+        t.position.set(-0.25 + i * 0.1, 0.36, 0.19);
+        t.rotation.x = Math.PI;
+        g.add(t);
+        const u = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.09, 4), toothMat);
+        u.position.set(-0.25 + i * 0.1, -0.03, 0.4);
+        jaw.add(u);
+      }
+      const tongue = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.03, 0.3), this.track(lambert(THINGS.tongue)));
+      tongue.position.set(0, 0.33, 0.24);
+      tongue.rotation.x = 0.4;
+      g.add(base, jaw, tongue);
+      parts.push(jaw);
+      eyes(eyeMat, 0.5, 0.05, 0.12, 0.04);
+    }
+    if (kind === "wyrm") {
+      const scale = this.track(lambert(THINGS.wyrm));
+      const belly = this.track(lambert(THINGS.wyrmBelly));
+      const hornMat = this.track(lambert(THINGS.horn));
+      const coil = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.13, 8, 18), scale);
+      coil.rotation.x = Math.PI / 2;
+      coil.position.y = 0.18;
+      g.add(coil);
+      const neck = new THREE.Group();
+      neck.position.set(0, 0.25, 0.3);
+      let at = neck as THREE.Object3D;
+      for (let i = 0; i < 4; i++) {
+        const seg = new THREE.Group();
+        seg.position.set(0, i === 0 ? 0 : 0.24, i === 0 ? 0 : 0.04);
+        const ball = new THREE.Mesh(new THREE.SphereGeometry(0.16 - i * 0.015, 10, 8), i % 2 ? belly : scale);
+        seg.add(ball);
+        at.add(seg);
+        parts.push(seg);
+        at = seg;
+      }
+      const head = new THREE.Group();
+      head.position.set(0, 0.2, 0.08);
+      const skull = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.2, 0.38), scale);
+      const snout = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.12, 0.2), belly);
+      snout.position.set(0, -0.04, 0.24);
+      head.add(skull, snout);
+      for (const sd of [-1, 1]) {
+        const horn = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.26, 5), hornMat);
+        horn.position.set(sd * 0.11, 0.16, -0.12);
+        horn.rotation.x = -0.6;
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 5), this.track(basic(THINGS.fireCore)));
+        eye.position.set(sd * 0.1, 0.05, 0.16);
+        head.add(horn, eye);
+      }
+      at.add(head);
+      for (const sd of [-1, 1]) {
+        const wing = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.5, 3), this.track(lambert(THINGS.wyrm, { side: THREE.DoubleSide })));
+        wing.position.set(sd * 0.4, 0.5, 0.1);
+        wing.rotation.set(0.3, 0, sd * 1.1);
+        wing.scale.z = 0.15;
+        g.add(wing);
+      }
+    }
+    if (elite) {
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(0.34, 0.42, 24),
+        this.track(basic(THINGS.elite, { transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending })),
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.02;
+      g.add(ring);
+    }
     const shadow = new THREE.Mesh(
-      new THREE.CircleGeometry(kind === "troll" ? 0.42 : 0.28, 18),
+      new THREE.CircleGeometry(kind === "troll" || kind === "golem" || kind === "wyrm" ? 0.42 : 0.28, 18),
       this.track(basic(THINGS.shadow, { transparent: true, opacity: 0.45, depthWrite: false })),
     );
     shadow.rotation.x = -Math.PI / 2;
@@ -1393,12 +1655,13 @@ export class CungeonScene {
     g.position.set(x, 0, y);
     g.rotation.y = Math.random() * Math.PI * 2;
     g.userData.tile = { x, y };
-    g.scale.setScalar(MONSTER_SCALE[kind]);
+    const size = MONSTER_SCALE[kind] * (elite ? ELITE_SCALE : 1);
+    g.scale.setScalar(size);
     this.world.add(g);
-    return { group: g, kind, x, y, phase: Math.random() * 10, parts, hit: 0 };
+    return { group: g, kind, x, y, phase: Math.random() * 10, parts, hit: 0, size };
   }
 
-  private makeChest(x: number, y: number, opened: boolean) {
+  private makeChest(x: number, y: number, opened: boolean, mimic: boolean) {
     const g = new THREE.Group();
     const wood = this.track(lambert(THINGS.chest));
     const trim = this.track(lambert(THINGS.trim, { emissive: color(THINGS.trim), emissiveIntensity: 0.25 }));
@@ -1431,7 +1694,7 @@ export class CungeonScene {
     g.userData.tile = { x, y };
     if (opened) lidPivot.rotation.x = -1.9;
     this.world.add(g);
-    return { group: g, lid: lidPivot, open: opened ? 1 : 0, target: opened ? 1 : 0, x, y };
+    return { group: g, lid: lidPivot, open: opened ? 1 : 0, target: opened ? 1 : 0, x, y, mimic };
   }
 
   private makePile(x: number, y: number) {
@@ -1687,6 +1950,9 @@ export class CungeonScene {
       w.group.position.set(w.pos.x, 0, w.pos.y);
       w.body.position.y = Math.abs(Math.sin(t * 14)) * 0.07 * w.walking * motion;
       w.body.rotation.y += (((w.facing - w.body.rotation.y + Math.PI * 3) % (Math.PI * 2)) - Math.PI) * Math.min(1, dt * 12);
+      w.down += ((w.isDown ? 1 : 0) - w.down) * Math.min(1, dt * 8);
+      w.body.rotation.z = w.down * (Math.PI / 2);
+      w.body.position.x = w.down * 0.25;
       if (w.light) {
         w.light.position.set(w.pos.x + 0.2, 2.4, w.pos.y + 0.1);
         let near = 0;
@@ -1701,22 +1967,33 @@ export class CungeonScene {
       const p = t + m.phase;
       m.hit = Math.max(0, m.hit - dt * 4);
       const pop = 1 + m.hit * 0.2;
+      m.group.scale.setScalar(m.size * pop);
       if (m.kind === "slime") {
         const sq = Math.sin(p * 3) * 0.07 * motion;
-        m.parts[0].scale.set((1 + sq) * pop, (0.78 - sq) * pop, (1 + sq) * pop);
+        m.parts[0].scale.set(1 + sq, 0.78 - sq, 1 + sq);
       } else if (m.kind === "bat") {
         m.parts[0].position.y = 0.95 + Math.sin(p * 2.2) * 0.12 * motion;
         const flap = Math.sin(p * 16) * 0.7 * motion;
         m.parts[1].rotation.y = flap;
         m.parts[2].rotation.y = -flap;
-        m.group.scale.setScalar(MONSTER_SCALE[m.kind] * pop);
       } else if (m.kind === "troll") {
         m.parts[0].scale.set(1, 1 + Math.sin(p * 1.4) * 0.03 * motion, 1);
-        m.group.scale.setScalar(MONSTER_SCALE[m.kind] * pop);
-      } else {
-        m.group.scale.setScalar(MONSTER_SCALE[m.kind] * pop);
-        if (m.kind === "skeleton") m.parts[0].rotation.z = Math.sin(p * 1.2) * 0.12 * motion;
-        if (m.kind === "spider") m.parts.forEach((leg, i) => (leg.rotation.x = Math.sin(p * 6 + i) * 0.12 * motion));
+      } else if (m.kind === "skeleton") {
+        m.parts[0].rotation.z = Math.sin(p * 1.2) * 0.12 * motion;
+      } else if (m.kind === "spider") {
+        m.parts.forEach((leg, i) => (leg.rotation.x = Math.sin(p * 6 + i) * 0.12 * motion));
+      } else if (m.kind === "goblin") {
+        m.parts[0].position.y = Math.abs(Math.sin(p * 4)) * 0.05 * motion;
+        m.parts[1].rotation.x = Math.sin(p * 3) * 0.5 * motion;
+      } else if (m.kind === "ghost" || m.kind === "wraith") {
+        m.parts[0].position.y = 0.15 + Math.sin(p * 1.8) * 0.08 * motion;
+        m.parts[0].rotation.z = Math.sin(p * 1.1) * 0.08 * motion;
+      } else if (m.kind === "golem") {
+        m.parts[0].scale.setScalar(1 + Math.sin(p * 2) * 0.2 * motion);
+      } else if (m.kind === "mimic") {
+        m.parts[0].rotation.x = -(0.35 + Math.sin(p * 5) * 0.3 * motion);
+      } else if (m.kind === "wyrm") {
+        m.parts.forEach((seg, i) => (seg.rotation.x = Math.sin(p * 1.3 + i * 0.7) * 0.12 * motion - (i === 0 ? 0.2 : 0)));
       }
       const near = this.nearestWalker(m.x, m.y);
       if (near) {
@@ -1727,7 +2004,8 @@ export class CungeonScene {
 
     for (const c of this.chests.values()) {
       c.open += (c.target - c.open) * Math.min(1, dt * 6);
-      c.lid.rotation.x = -1.9 * c.open;
+      const shudder = c.mimic && c.target === 0 ? Math.max(0, Math.sin(t * 1.7 + c.x) - 0.9) * 3 * motion : 0;
+      c.lid.rotation.x = -1.9 * c.open - shudder;
     }
 
     for (const v of this.vines) {

@@ -1,12 +1,42 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery } from "convex/react";
+import { ConvexError } from "convex/values";
 import { AnimatePresence, motion } from "motion/react";
 import { toast } from "sonner";
-import { ArrowLeftIcon, CoinsIcon, CrosshairIcon, DiceFiveIcon, HeartIcon, ListIcon, PersonSimpleRunIcon } from "@phosphor-icons/react";
+import {
+  ArrowLeftIcon,
+  BackpackIcon,
+  CoinsIcon,
+  CrosshairIcon,
+  CrownIcon,
+  DiceFiveIcon,
+  HeartIcon,
+  InfinityIcon,
+  ListIcon,
+  PersonSimpleRunIcon,
+  StairsIcon,
+  StorefrontIcon,
+  SwordIcon,
+  UsersThreeIcon,
+} from "@phosphor-icons/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
-import { BOONS, ENEMIES, aimFor, buildFloor, type Boon, type Spot } from "../../../convex/cungeon/engine";
+import {
+  BAG_SIZE,
+  ENEMIES,
+  ITEMS,
+  MODES,
+  MODE_KEYS,
+  MODS,
+  aimFor,
+  buildFloor,
+  canTake,
+  type Item,
+  type Kit,
+  type Mode,
+  type Spot,
+} from "../../../convex/cungeon/engine";
 import { useGoBack } from "@/components/AppHeader";
 import { usePending } from "@/components/AsyncButton";
 import { ConfirmButton } from "@/components/ConfirmButton";
@@ -16,6 +46,7 @@ import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { Rules } from "@/components/Rules";
 import { Button } from "@/components/ui/button";
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
+import { Sheet } from "@/components/ui/sheet";
 import { errorText } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { sfx } from "@/sound";
@@ -26,15 +57,38 @@ import { CungeonScene, type Burst } from "./scene";
 
 type View = NonNullable<FunctionReturnType<typeof api.cungeon.view>>;
 type Event = View["events"][number];
+type Player = View["players"][number];
 type Floater = { id: number; text: string; x: number; y: number; h: number; tone: "hurt" | "gold" | "plain" };
+type Crew = FunctionReturnType<typeof api.profiles.crew>;
 
 const STYLE_ORDER: StyleKey[] = ["jungle", "sunlit", "crystal"];
 const SEATS = ["blue", "red", "yellow", "green", "purple", "orange", "teal", "pink"];
 const FLOAT_MS = 1300;
 const TICKER_MS = 5000;
+const MODE_ICON: Record<Mode, ReactNode> = {
+  coop: <UsersThreeIcon weight="fill" />,
+  versus: <SwordIcon weight="fill" />,
+  endless: <InfinityIcon weight="bold" />,
+};
 
 const styleFor = (n: number) => STYLES[STYLE_ORDER[(n - 1) % STYLE_ORDER.length]];
 const sum = (xs: readonly number[] | null) => (xs ?? []).reduce((a, b) => a + b, 0);
+const diceText = (dice: readonly number[]) => dice.map((d) => `d${d}`).join(" + ");
+const kitOf = (p: Player): Kit => ({
+  dice: p.dice,
+  hp: p.hp,
+  maxHp: p.maxHp,
+  luck: p.luck,
+  greed: p.greed,
+  edge: p.edge,
+  items: p.items,
+  bag: p.bag,
+});
+const scoreOf = (p: Player, mode: Mode) => (mode === "versus" ? p.banked + p.gold : p.earned);
+
+function caveError(e: unknown) {
+  return e instanceof ConvexError && typeof e.data === "string" ? e.data : errorText(e);
+}
 
 function canDrawGl() {
   try {
@@ -60,15 +114,13 @@ export function CungeonDrawler() {
   useEffect(() => {
     if (entered.current) return;
     entered.current = true;
-    enter({}).catch((e: unknown) => toast.error(errorText(e)));
+    enter({}).catch((e: unknown) => toast.error(caveError(e)));
   }, [enter]);
 
   const mine = view?.players.find((p) => p.userId === me?._id);
   if (!view || !me || !mine) return <FullscreenStage aria-busy="true" />;
   return <Cave key={view.floor.seed} view={view} meId={me._id} crew={crew ?? []} />;
 }
-
-type Crew = FunctionReturnType<typeof api.profiles.crew>;
 
 function Cave({ view, meId, crew }: { view: View; meId: Id<"users">; crew: Crew }) {
   const goBack = useGoBack("/games");
@@ -80,14 +132,20 @@ function Cave({ view, meId, crew }: { view: View; meId: Id<"users">; crew: Crew 
   const [glFailed] = useState(() => !canDrawGl());
   const [booted, setBooted] = useState(false);
   const [menu, setMenu] = useState(false);
+  const [shop, setShop] = useState(false);
   const [floaters, setFloaters] = useState<Floater[]>([]);
   const [ticker, setTicker] = useState<{ text: string; key: string } | null>(null);
-  const floor = useMemo(() => buildFloor(view.floor.seed), [view.floor.seed]);
+  const floor = useMemo(
+    () => buildFloor(view.floor.seed, view.floor.depth, view.floor.wyrm),
+    [view.floor.seed, view.floor.depth, view.floor.wyrm],
+  );
   const style = styleFor(view.floor.n);
+  const run = view.run;
   const me = view.players.find((p) => p.userId === meId)!;
   const latest = useRef({ me, view });
   latest.current = { me, view };
   const byUser = useMemo(() => new Map(crew.map((c) => [c._id, c])), [crew]);
+  const nameOf = useCallback((userId: Id<"users">) => byUser.get(userId)?.name ?? "Player", [byUser]);
   const seatOf = useCallback(
     (userId: Id<"users">) =>
       SEAT_COLORS[
@@ -104,17 +162,23 @@ function Cave({ view, meId, crew }: { view: View; meId: Id<"users">; crew: Crew 
   const walkTo = useCallback(
     (x: number, y: number): Spot | null => {
       const { me: now, view: v } = latest.current;
-      if (now.fighting || now.offer.length) return null;
-      const aim = aimFor(floor, now, { x, y }, [...v.chests, floor.fire], v.enemies);
+      if (now.fighting || now.offer.length || now.down || now.below) return null;
+      const aim = aimFor(floor, now, { x, y }, [...v.chests, floor.fire, floor.merchant], v.enemies);
       if (!aim) {
         sfx("invalid");
         return null;
       }
       sfx("tick");
-      move(aim).catch((e: unknown) => {
-        sfx("invalid");
-        toast.error(errorText(e));
-      });
+      move({ x: aim.x, y: aim.y })
+        .then((r) => {
+          if (r && "shop" in r && r.shop) setShop(true);
+          if (r && "wait" in r && r.wait) toast(`Catch your breath: ${r.wait}s until you can mug again`);
+          if (r && "shaken" in r && r.shaken) toast(`They were just robbed. Give them ${r.shaken}s`);
+        })
+        .catch((e: unknown) => {
+          sfx("invalid");
+          toast.error(caveError(e));
+        });
       return aim;
     },
     [move, floor],
@@ -152,6 +216,8 @@ function Cave({ view, meId, crew }: { view: View; meId: Id<"users">; crew: Crew 
         moves: p.moves,
         color: seatOf(p.userId),
         me: p.userId === meId,
+        down: p.down,
+        below: p.below,
       })),
       enemies: view.enemies,
       chests: view.chests,
@@ -184,7 +250,7 @@ function Cave({ view, meId, crew }: { view: View; meId: Id<"users">; crew: Crew 
       const mineEvent = e.userId === meId;
       const burst = (kind: Burst, x = e.x, y = e.y) => scene?.burst(kind, x, y);
       const who = scene?.positionOf(e.userId) ?? { x: e.x, y: e.y };
-      if (e.kind === "roll") {
+      if (e.kind === "roll" || e.kind === "mug") {
         float(`${sum(e.mine)} vs ${sum(e.theirs)}`, e.x, e.y, "plain", 2.4);
         if ((e.amount ?? 0) > 0) {
           burst("hit");
@@ -194,6 +260,12 @@ function Cave({ view, meId, crew }: { view: View; meId: Id<"users">; crew: Crew 
           float(`-${-(e.amount ?? 0)}`, who.x, who.y, "hurt", 1.8);
         }
         if (mineEvent) sfx(e.amount ? "knock" : "deal");
+      }
+      if (e.kind === "bomb") {
+        burst("hit");
+        burst("poof");
+        float(`-${e.amount}`, e.x, e.y, "hurt", 1.6);
+        if (mineEvent) sfx("slam");
       }
       if (e.kind === "kill" || e.kind === "chest" || e.kind === "loot") {
         burst(e.kind === "kill" ? "poof" : "gold");
@@ -205,14 +277,27 @@ function Cave({ view, meId, crew }: { view: View; meId: Id<"users">; crew: Crew 
         burst("down");
         if (mineEvent) sfx("lose");
       }
-      if (e.kind === "escape") {
-        float(`Banked ${e.amount}`, e.x, e.y, "gold", 1.8);
-        if (mineEvent) sfx("win");
+      if (e.kind === "revive" || e.kind === "heal") {
+        burst("heal");
+        if (e.amount) float(`+${e.amount}`, e.x, e.y, "plain", 1.6);
+        if (mineEvent) sfx("bingo");
       }
+      if (e.kind === "stairs") {
+        burst("heal");
+        if (e.amount) float(`Banked ${e.amount}`, e.x, e.y, "gold", 1.8);
+        if (mineEvent) sfx("payout");
+      }
+      if (e.kind === "open" || e.kind === "floor" || e.kind === "start") sfx("turn");
+      if (e.kind === "mimic") {
+        burst("down");
+        sfx("slam");
+      }
+      if (e.kind === "end") sfx(run.state === "lost" ? "lose" : "win");
       if (e.kind === "flee") float(`Rolled ${sum(e.mine)}`, who.x, who.y, "plain", 1.9);
       if (e.kind === "boon" && mineEvent) sfx("bingo");
+      if (e.kind === "buy" && mineEvent) sfx("chips");
     }
-  }, [view.events, meId, float]);
+  }, [view.events, meId, float, run.state]);
 
   useEffect(() => {
     if (!ticker) return;
@@ -223,16 +308,22 @@ function Cave({ view, meId, crew }: { view: View; meId: Id<"users">; crew: Crew 
   useEffect(() => {
     const hook = {
       moveTo: (x: number, y: number) => walkTo(x, y),
-      floor: () => ({ seed: view.floor.seed, n: view.floor.n }),
+      floor: () => ({ seed: view.floor.seed, n: view.floor.n, depth: view.floor.depth, wyrm: view.floor.wyrm }),
       enemies: () => latest.current.view.enemies,
+      merchant: () => floor.merchant,
+      stairs: () => floor.stairs,
     };
     (window as unknown as { __cungeon?: typeof hook }).__cungeon = hook;
     return () => void delete (window as unknown as { __cungeon?: typeof hook }).__cungeon;
-  }, [walkTo, view.floor.seed, view.floor.n]);
+  }, [walkTo, view.floor.seed, view.floor.n, view.floor.depth, view.floor.wyrm, floor]);
 
+  const on = run.state === "on";
+  const ended = run.state === "won" || run.state === "lost" || run.state === "over";
   const foe = me.fighting ? view.enemies.find((e) => e.id === me.fighting) : undefined;
   const myLastRoll = view.events.find((e) => e.kind === "roll" && e.userId === meId)?.id ?? "";
   const lastRound = foe ? view.events.find((e) => e.kind === "roll" && e.userId === meId && e.x === foe.x && e.y === foe.y) : undefined;
+  const nearMerchant = on && Math.abs(me.x - floor.merchant.x) + Math.abs(me.y - floor.merchant.y) === 1;
+  const title = run.state === "camp" ? "Camp" : `Floor ${view.floor.depth}${run.floors ? `/${run.floors}` : ""}`;
 
   return (
     <FullscreenStage
@@ -240,9 +331,14 @@ function Cave({ view, meId, crew }: { view: View; meId: Id<"users">; crew: Crew 
       className="touch-none select-none"
       data-cungeon
       data-floor={view.floor.n}
+      data-depth={view.floor.depth}
+      data-run={run.state}
+      data-mode={run.mode}
       data-gl={glFailed ? "off" : "on"}
       data-booted={booted || glFailed ? "yes" : "no"}
       data-fighting={foe ? "yes" : "no"}
+      data-down={me.down ? "yes" : "no"}
+      data-below={me.below ? "yes" : "no"}
       data-last-roll={myLastRoll}
       data-hp={me.hp}
       data-gold={me.gold}
@@ -250,30 +346,33 @@ function Cave({ view, meId, crew }: { view: View; meId: Id<"users">; crew: Crew 
       data-y={me.y}
       style={{ background: style.void }}
     >
-      <canvas ref={canvasRef} aria-label={`${style.name} cave, floor ${view.floor.n}`} className="absolute left-0 top-0 block" />
+      <canvas ref={canvasRef} aria-label={`${style.name} cave, ${title.toLowerCase()}`} className="absolute left-0 top-0 block" />
       {glFailed && (
         <div className="absolute inset-0 grid place-items-center px-8 text-center text-body text-muted-foreground">
           This phone can't draw the cave.
         </div>
       )}
       <div ref={overlayRef} className="pointer-events-none absolute inset-0 overflow-hidden">
-        {view.players.map((p) => {
-          const person = byUser.get(p.userId);
-          return (
-            <div
-              key={p.userId}
-              data-follow={`p:${p.userId}`}
-              className="absolute left-0 top-0 pb-1"
-              data-player={p.userId}
-              data-at={`${p.x},${p.y}`}
-            >
-              <PlayerAvatar player={person} name={person?.name ?? "Player"} size={p.userId === meId ? 26 : 22} seat={seatOf(p.userId)} />
-            </div>
-          );
-        })}
+        {view.players
+          .filter((p) => !p.below)
+          .map((p) => {
+            const person = byUser.get(p.userId);
+            return (
+              <div
+                key={p.userId}
+                data-follow={`p:${p.userId}`}
+                className={cn("absolute left-0 top-0 pb-1", p.down && "opacity-60 grayscale")}
+                data-player={p.userId}
+                data-at={`${p.x},${p.y}`}
+                data-player-down={p.down ? "yes" : "no"}
+              >
+                <PlayerAvatar player={person} name={person?.name ?? "Player"} size={p.userId === meId ? 26 : 22} seat={seatOf(p.userId)} />
+              </div>
+            );
+          })}
         {view.enemies.map((e) => (
           <div key={e.id} data-follow={`e:${e.id}`} className="absolute left-0 top-0 pb-1">
-            <HpBar hp={e.hp} max={ENEMIES[e.kind].hp} />
+            <HpBar hp={e.hp} max={e.maxHp} elite={e.elite} />
           </div>
         ))}
         {floaters.map((f) => (
@@ -300,7 +399,7 @@ function Cave({ view, meId, crew }: { view: View; meId: Id<"users">; crew: Crew 
           <ArrowLeftIcon size={22} weight="bold" />
         </FloatButton>
         <FloatPill className="flex-1 justify-between py-1 pl-4 pr-3">
-          <h1 className="truncate font-display text-callout font-semibold">Floor {view.floor.n}</h1>
+          <h1 className="truncate font-display text-callout font-semibold">{title}</h1>
           <Stats me={me} />
         </FloatPill>
         <FloatButton aria-label="Menu" onClick={() => setMenu(true)}>
@@ -309,9 +408,10 @@ function Cave({ view, meId, crew }: { view: View; meId: Id<"users">; crew: Crew 
       </FloatingTopBar>
 
       <div
-        className="pointer-events-none absolute inset-x-0 top-[calc(var(--safe-top)+92px)] z-10 flex justify-center px-4"
+        className="pointer-events-none absolute inset-x-0 top-[calc(var(--safe-top)+92px)] z-10 flex flex-col items-center gap-2 px-4"
         aria-live="polite"
       >
+        {on && run.descendAt && !me.below && <StairsClock at={run.descendAt} />}
         <AnimatePresence>
           {ticker && (
             <motion.div
@@ -328,21 +428,39 @@ function Cave({ view, meId, crew }: { view: View; meId: Id<"users">; crew: Crew 
       </div>
 
       <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col gap-3 pl-[max(0.75rem,var(--safe-left))] pr-[max(0.75rem,var(--safe-right))] pb-[calc(var(--safe-bottom)+12px)] phone-landscape:left-auto phone-landscape:w-[min(26rem,55vw)]">
-        <div className="flex justify-end">
+        <div className="flex items-end justify-end gap-2">
+          {nearMerchant && !foe && (
+            <FloatButton aria-label="Shop" className="pointer-events-auto" onClick={() => setShop(true)}>
+              <StorefrontIcon size={22} weight="fill" />
+            </FloatButton>
+          )}
           <FloatButton aria-label="Find me" className="pointer-events-auto" onClick={() => sceneRef.current?.recenter()}>
             <CrosshairIcon size={22} weight="bold" />
           </FloatButton>
         </div>
-        {foe && <Fight foe={foe} hp={me.hp} maxHp={me.maxHp} dice={me.dice} round={lastRound} />}
-        {!foe && me.offer.length > 0 && <BoonPick offer={me.offer} />}
+        {run.state === "camp" && <RunPicker n={view.floor.n} here={view.players.length} />}
+        {ended && <Results view={view} meId={meId} nameOf={nameOf} />}
+        {on && me.down && <DownPanel mode={run.mode} />}
+        {on && me.below && <BelowPanel at={run.descendAt} />}
+        {on && !me.down && !me.below && foe && (
+          <Fight
+            foe={foe}
+            me={me}
+            allies={view.players.filter((p) => p.userId !== meId && p.fighting === foe.id).length}
+            round={lastRound}
+          />
+        )}
+        {on && !me.down && !me.below && !foe && me.offer.length > 0 && <ItemPick offer={me.offer} kit={kitOf(me)} />}
+        {on && !me.down && !me.below && !foe && me.offer.length === 0 && me.bag.length > 0 && <BagBar bag={me.bag} me={me} />}
       </div>
 
-      <CaveMenu open={menu} onOpenChange={setMenu} view={view} meId={meId} byUser={byUser} />
+      <Shop open={shop && nearMerchant} onClose={() => setShop(false)} wares={view.shop} me={me} />
+      <CaveMenu open={menu} onOpenChange={setMenu} view={view} meId={meId} byUser={byUser} nameOf={nameOf} />
     </FullscreenStage>
   );
 }
 
-function Stats({ me }: { me: View["players"][number] }) {
+function Stats({ me }: { me: Player }) {
   return (
     <span className="flex shrink-0 items-center gap-3 font-display text-callout tabular-nums">
       <span className="flex items-center gap-1" aria-label={`${me.hp} of ${me.maxHp} health`}>
@@ -361,17 +479,163 @@ function Stats({ me }: { me: View["players"][number] }) {
   );
 }
 
-function HpBar({ hp, max }: { hp: number; max: number }) {
+function useSecondsTo(at: number | null) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!at) return;
+    const t = window.setInterval(() => setNow(Date.now()), 250);
+    return () => window.clearInterval(t);
+  }, [at]);
+  return at ? Math.max(0, Math.ceil((at - now) / 1000)) : 0;
+}
+
+function StairsClock({ at }: { at: number }) {
+  const left = useSecondsTo(at);
   return (
-    <div className="h-1.5 w-8 overflow-hidden rounded-full bg-background/80" role="img" aria-label={`${hp} of ${max} health`}>
+    <div
+      className="flex items-center gap-2 rounded-full bg-primary px-4 py-2 font-display text-callout font-semibold text-primary-foreground shadow-md"
+      data-stairs-clock
+    >
+      <StairsIcon size={18} weight="bold" />
+      Down the stairs in {left}s
+    </div>
+  );
+}
+
+function HpBar({ hp, max, elite }: { hp: number; max: number; elite: boolean }) {
+  return (
+    <div
+      className={cn("h-1.5 w-8 overflow-hidden rounded-full bg-background/80", elite && "h-2 w-10 bg-(--tile-yellow)")}
+      role="img"
+      aria-label={`${hp} of ${max} health`}
+    >
       <div className="h-full bg-destructive" style={{ width: `${(100 * hp) / max}%` }} />
     </div>
   );
 }
 
+function Panel({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
+  return (
+    <section
+      aria-label={label}
+      className={cn("pointer-events-auto flex flex-col gap-3 rounded-lg bg-card/95 p-3 shadow-lg backdrop-blur-md", className)}
+    >
+      {children}
+    </section>
+  );
+}
+
+function RunPicker({ n, here }: { n: number; here: number }) {
+  const start = useMutation(api.cungeon.start);
+  const [pending, act] = usePending();
+  return (
+    <Panel label="Start a run">
+      <h2 className="px-1 font-display text-heading">Start a run · {here} here</h2>
+      {MODE_KEYS.map((m) => (
+        <Button
+          key={m}
+          variant={m === "coop" ? "default" : "secondary"}
+          size="option"
+          disabled={pending}
+          onClick={() => act(() => start({ mode: m, n }).catch((e: unknown) => toast.error(caveError(e))))}
+          className="h-auto min-h-14 justify-start gap-3 px-4 py-2 text-left"
+        >
+          {MODE_ICON[m]}
+          <span className="flex flex-col items-start">
+            <span className="font-display text-body font-semibold">{MODES[m].name}</span>
+            <span className={cn("text-footnote", m === "coop" ? "text-primary-foreground/80" : "text-muted-foreground")}>
+              {MODES[m].does}
+            </span>
+          </span>
+        </Button>
+      ))}
+    </Panel>
+  );
+}
+
+function Results({ view, meId, nameOf }: { view: View; meId: Id<"users">; nameOf: (id: Id<"users">) => string }) {
+  const start = useMutation(api.cungeon.start);
+  const [pending, act] = usePending();
+  const last = view.runs[0];
+  const mode = view.run.mode;
+  const headline =
+    view.run.state === "won"
+      ? "You beat the cave"
+      : view.run.state === "lost"
+        ? `The cave won on floor ${last?.depth ?? view.floor.depth}`
+        : last?.winner
+          ? `${last.winner === meId ? "You win" : `${nameOf(last.winner)} wins`}`
+          : "Run over";
+  return (
+    <Panel label="Run results" className="max-h-[60dvh] overflow-y-auto">
+      <h2 className="flex items-center gap-2 px-1 font-display text-heading" data-result={view.run.state}>
+        {(view.run.state === "won" || last?.winner) && <CrownIcon weight="fill" className="text-(--tile-yellow)" />}
+        {headline}
+      </h2>
+      {last && (
+        <ol className="flex flex-col">
+          {last.players.map((p, i) => (
+            <li key={p.userId} className="flex min-h-11 items-center gap-3 px-1" data-result-player={p.userId}>
+              <span className="w-5 font-display text-callout text-muted-foreground tabular-nums">{i + 1}</span>
+              <span className={cn("min-w-0 flex-1 truncate text-callout font-semibold", p.userId === meId && "text-primary")}>
+                {nameOf(p.userId)}
+              </span>
+              <span className="text-footnote text-muted-foreground tabular-nums">
+                {p.kills} {p.kills === 1 ? "kill" : "kills"}
+                {p.downs ? ` · ${p.downs} down` : ""}
+              </span>
+              <span
+                className="flex w-16 items-center justify-end gap-1 font-display text-callout tabular-nums"
+                aria-label={`${p.gold} gold`}
+              >
+                <CoinsIcon size={14} weight="fill" className="text-(--tile-yellow)" />
+                {p.gold}
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+      <div className="grid grid-cols-3 gap-2">
+        {MODE_KEYS.map((m) => (
+          <Button
+            key={m}
+            variant={m === mode ? "default" : "secondary"}
+            size="xl"
+            className="px-2"
+            disabled={pending}
+            onClick={() => act(() => start({ mode: m, n: view.floor.n }).catch((e: unknown) => toast.error(caveError(e))))}
+          >
+            {MODES[m].name}
+          </Button>
+        ))}
+      </div>
+    </Panel>
+  );
+}
+
+function DownPanel({ mode }: { mode: Mode }) {
+  return (
+    <Panel label="You're down">
+      <h2 className="px-1 font-display text-heading">{mode === "versus" ? "Knocked out" : "You're down. A teammate can pick you up."}</h2>
+    </Panel>
+  );
+}
+
+function BelowPanel({ at }: { at: number | null }) {
+  const left = useSecondsTo(at);
+  return (
+    <Panel label="Down the stairs">
+      <h2 className="flex items-center gap-2 px-1 font-display text-heading" data-below-clock>
+        <StairsIcon weight="bold" className="shrink-0" />
+        {at ? `Everyone follows in ${left}s` : "Everyone's coming down"}
+      </h2>
+    </Panel>
+  );
+}
+
 function Faces({ faces, tone }: { faces: number[]; tone: "mine" | "theirs" }) {
   return (
-    <span className="flex gap-1">
+    <span className={cn("flex flex-wrap gap-1", tone === "mine" && "justify-end")}>
       {faces.map((f, i) => (
         <motion.span
           key={`${i}-${f}`}
@@ -391,88 +655,184 @@ function Faces({ faces, tone }: { faces: number[]; tone: "mine" | "theirs" }) {
   );
 }
 
-function Fight({
-  foe,
-  hp,
-  maxHp,
-  dice,
-  round,
-}: {
-  foe: View["enemies"][number];
-  hp: number;
-  maxHp: number;
-  dice: number[];
-  round: Event | undefined;
-}) {
+function Fight({ foe, me, allies, round }: { foe: View["enemies"][number]; me: Player; allies: number; round: Event | undefined }) {
   const fight = useMutation(api.cungeon.fight);
   const run = useMutation(api.cungeon.run);
+  const use = useMutation(api.cungeon.use);
   const [pending, act] = usePending();
   const kind = ENEMIES[foe.kind];
+  const name = `${foe.elite ? "Elite " : ""}${kind.name.toLowerCase()}`;
+  const tools = me.bag.filter((i) => i === "bomb" || i === "smoke" || i === "potion");
+  const tryIt = (p: Promise<unknown>) => p.catch((e: unknown) => toast.error(caveError(e)));
   return (
-    <section
-      aria-label={`Fighting a ${kind.name.toLowerCase()}`}
-      className="pointer-events-auto flex flex-col gap-3 rounded-lg bg-card/95 p-3 shadow-lg backdrop-blur-md"
-    >
-      <div className="flex items-center justify-between gap-3">
+    <Panel label={`Fighting a ${name}`}>
+      <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="font-display text-heading">{kind.name}</h2>
+          <h2 className="font-display text-heading first-letter:uppercase">{name}</h2>
           <p className="text-footnote text-muted-foreground">
-            {kind.dice.map((d) => `d${d}`).join(" + ")} · {foe.hp}/{kind.hp} HP
+            {diceText(foe.dice)}
+            {foe.fury ? ` + ${foe.fury}` : ""} · {foe.hp}/{foe.maxHp} HP
           </p>
+          {kind.trait && <p className="text-footnote text-muted-foreground">{kind.trait}</p>}
         </div>
-        <div className="text-right text-footnote text-muted-foreground">
-          <p>{dice.map((d) => `d${d}`).join(" + ")}</p>
+        <div className="shrink-0 text-right text-footnote text-muted-foreground">
+          <p className="font-display text-callout text-foreground">You</p>
           <p>
-            {hp}/{maxHp} HP
+            {diceText(me.dice)}
+            {me.edge ? ` + ${me.edge}` : ""}
+            {allies ? ` + ${allies} help` : ""}
+          </p>
+          <p>
+            {me.hp}/{me.maxHp} HP
           </p>
         </div>
       </div>
       <div className="flex min-h-8 items-center justify-between gap-2" data-round={round?.id ?? ""}>
         {round?.mine && round.theirs ? (
           <>
-            <Faces key={`m${round.id}`} faces={round.mine} tone="mine" />
-            <span className="font-display text-callout text-muted-foreground">
-              {sum(round.mine)} vs {sum(round.theirs)}
-            </span>
             <Faces key={`t${round.id}`} faces={round.theirs} tone="theirs" />
+            <span className="shrink-0 font-display text-callout text-muted-foreground">
+              {round.totals?.[1] ?? sum(round.theirs)} vs {round.totals?.[0] ?? sum(round.mine)}
+            </span>
+            <Faces key={`m${round.id}`} faces={round.mine} tone="mine" />
           </>
         ) : null}
       </div>
+      {tools.length > 0 && (
+        <div className="flex gap-2">
+          {[...new Set(tools)].map((i) => (
+            <Button
+              key={i}
+              variant="secondary"
+              size="sm"
+              disabled={pending || (i === "potion" && me.hp >= me.maxHp)}
+              onClick={() => act(() => tryIt(use({ item: i })))}
+            >
+              {ITEMS[i].name}
+              {tools.filter((t) => t === i).length > 1 ? ` ×${tools.filter((t) => t === i).length}` : ""}
+            </Button>
+          ))}
+        </div>
+      )}
       <div className="grid grid-cols-[1fr_2fr] gap-2">
-        <Button variant="secondary" size="xl" disabled={pending} onClick={() => act(() => run({}))}>
+        <Button variant="secondary" size="xl" disabled={pending} onClick={() => act(() => tryIt(run({})))}>
           <PersonSimpleRunIcon weight="bold" /> Run
         </Button>
-        <Button size="xl" pending={pending} onClick={() => act(() => fight({}))}>
+        <Button size="xl" pending={pending} onClick={() => act(() => tryIt(fight({})))}>
           <DiceFiveIcon weight="fill" /> Roll
         </Button>
       </div>
-    </section>
+    </Panel>
   );
 }
 
-function BoonPick({ offer }: { offer: Boon[] }) {
+function ItemPick({ offer, kit }: { offer: Item[]; kit: Kit }) {
   const pick = useMutation(api.cungeon.pick);
+  const skip = useMutation(api.cungeon.skip);
   const [pending, act] = usePending();
   return (
-    <section
-      aria-label="Pick a boon"
-      className="pointer-events-auto flex flex-col gap-2 rounded-lg bg-card/95 p-3 shadow-lg backdrop-blur-md"
-    >
-      <h2 className="px-1 font-display text-heading">Pick a boon</h2>
+    <Panel label="Pick an item" className="gap-2">
+      <div className="flex items-center justify-between px-1">
+        <h2 className="font-display text-heading">Pick an item</h2>
+        <Button variant="ghost" size="sm" disabled={pending} onClick={() => act(() => skip({}))}>
+          Skip
+        </Button>
+      </div>
       {offer.map((b) => (
         <Button
           key={b}
           variant="secondary"
           size="option"
-          disabled={pending}
-          onClick={() => act(() => pick({ boon: b }))}
+          disabled={pending || !canTake(kit, b)}
+          onClick={() => act(() => pick({ item: b }))}
           className="h-auto min-h-14 flex-col items-start gap-0 px-4 py-2 text-left"
+          data-item={b}
         >
-          <span className="font-display text-body font-semibold">{BOONS[b].name}</span>
-          <span className="text-footnote text-muted-foreground">{BOONS[b].does}</span>
+          <span className="flex items-center gap-2 font-display text-body font-semibold">
+            {ITEMS[b].name}
+            <Tier tier={ITEMS[b].tier} />
+          </span>
+          <span className="text-footnote text-muted-foreground">{ITEMS[b].does}</span>
         </Button>
       ))}
-    </section>
+    </Panel>
+  );
+}
+
+function Tier({ tier }: { tier: 1 | 2 | 3 }) {
+  if (tier === 1) return null;
+  return (
+    <span
+      className={cn(
+        "rounded-full px-2 text-footnote font-semibold",
+        tier === 3 ? "bg-(--tile-yellow) text-background" : "bg-primary/20 text-primary",
+      )}
+    >
+      {tier === 3 ? "Legendary" : "Rare"}
+    </span>
+  );
+}
+
+function BagBar({ bag, me }: { bag: Item[]; me: Player }) {
+  const use = useMutation(api.cungeon.use);
+  const [pending, act] = usePending();
+  const usable = [...new Set(bag)].filter((i) => i === "potion" || i === "map");
+  if (!usable.length) return null;
+  return (
+    <div className="pointer-events-auto flex justify-end gap-2">
+      {usable.map((i) => (
+        <Button
+          key={i}
+          variant="secondary"
+          className="rounded-full shadow-md"
+          disabled={pending || (i === "potion" && me.hp >= me.maxHp)}
+          onClick={() => act(() => use({ item: i }).catch((e: unknown) => toast.error(caveError(e))))}
+        >
+          <BackpackIcon weight="fill" />
+          {ITEMS[i].name}
+          {bag.filter((b) => b === i).length > 1 ? ` ×${bag.filter((b) => b === i).length}` : ""}
+        </Button>
+      ))}
+    </div>
+  );
+}
+
+function Shop({ open, onClose, wares, me }: { open: boolean; onClose: () => void; wares: View["shop"]; me: Player }) {
+  const buy = useMutation(api.cungeon.buy);
+  const [pending, act] = usePending();
+  const kit = kitOf(me);
+  return (
+    <Sheet open={open} onClose={onClose} title="Merchant" closable>
+      <p className="flex items-center gap-1 px-1 font-display text-callout tabular-nums">
+        <CoinsIcon weight="fill" className="text-(--tile-yellow)" /> {me.gold} gold · bag {me.bag.length}/{BAG_SIZE}
+      </p>
+      <Group className="bg-muted/50">
+        {wares.map((w) => {
+          const bought = w.item !== "potion" && me.bought.includes(w.item);
+          const blocked = bought || me.gold < w.price || !canTake(kit, w.item);
+          return (
+            <div key={w.item} className="flex min-h-16 items-center gap-3 px-3 py-2" data-ware={w.item}>
+              <div className="min-w-0 flex-1">
+                <p className="flex items-center gap-2 text-callout font-semibold">
+                  {ITEMS[w.item].name}
+                  <Tier tier={ITEMS[w.item].tier} />
+                </p>
+                <p className="text-footnote text-muted-foreground">{ITEMS[w.item].does}</p>
+              </div>
+              <Button
+                size="sm"
+                variant={blocked ? "secondary" : "default"}
+                disabled={pending || blocked}
+                onClick={() => act(() => buy({ item: w.item }).catch((e: unknown) => toast.error(caveError(e))))}
+                className="w-20 tabular-nums"
+              >
+                {bought ? "Bought" : `${w.price}g`}
+              </Button>
+            </div>
+          );
+        })}
+      </Group>
+    </Sheet>
   );
 }
 
@@ -482,62 +842,135 @@ function CaveMenu({
   view,
   meId,
   byUser,
+  nameOf,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
   view: View;
   meId: Id<"users">;
   byUser: Map<Id<"users">, Crew[number]>;
+  nameOf: (id: Id<"users">) => string;
 }) {
-  const newFloor = useMutation(api.cungeon.newFloor);
-  const ranked = [...view.players].sort((a, b) => b.banked + b.gold - (a.banked + a.gold));
+  const quit = useMutation(api.cungeon.quit);
+  const mode = view.run.mode;
+  const on = view.run.state === "on";
+  const me = view.players.find((p) => p.userId === meId)!;
+  const ranked = [...view.players]
+    .filter((p) => !view.run.startedAt || p.at >= view.run.startedAt || p.userId === meId)
+    .sort((a, b) => scoreOf(b, mode) - scoreOf(a, mode));
+  const passives = [
+    ...me.items,
+    ...(me.luck ? ["luck" as const] : []),
+    ...(me.greed ? ["greed" as const] : []),
+    ...(me.edge ? ["edge" as const] : []),
+  ];
   return (
     <Drawer open={open} onOpenChange={onOpenChange} direction="right">
       <DrawerContent className="w-[86%] max-w-sm overflow-hidden" aria-describedby={undefined}>
-        <div className="flex h-full flex-col overflow-y-auto overscroll-contain pl-4 pr-[max(1rem,var(--safe-right))] pb-[calc(var(--safe-bottom)+20px)] pt-[calc(var(--safe-top)+34px)]">
-          <DrawerHeader className="px-1 pb-3 text-left">
+        <div className="flex h-full flex-col gap-6 overflow-y-auto overscroll-contain pl-4 pr-[max(1rem,var(--safe-right))] pb-[calc(var(--safe-bottom)+20px)] pt-[calc(var(--safe-top)+34px)]">
+          <DrawerHeader className="px-1 pb-0 text-left">
             <DrawerTitle className="font-display text-title">Cungeon Drawler</DrawerTitle>
           </DrawerHeader>
-          <section aria-label="Hauls">
-            <SectionTitle className="pb-2">Hauls</SectionTitle>
-            <Group className="bg-muted/50">
-              {ranked.map((p) => {
-                const person = byUser.get(p.userId);
-                return (
-                  <div key={p.userId} className="flex min-h-14 items-center gap-3 px-3 py-2" data-haul={p.userId}>
-                    <PlayerAvatar player={person} name={person?.name ?? "Player"} size={36} />
-                    <div className="min-w-0 flex-1">
-                      <p className={cn("truncate text-callout font-semibold", p.userId === meId && "text-primary")}>
-                        {person?.name ?? "Player"}
-                      </p>
-                      <p className="text-footnote text-muted-foreground">
-                        Carrying {p.gold} · best {p.best}
-                      </p>
+          {view.run.state !== "camp" && (
+            <section aria-label="Run">
+              <SectionTitle className="pb-2">
+                {MODES[mode].name} · floor {view.floor.depth}
+                {view.run.floors ? ` of ${view.run.floors}` : ""}
+              </SectionTitle>
+              {view.run.mod && (
+                <p className="px-1 pb-2 text-callout">
+                  <span className="font-semibold">{MODS[view.run.mod].name}</span>: {MODS[view.run.mod].does.toLowerCase()}
+                </p>
+              )}
+              <Group className="bg-muted/50">
+                {ranked.map((p) => {
+                  const person = byUser.get(p.userId);
+                  return (
+                    <div key={p.userId} className="flex min-h-14 items-center gap-3 px-3 py-2" data-haul={p.userId}>
+                      <PlayerAvatar player={person} name={person?.name ?? "Player"} size={36} />
+                      <div className="min-w-0 flex-1">
+                        <p className={cn("truncate text-callout font-semibold", p.userId === meId && "text-primary")}>
+                          {person?.name ?? "Player"}
+                        </p>
+                        <p className="text-footnote text-muted-foreground">
+                          {p.down ? "Down · " : p.below ? "At the stairs · " : ""}
+                          {p.hp}/{p.maxHp} HP · {diceText(p.dice)} · {p.kills} {p.kills === 1 ? "kill" : "kills"}
+                        </p>
+                      </div>
+                      <span className="font-display text-heading tabular-nums">{scoreOf(p, mode)}</span>
                     </div>
-                    <span className="font-display text-heading tabular-nums">{p.banked}</span>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </Group>
+            </section>
+          )}
+          <section aria-label="Your kit">
+            <SectionTitle className="pb-2">Your kit</SectionTitle>
+            <Group className="bg-muted/50">
+              <div className="flex min-h-11 items-center justify-between px-3 py-2 text-callout">
+                <span>Dice</span>
+                <span className="font-display tabular-nums">{diceText(me.dice)}</span>
+              </div>
+              {passives.map((i, k) => (
+                <div key={`${i}-${k}`} className="flex min-h-11 flex-col justify-center px-3 py-2">
+                  <span className="text-callout font-semibold">
+                    {ITEMS[i].name}
+                    {i === "luck" && me.luck > 1 ? ` ×${me.luck}` : ""}
+                    {i === "greed" && me.greed > 1 ? ` ×${me.greed}` : ""}
+                    {i === "edge" && me.edge > 1 ? ` ×${me.edge}` : ""}
+                  </span>
+                  <span className="text-footnote text-muted-foreground">{ITEMS[i].does}</span>
+                </div>
+              ))}
+              {me.bag.map((i, k) => (
+                <div key={`bag-${i}-${k}`} className="flex min-h-11 items-center gap-2 px-3 py-2 text-callout">
+                  <BackpackIcon weight="fill" className="text-muted-foreground" />
+                  {ITEMS[i].name}
+                </div>
+              ))}
             </Group>
           </section>
-          <div className="pt-6">
-            <Rules rules={CUNGEON_RULES} defaultOpen={false} />
-          </div>
-          <div className="mt-auto pt-8">
-            <ConfirmButton
-              trigger={
-                <Button variant="secondary" className="h-14 w-full rounded-lg">
-                  New cave
-                </Button>
-              }
-              title="Open a fresh cave?"
-              detail="Everyone goes back to camp in a new cave. Gold people carry and their dice stay."
-              keep="Stay here"
-              confirm="New cave"
-              tone="default"
-              onConfirm={() => newFloor({ n: view.floor.n }).then(() => onOpenChange(false))}
-            />
-          </div>
+          {view.runs.length > 0 && (
+            <section aria-label="Past runs">
+              <SectionTitle className="pb-2">Past runs</SectionTitle>
+              <Group className="bg-muted/50">
+                {view.runs.map((r) => (
+                  <div key={r.id} className="flex min-h-11 items-center justify-between gap-3 px-3 py-2 text-callout" data-past-run={r.id}>
+                    <span className="flex items-center gap-2">
+                      {MODE_ICON[r.mode]}
+                      {MODES[r.mode].name}
+                    </span>
+                    <span className="truncate text-footnote text-muted-foreground">
+                      {r.mode === "versus"
+                        ? r.winner
+                          ? `${nameOf(r.winner)} won`
+                          : "No winner"
+                        : r.won
+                          ? "Beat the wyrm"
+                          : `Fell on floor ${r.depth}`}
+                    </span>
+                  </div>
+                ))}
+              </Group>
+            </section>
+          )}
+          <Rules rules={CUNGEON_RULES} defaultOpen={false} />
+          {on && (
+            <div className="mt-auto">
+              <ConfirmButton
+                trigger={
+                  <Button variant="secondary" className="h-14 w-full rounded-lg">
+                    End the run
+                  </Button>
+                }
+                title="End this run for everyone?"
+                detail="Everyone goes back to camp and the run counts as finished where it is."
+                keep="Keep going"
+                confirm="End the run"
+                onConfirm={() => quit({ n: view.floor.n }).then(() => onOpenChange(false))}
+              />
+            </div>
+          )}
         </div>
       </DrawerContent>
     </Drawer>

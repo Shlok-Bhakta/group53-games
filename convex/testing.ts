@@ -339,6 +339,32 @@ export const hexhavenPatch = internalMutation({
   },
 });
 
+export const cungeonPatch = internalMutation({
+  args: { userId: v.id("users"), patch: v.any() },
+  handler: async (ctx, { userId, patch }) => {
+    assertTestDeployment();
+    const p = (await ctx.db
+      .query("cungeonPlayers")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .unique())!;
+    await ctx.db.patch(p._id, { at: Date.now(), ...patch });
+  },
+});
+
+export const cungeonSpawn = internalMutation({
+  args: { spawns: v.array(v.object({ kind: v.string(), x: v.number(), y: v.number(), elite: v.optional(v.boolean()) })) },
+  handler: async (ctx, { spawns }) => {
+    assertTestDeployment();
+    const floor = (await ctx.db.query("cungeonFloors").first())!;
+    for (const e of await ctx.db
+      .query("cungeonEnemies")
+      .withIndex("by_floor", (q) => q.eq("floorId", floor._id))
+      .collect())
+      await ctx.db.delete(e._id);
+    for (const s of spawns) await ctx.db.insert("cungeonEnemies", { floorId: floor._id, hp: 5, maxHp: 5, dice: [6], ...s });
+  },
+});
+
 export const wordleWord = internalQuery({
   args: { id: v.id("matches") },
   handler: async (ctx, { id }) => {
