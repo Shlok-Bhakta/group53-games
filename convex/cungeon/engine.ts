@@ -35,26 +35,60 @@ export type RoomKind = "camp" | "stairs" | "treasure" | "lair" | "quiet";
 export type Room = { id: number; x: number; y: number; rx: number; ry: number; kind: RoomKind; links: number[]; depth: number };
 
 export const ENEMIES = {
-  slime: { name: "Slime", dice: [4], hp: 3, gold: [2, 5] },
-  bat: { name: "Cave bat", dice: [6], hp: 2, gold: [3, 6] },
-  skeleton: { name: "Skeleton", dice: [8], hp: 5, gold: [6, 10] },
-  spider: { name: "Cave spider", dice: [6, 6], hp: 4, gold: [8, 14] },
-  troll: { name: "Cave troll", dice: [8, 8], hp: 12, gold: [30, 45] },
-} as const satisfies Record<string, { name: string; dice: readonly number[]; hp: number; gold: readonly [number, number] }>;
+  slime: { name: "Slime", dice: [4], hp: 3, gold: [2, 5], trait: "" },
+  bat: { name: "Cave bat", dice: [6], hp: 2, gold: [3, 6], trait: "" },
+  skeleton: { name: "Skeleton", dice: [8], hp: 5, gold: [6, 10], trait: "" },
+  spider: { name: "Cave spider", dice: [6, 6], hp: 4, gold: [8, 14], trait: "" },
+  goblin: { name: "Goblin", dice: [6, 4], hp: 4, gold: [10, 16], trait: "Steals gold when it hits you" },
+  ghost: { name: "Ghost", dice: [10], hp: 4, gold: [10, 16], trait: "You can't outrun it" },
+  wraith: { name: "Wraith", dice: [10, 6], hp: 6, gold: [14, 22], trait: "Heals when it hits you" },
+  golem: { name: "Stone golem", dice: [10, 10], hp: 10, gold: [24, 34], trait: "Takes 1 less from every hit" },
+  mimic: { name: "Mimic", dice: [8, 8], hp: 7, gold: [30, 40], trait: "It was a chest" },
+  troll: { name: "Cave troll", dice: [8, 6], hp: 12, gold: [30, 45], trait: "Guards the stairs" },
+  wyrm: { name: "Cave wyrm", dice: [12, 12, 10], hp: 40, gold: [150, 200], trait: "The deepest thing down here" },
+} as const satisfies Record<string, { name: string; dice: readonly number[]; hp: number; gold: readonly [number, number]; trait: string }>;
 export type EnemyKind = keyof typeof ENEMIES;
 export const ENEMY_KINDS = Object.keys(ENEMIES) as EnemyKind[];
 
+export const MODS = {
+  rush: { name: "Gold rush", does: "Everything pays half again" },
+  swarm: { name: "Swarming", does: "An extra monster in every lair" },
+  blessed: { name: "Blessed", does: "Chests offer four" },
+  frenzy: { name: "Frenzy", does: "Monsters roll +1, and pay double" },
+} as const satisfies Record<string, { name: string; does: string }>;
+export type Mod = keyof typeof MODS;
+const MOD_KEYS = Object.keys(MODS) as Mod[];
+
 export type Floor = {
   seed: number;
+  depth: number;
+  mod: Mod | null;
   tiles: Uint8Array;
   rooms: Room[];
   start: number;
   stairs: Spot;
   fire: Spot;
-  enemies: (Spot & { kind: EnemyKind })[];
-  chests: Spot[];
+  merchant: Spot;
+  guardian: EnemyKind;
+  enemies: (Spot & { kind: EnemyKind; elite: boolean })[];
+  chests: (Spot & { mimic: boolean })[];
   shafts: number[];
 };
+
+const POOLS: readonly (readonly EnemyKind[])[] = [
+  ["slime", "bat", "slime", "skeleton"],
+  ["bat", "skeleton", "spider", "goblin"],
+  ["skeleton", "goblin", "spider", "ghost"],
+  ["goblin", "spider", "ghost", "wraith"],
+  ["ghost", "wraith", "goblin", "golem"],
+];
+
+export const poolFor = (depth: number) => POOLS[Math.min(POOLS.length, Math.max(1, depth)) - 1];
+
+export function guardianFor(depth: number, final: boolean): EnemyKind {
+  if (final) return "wyrm";
+  return Math.floor((depth - 1) / 2) % 2 === 0 ? "troll" : "golem";
+}
 
 export const idx = (x: number, y: number) => y * W + x;
 export const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < W && y < H;
@@ -136,7 +170,7 @@ function roomSpots(f: { tiles: Uint8Array }, room: Room) {
   return out;
 }
 
-export function buildFloor(seed: number): Floor {
+export function buildFloor(seed: number, depth = 1, final = false): Floor {
   const rng = rngOf(seed);
   const tiles = new Uint8Array(W * H);
   const rooms: Room[] = [];
@@ -193,9 +227,9 @@ export function buildFloor(seed: number): Floor {
   for (const room of rooms) for (const n of room.links) if (n > room.id) carveLink(tiles, room, rooms[n]);
   keepReachable(tiles, rooms[start]);
 
-  const depth = depths(rooms, start);
-  rooms.forEach((r, i) => (r.depth = depth[i]));
-  const deepest = Math.max(...depth);
+  const steps = depths(rooms, start);
+  rooms.forEach((r, i) => (r.depth = steps[i]));
+  const deepest = Math.max(...steps);
   const far = rooms.filter((r) => r.depth === deepest);
   const stairsRoom = far[below(rng, far.length)];
   rooms[start].kind = "camp";
@@ -218,39 +252,54 @@ export function buildFloor(seed: number): Floor {
 
   const camp = rooms[start];
   const fire = take(camp) ?? { x: camp.x + 2, y: camp.y + 2 };
+  const merchant = take(camp) ?? { x: camp.x - 2, y: camp.y - 2 };
+  const mod = depth >= 2 && rng() < 0.6 ? MOD_KEYS[below(rng, MOD_KEYS.length)] : null;
+  const guardian = guardianFor(depth, final);
   const enemies: Floor["enemies"] = [];
-  const chests: Spot[] = [];
-  const tier = (r: Room): EnemyKind[] => {
+  const chests: Floor["chests"] = [];
+  const pool = poolFor(depth);
+  const eliteChance = depth < 2 ? 0 : Math.min(0.4, 0.12 + 0.05 * (depth - 2));
+  const kindFor = (r: Room) => {
     const t = r.depth / Math.max(1, deepest);
-    if (t < 0.34) return ["slime", "bat"];
-    if (t < 0.67) return ["bat", "skeleton", "slime"];
-    return ["skeleton", "spider", "bat"];
+    const from = t < 0.5 ? 0 : pool.length - 3;
+    return pool[from + below(rng, 3)];
+  };
+  const spawn = (r: Room) => {
+    const s = take(r);
+    if (s) enemies.push({ ...s, kind: kindFor(r), elite: rng() < eliteChance });
   };
   for (const room of rooms) {
     if (room.kind === "lair") {
-      const kinds = tier(room);
-      for (let i = between(rng, 1, 2); i > 0; i--) {
-        const s = take(room);
-        if (s) enemies.push({ ...s, kind: kinds[below(rng, kinds.length)] });
-      }
+      let count = between(rng, 1, 2) + (depth >= 3 && rng() < 0.5 ? 1 : 0) + (mod === "swarm" ? 1 : 0);
+      for (; count > 0; count--) spawn(room);
     }
     if (room.kind === "treasure") {
       const s = take(room);
-      if (s) chests.push(s);
-      if (rng() < 0.5) {
-        const g = take(room);
-        const kinds = tier(room);
-        if (g) enemies.push({ ...g, kind: kinds[below(rng, kinds.length)] });
-      }
+      if (s) chests.push({ ...s, mimic: depth >= 2 && rng() < 0.18 });
+      if (rng() < 0.5) spawn(room);
     }
     if (room.kind === "stairs") {
       const s = take(room);
-      if (s) enemies.push({ ...s, kind: "troll" });
+      if (s) enemies.push({ ...s, kind: guardian, elite: false });
     }
   }
   const shafts = rooms.filter((r) => r.kind === "camp" || r.kind === "quiet" || r.kind === "stairs" || rng() < 0.3).map((r) => r.id);
 
-  return { seed, tiles, rooms, start, stairs: { x: stairsRoom.x, y: stairsRoom.y }, fire, enemies, chests, shafts };
+  return {
+    seed,
+    depth,
+    mod,
+    tiles,
+    rooms,
+    start,
+    stairs: { x: stairsRoom.x, y: stairsRoom.y },
+    fire,
+    merchant,
+    guardian,
+    enemies,
+    chests,
+    shafts,
+  };
 }
 
 export function campSpots(f: Floor) {
@@ -369,7 +418,8 @@ export function aimFor(f: Floor, from: Spot, tap: Spot, blockers: readonly Spot[
     for (let dx = -AIM_REACH; dx <= AIM_REACH; dx++) if (dx || dy) near.push({ x: tap.x + dx, y: tap.y + dy });
   const gap = (s: Spot) => (s.x - tap.x) * (s.x - tap.x) + (s.y - tap.y) * (s.y - tap.y);
   near.sort((a, b) => gap(a) - gap(b));
-  return near.find((s) => isFloor(f, s.x, s.y) && plan(f, from, s, blockers, foes)) ?? null;
+  const open = (s: Spot) => isFloor(f, s.x, s.y) && !blockers.some((b) => b.x === s.x && b.y === s.y);
+  return near.find((s) => open(s) && plan(f, from, s, blockers, foes)) ?? null;
 }
 
 function engagedAt(at: Spot, foes: readonly Spot[], target: Spot) {
@@ -383,54 +433,144 @@ export const START_DICE = [6, 6];
 export const START_HP = 10;
 export const DIE_STEPS = [4, 6, 8, 10, 12, 20];
 export const MAX_DICE = 6;
+export const BAG_SIZE = 3;
 
-export const BOONS = {
-  die: { name: "Extra die", does: "Add a d6" },
-  hone: { name: "Whetstone", does: "Your smallest die goes up a size" },
-  luck: { name: "Rabbit's foot", does: "Reroll your 1s, once each" },
-  heart: { name: "Heartroot", does: "+3 max HP, and heal 3" },
-  greed: { name: "Golden tooth", does: "+25% gold from everything" },
-  edge: { name: "Sharpened edge", does: "+1 to every roll" },
-  salve: { name: "Cave salve", does: "Heal to full" },
-} as const satisfies Record<string, { name: string; does: string }>;
-export type Boon = keyof typeof BOONS;
-export const BOON_KEYS = Object.keys(BOONS) as Boon[];
+export const ITEMS = {
+  die: { name: "Extra die", does: "Add a d6", tier: 1, bag: false, stacks: true },
+  hone: { name: "Whetstone", does: "Your smallest die goes up a size", tier: 1, bag: false, stacks: true },
+  luck: { name: "Rabbit's foot", does: "Reroll one 1 every roll", tier: 1, bag: false, stacks: true },
+  heart: { name: "Heartroot", does: "+3 max HP, and heal 3", tier: 1, bag: false, stacks: true },
+  greed: { name: "Golden tooth", does: "+25% gold from everything", tier: 1, bag: false, stacks: true },
+  salve: { name: "Cave salve", does: "Heal to full", tier: 1, bag: false, stacks: true },
+  potion: { name: "Red potion", does: "Drink any time to heal 6", tier: 1, bag: true, stacks: true },
+  bomb: { name: "Bomb", does: "Throw in a fight for 4 damage", tier: 1, bag: true, stacks: true },
+  smoke: { name: "Smoke bomb", does: "Leave any fight, no roll", tier: 1, bag: true, stacks: true },
+  edge: { name: "Sharpened edge", does: "+1 to every roll", tier: 2, bag: false, stacks: true },
+  fang: { name: "Vampire fang", does: "Heal 1 every time you hit", tier: 2, bag: false, stacks: true },
+  spikes: { name: "Spiked mail", does: "Whatever hits you takes 1 back", tier: 2, bag: false, stacks: true },
+  plate: { name: "Iron plate", does: "Hits of 2 or more do 1 less", tier: 2, bag: false, stacks: false },
+  twins: { name: "Twin charm", does: "Roll a pair and hit for 2 more", tier: 2, bag: false, stacks: false },
+  coin: { name: "Lucky coin", does: "Ties hit them for 1", tier: 2, bag: false, stacks: false },
+  boots: { name: "Swift boots", does: "Running always works", tier: 2, bag: false, stacks: false },
+  lantern: { name: "Lantern", does: "See the stairs on every floor", tier: 2, bag: false, stacks: false },
+  map: { name: "Cave map", does: "Read it to see the whole floor", tier: 2, bag: true, stacks: true },
+  axe: { name: "Executioner's axe", does: "Hit anything at half health for 2 more", tier: 3, bag: false, stacks: false },
+  feather: { name: "Phoenix feather", does: "Once: get back up at half health", tier: 3, bag: false, stacks: false },
+  glass: { name: "Glass dagger", does: "+3 to every roll, but -4 max HP", tier: 3, bag: false, stacks: false },
+  rage: { name: "Berserker band", does: "+1 to rolls for every 3 HP you're missing", tier: 3, bag: false, stacks: false },
+  giant: { name: "Giant's die", does: "Add a d12", tier: 3, bag: false, stacks: true },
+  crown: { name: "Cursed crown", does: "Double gold, but monsters roll +2", tier: 3, bag: false, stacks: false },
+} as const satisfies Record<string, { name: string; does: string; tier: 1 | 2 | 3; bag: boolean; stacks: boolean }>;
+export type Item = keyof typeof ITEMS;
+export const ITEM_KEYS = Object.keys(ITEMS) as Item[];
+export const isItem = (s: string): s is Item => s in ITEMS;
 
-export type Kit = { dice: number[]; hp: number; maxHp: number; luck: number; greed: number; edge: number };
+export type Kit = { dice: number[]; hp: number; maxHp: number; luck: number; greed: number; edge: number; items: Item[]; bag: Item[] };
 
-export const freshKit = (): Kit => ({ dice: [...START_DICE], hp: START_HP, maxHp: START_HP, luck: 0, greed: 0, edge: 0 });
+export const freshKit = (): Kit => ({
+  dice: [...START_DICE],
+  hp: START_HP,
+  maxHp: START_HP,
+  luck: 0,
+  greed: 0,
+  edge: 0,
+  items: [],
+  bag: [],
+});
 
-export function canTake(kit: Kit, boon: Boon) {
-  if (boon === "die") return kit.dice.length < MAX_DICE;
-  if (boon === "hone") return kit.dice.some((d) => d < DIE_STEPS[DIE_STEPS.length - 1]);
-  if (boon === "salve") return kit.hp < kit.maxHp;
+export const has = (kit: Pick<Kit, "items">, item: Item) => kit.items.includes(item);
+const COUNTERS = ["luck", "greed", "edge"] as const;
+const INSTANT: readonly Item[] = ["die", "hone", "heart", "salve", "giant"];
+
+export function canTake(kit: Kit, item: Item) {
+  const it = ITEMS[item];
+  if (it.bag) return kit.bag.length < BAG_SIZE;
+  if (item === "die" || item === "giant") return kit.dice.length < MAX_DICE;
+  if (item === "hone") return kit.dice.some((d) => d < DIE_STEPS[DIE_STEPS.length - 1]);
+  if (item === "salve") return kit.hp < kit.maxHp;
+  if (item === "glass") return !has(kit, item) && kit.maxHp > 6;
+  if (!it.stacks) return !has(kit, item);
   return true;
 }
 
-export function applyBoon(kit: Kit, boon: Boon): Kit {
-  const k = { ...kit, dice: [...kit.dice] };
-  if (boon === "die") k.dice.push(6);
-  if (boon === "hone") {
+export function applyItem(kit: Kit, item: Item): Kit {
+  const k: Kit = { ...kit, dice: [...kit.dice], items: [...kit.items], bag: [...kit.bag] };
+  if (ITEMS[item].bag) {
+    k.bag.push(item);
+    return k;
+  }
+  if (item === "die") k.dice.push(6);
+  if (item === "giant") k.dice.push(12);
+  if (item === "hone") {
     const smallest = k.dice.indexOf(Math.min(...k.dice));
     k.dice[smallest] = DIE_STEPS[Math.min(DIE_STEPS.length - 1, DIE_STEPS.indexOf(k.dice[smallest]) + 1)];
-    k.dice.sort((a, b) => b - a);
   }
-  if (boon === "luck") k.luck += 1;
-  if (boon === "heart") {
+  k.dice.sort((a, b) => b - a);
+  if (item === "heart") {
     k.maxHp += 3;
     k.hp = Math.min(k.maxHp, k.hp + 3);
   }
-  if (boon === "greed") k.greed += 1;
-  if (boon === "edge") k.edge += 1;
-  if (boon === "salve") k.hp = k.maxHp;
+  if (item === "salve") k.hp = k.maxHp;
+  if (item === "glass") {
+    k.maxHp -= 4;
+    k.hp = Math.min(k.hp, k.maxHp);
+  }
+  for (const c of COUNTERS) if (item === c) k[c] += 1;
+  if (!INSTANT.includes(item) && !(COUNTERS as readonly string[]).includes(item)) k.items.push(item);
   return k;
 }
 
-export function offerBoons(rng: Rng, kit: Kit, count = 3): Boon[] {
-  return shuffled(
-    rng,
-    BOON_KEYS.filter((b) => canTake(kit, b)),
-  ).slice(0, count);
+export function weightOf(item: Item, depth: number) {
+  const tier = ITEMS[item].tier;
+  if (tier === 1) return 10;
+  if (tier === 2) return 3 + depth;
+  return depth >= 2 ? depth : 0.5;
+}
+
+function pickWeighted(rng: Rng, items: readonly Item[], depth: number) {
+  const total = items.reduce((a, i) => a + weightOf(i, depth), 0);
+  let r = rng() * total;
+  for (const i of items) {
+    r -= weightOf(i, depth);
+    if (r < 0) return i;
+  }
+  return items[items.length - 1];
+}
+
+export function offerItems(rng: Rng, kit: Kit, depth = 1, count = 3): Item[] {
+  const open = ITEM_KEYS.filter((i) => canTake(kit, i));
+  const out: Item[] = [];
+  while (out.length < count && out.length < open.length) {
+    const i = pickWeighted(
+      rng,
+      open.filter((o) => !out.includes(o)),
+      depth,
+    );
+    out.push(i);
+  }
+  return out;
+}
+
+export type Ware = { item: Item; price: number };
+
+export function priceOf(item: Item, depth: number) {
+  const base = item === "potion" ? 10 : [0, 14, 32, 60][ITEMS[item].tier];
+  return Math.round(base * (1 + 0.15 * (depth - 1)));
+}
+
+export function stockOf(seed: number, depth: number): Ware[] {
+  const rng = rngOf(seed ^ 0x5eed);
+  const wares: Item[] = ["potion"];
+  const rest = ITEM_KEYS.filter((i) => i !== "potion" && i !== "salve");
+  while (wares.length < 4)
+    wares.push(
+      pickWeighted(
+        rng,
+        rest.filter((i) => !wares.includes(i)),
+        depth + 1,
+      ),
+    );
+  return wares.map((item) => ({ item, price: priceOf(item, depth) }));
 }
 
 export function rollDice(rng: Rng, dice: readonly number[], luck = 0) {
@@ -448,39 +588,134 @@ export function rollDice(rng: Rng, dice: readonly number[], luck = 0) {
 export const total = (faces: readonly number[], edge = 0) => faces.reduce((a, b) => a + b, 0) + edge;
 
 export function overkill(diff: number) {
-  let left = diff;
-  let damage = 0;
-  while (left >= damage + 1) {
-    damage += 1;
-    left -= damage;
-  }
-  return damage;
+  return Math.max(0, Math.ceil(diff / 3));
 }
 
-export type Clash = { mine: number[]; theirs: number[]; myTotal: number; theirTotal: number; toThem: number; toMe: number };
+const HP_GROWTH = 0.45;
+export const fury = (depth: number) => depth - 1;
 
-export function clash(rng: Rng, kit: Kit, foe: readonly number[]): Clash {
+export type Foe = { kind: EnemyKind; dice: readonly number[]; hp: number; maxHp: number; fury: number };
+
+export const grow = (depth: number) => Math.floor((depth - 1) / 2);
+
+export function foeStats(kind: EnemyKind, depth: number, elite: boolean, party = 1, mod: Mod | null = null) {
+  const base = ENEMIES[kind];
+  const steps = kind === "wyrm" ? 0 : grow(depth);
+  const dice: number[] = base.dice.map((d) => DIE_STEPS[Math.min(DIE_STEPS.length - 1, DIE_STEPS.indexOf(d) + steps)]);
+  if (elite) dice.push(Math.max(...dice));
+  if (depth > 5) for (let extra = Math.floor((depth - 2) / 3); extra > 0; extra--) dice.push(dice[dice.length - 1]);
+  let hp = base.hp * (1 + HP_GROWTH * (depth - 1));
+  if (kind === "troll" || kind === "golem") hp = base.hp * (1 + 0.3 * (depth - 1)) * (0.6 + 0.25 * party);
+  if (kind === "wyrm") hp = base.hp * (1 + 0.2 * (depth - 1)) * (0.5 + 0.5 * party);
+  if (elite) hp *= 1.5;
+  return { dice, hp: Math.max(1, Math.round(hp)), fury: fury(depth) + (mod === "frenzy" ? 1 : 0) };
+}
+
+export function rollBonus(kit: Kit, allies = 0) {
+  return kit.edge + allies + (has(kit, "glass") ? 3 : 0) + (has(kit, "rage") ? Math.floor((kit.maxHp - kit.hp) / 3) : 0);
+}
+
+const pairIn = (faces: readonly number[]) => faces.some((f, i) => faces.indexOf(f) !== i);
+
+export type Clash = {
+  mine: number[];
+  theirs: number[];
+  myTotal: number;
+  theirTotal: number;
+  toThem: number;
+  toMe: number;
+  heal: number;
+  perks: Item[];
+};
+
+export function clash(rng: Rng, kit: Kit, foe: Foe, allies = 0): Clash {
   const mine = rollDice(rng, kit.dice, kit.luck);
-  const theirs = rollDice(rng, foe);
-  const myTotal = total(mine, kit.edge);
-  const theirTotal = total(theirs);
+  const theirs = rollDice(rng, foe.dice);
+  const myTotal = total(mine, rollBonus(kit, allies));
+  const theirTotal = total(theirs, foe.fury + (has(kit, "crown") ? 2 : 0));
+  const diff = myTotal - theirTotal;
+  const perks: Item[] = [];
+  let toThem = diff > 0 ? overkill(diff) : 0;
+  let toMe = diff < 0 ? overkill(-diff) : 0;
+  if (diff > 0 && has(kit, "twins") && pairIn(mine)) {
+    toThem += 2;
+    perks.push("twins");
+  }
+  if (diff > 0 && has(kit, "axe") && foe.hp * 2 <= foe.maxHp) {
+    toThem += 2;
+    perks.push("axe");
+  }
+  if (diff === 0 && has(kit, "coin")) {
+    toThem = 1;
+    perks.push("coin");
+  }
+  if (toMe >= 2 && has(kit, "plate")) {
+    toMe -= 1;
+    perks.push("plate");
+  }
+  const spikes = kit.items.filter((i) => i === "spikes").length;
+  if (toMe > 0 && spikes) {
+    toThem += spikes;
+    perks.push("spikes");
+  }
+  if (foe.kind === "golem" && toThem > 0) toThem -= 1;
+  const fangs = kit.items.filter((i) => i === "fang").length;
+  const heal = toThem > 0 ? fangs : 0;
+  if (heal) perks.push("fang");
+  return { mine, theirs, myTotal, theirTotal, toThem, toMe, heal, perks };
+}
+
+export type Duel = { mine: number[]; theirs: number[]; myTotal: number; theirTotal: number; toThem: number; toMe: number };
+
+export function duel(rng: Rng, a: Kit, b: Kit): Duel {
+  const mine = rollDice(rng, a.dice, a.luck);
+  const theirs = rollDice(rng, b.dice, b.luck);
+  const myTotal = total(mine, rollBonus(a));
+  const theirTotal = total(theirs, rollBonus(b));
   const diff = myTotal - theirTotal;
   return { mine, theirs, myTotal, theirTotal, toThem: diff > 0 ? overkill(diff) : 0, toMe: diff < 0 ? overkill(-diff) : 0 };
 }
 
+export const MUG_STEAL = 8;
 export const ESCAPE_ON = 3;
+export const BOMB_DAMAGE = 4;
+export const POTION_HEAL = 6;
 
-export function withGreed(gold: number, greed: number) {
-  return Math.round(gold * (1 + greed * 0.25));
+export function goldScale(depth: number, mod: Mod | null) {
+  return (1 + 0.25 * (depth - 1)) * (mod === "rush" ? 1.5 : 1) * (mod === "frenzy" ? 2 : 1);
 }
 
-export function lootOf(rng: Rng, kind: EnemyKind, greed: number) {
+export function withGreed(gold: number, kit: Pick<Kit, "greed" | "items">) {
+  return Math.round(gold * (1 + kit.greed * 0.25) * (has(kit, "crown") ? 2 : 1));
+}
+
+export function lootOf(rng: Rng, kind: EnemyKind, elite: boolean, depth: number, mod: Mod | null) {
   const [lo, hi] = ENEMIES[kind].gold;
-  return withGreed(between(rng, lo, hi), greed);
+  return Math.round(between(rng, lo, hi) * goldScale(depth, mod) * (elite ? 2 : 1));
 }
 
-export function chestGold(faces: readonly number[], greed: number) {
-  return withGreed(total(faces) * 2, greed);
+export function chestGold(faces: readonly number[], depth: number, mod: Mod | null) {
+  return Math.round(total(faces) * 2 * goldScale(depth, mod));
+}
+
+export const MODES = {
+  coop: { name: "Co-op", floors: 5, does: "Beat the cave wyrm on floor 5 together" },
+  versus: { name: "Versus", floors: 4, does: "Most gold when the wyrm on floor 4 falls wins" },
+  endless: { name: "Endless", floors: 0, does: "Go as deep as you can before everyone's down" },
+} as const satisfies Record<string, { name: string; floors: number; does: string }>;
+export type Mode = keyof typeof MODES;
+export const MODE_KEYS = Object.keys(MODES) as Mode[];
+export const isMode = (s: string): s is Mode => s in MODES;
+
+export const ENDLESS_WYRM_EVERY = 5;
+
+export function isFinal(mode: Mode, depth: number) {
+  const floors = MODES[mode].floors;
+  return floors > 0 ? depth >= floors : false;
+}
+
+export function hasWyrm(mode: Mode, depth: number) {
+  return isFinal(mode, depth) || (mode === "endless" && depth % ENDLESS_WYRM_EVERY === 0);
 }
 
 export const randomSeed = (rng: Rng) => 1 + below(rng, 2_000_000_000);
