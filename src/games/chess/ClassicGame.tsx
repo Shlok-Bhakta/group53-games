@@ -11,10 +11,13 @@ import { Board, fromName, squareName, type BoardPiece, type Sq } from "./Board";
 import { same, viewFor } from "./geometry";
 import { Button } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/sheet";
-import { GameFrame } from "@/components/game/GameFrame";
+import { GameFrame, InMenu } from "@/components/game/GameFrame";
+import { CopyPgn, PgnMenu } from "./pgn";
 import { ConfirmMove, draftTargets, realSquare, useMoveDraft, useSendMove, type Dock } from "./dock";
 import { BackToNow, MoveChip, MoveLine, useHistory, type History } from "./history";
 import { BesideTheBoard, usePhoneLandscape } from "./landscape";
+import { capturesAt, type Verdict } from "../../../convex/chess/review";
+import { BestMoveArrow, ClassicSide, ReviewButton, ReviewDock, SquareVerdict, VerdictMark, useReview } from "./review";
 
 type Kind = BoardPiece["kind"];
 
@@ -98,6 +101,21 @@ export function ClassicGame({
     return { chess: after, move: after.move({ from: squareName(draft.from), to: squareName(draft.to), promotion: draft.promotion }) };
   }, [draft, state.fen, myTurn]);
   const history = useHistory(match._id, state.moves.length);
+  const lans = useMemo(() => state.moves.map((m) => m.lan), [state.moves]);
+  const sans = useMemo(() => state.moves.map((m) => m.san), [state.moves]);
+  const chessReview = useReview(match);
+  const [reviewing, setReviewing] = useState<string | null>(null);
+  const inReview = reviewing === match._id && match.status === "finished";
+  const captured = useMemo(() => capturesAt(lans, history.at), [lans, history.at]);
+  const verdicts = useMemo(() => new Map(chessReview?.review.moves.map((m) => [m.ply, m.verdict])), [chessReview]);
+  const side = useMemo(
+    () => ({
+      captured,
+      accuracy: chessReview?.status === "done" ? { w: chessReview.review.white.accuracy, b: chessReview.review.black.accuracy } : null,
+    }),
+    [captured, chessReview],
+  );
+  const reviewed = inReview ? chessReview?.review.moves.find((m) => m.ply === history.at - 1) : undefined;
   const past = useMemo(() => {
     if (history.live) return null;
     const c = new Chess();
@@ -150,62 +168,93 @@ export function ClassicGame({
   };
   const confirm = (d: Draft, san: string) =>
     send(san, () => move({ id: match._id, from: squareName(d.from), to: squareName(d.to), promotion: d.promotion }));
-  const moveList = <MoveList moves={state.moves.map((m) => m.san)} history={history} />;
+  const moveList = <MoveList moves={sans} history={history} verdicts={verdicts} />;
+  const finishedDock =
+    match.status === "finished" && state.moves.length > 0 ? (
+      inReview ? (
+        <ReviewDock chess={chessReview} match={match} sans={sans} history={history} onClose={() => setReviewing(null)} />
+      ) : (
+        <>
+          {dock()}
+          <div className="mt-2.5 grid grid-cols-[1fr_auto] gap-2.5">
+            <ReviewButton onOpen={() => setReviewing(match._id)} />
+            <CopyPgn match={match} review={chessReview} />
+          </div>
+        </>
+      )
+    ) : null;
 
   return (
-    <GameFrame
-      dock={dock(
-        sending ? (
-          <ConfirmMove move={sending} busy />
-        ) : shown && preview ? (
-          <ConfirmMove move={preview.move.san} onCancel={() => setDraft(null)} onConfirm={() => void confirm(shown, preview.move.san)} />
-        ) : undefined,
-      )}
-      aside={
-        landscape && (
-          <BesideTheBoard>
-            {above}
-            {moveList}
-            {below}
-          </BesideTheBoard>
-        )
-      }
-    >
-      {!landscape && above}
-      <div className="relative phone-landscape:square-fit">
-        <Board
-          label="Classic chess board"
-          pieces={pieces}
-          view={view}
-          canSelect={(sq) => pickable && mineIn(display, sq) && mineIn(chess, realSquare(shown, sq))}
-          selected={past ? null : selected}
-          targets={past ? [] : targets}
-          onSelect={setSelected}
-          onMove={onMove}
-          lastMove={lastMove}
-          check={king ? [king] : []}
-          disabled={!pickable || !!past}
-        />
-        <BackToNow history={history} />
-      </div>
-      {!landscape && below}
-      {!landscape && moveList}
-      <Sheet open={!!draft?.choosing && myTurn} onClose={() => setDraft(null)} title="Promote to">
-        <div className="grid grid-cols-4 gap-3">
-          {(["q", "r", "b", "n"] as const).map((p) => (
-            <Button
-              key={p}
-              variant="card"
-              aria-label={{ q: "Queen", r: "Rook", b: "Bishop", n: "Knight" }[p]}
-              onClick={() => draft && setDraft({ from: draft.from, to: draft.to, promotion: p })}
-              className="aspect-square h-auto rounded-lg p-0"
-            >
-              <img src={`/pieces/${myColor}${p.toUpperCase()}.svg`} alt="" className="size-4/5" />
-            </Button>
-          ))}
+    <ClassicSide value={side}>
+      <GameFrame
+        dock={
+          finishedDock ??
+          dock(
+            sending ? (
+              <ConfirmMove move={sending} busy />
+            ) : shown && preview ? (
+              <ConfirmMove
+                move={preview.move.san}
+                onCancel={() => setDraft(null)}
+                onConfirm={() => void confirm(shown, preview.move.san)}
+              />
+            ) : undefined,
+          )
+        }
+        aside={
+          landscape && (
+            <BesideTheBoard>
+              {above}
+              {moveList}
+              {below}
+            </BesideTheBoard>
+          )
+        }
+      >
+        {!landscape && above}
+        <div className="relative phone-landscape:square-fit">
+          <Board
+            label="Classic chess board"
+            pieces={pieces}
+            view={view}
+            canSelect={(sq) => pickable && mineIn(display, sq) && mineIn(chess, realSquare(shown, sq))}
+            selected={past ? null : selected}
+            targets={past ? [] : targets}
+            onSelect={setSelected}
+            onMove={onMove}
+            lastMove={lastMove}
+            check={king ? [king] : []}
+            disabled={!pickable || !!past}
+          >
+            <BestMoveArrow move={reviewed} view={view} />
+            <SquareVerdict move={reviewed} square={lastLan?.slice(2, 4)} view={view} />
+          </Board>
+          <BackToNow history={history} />
         </div>
-      </Sheet>
-    </GameFrame>
+        {!landscape && below}
+        {!landscape && moveList}
+        <Sheet open={!!draft?.choosing && myTurn} onClose={() => setDraft(null)} title="Promote to">
+          <div className="grid grid-cols-4 gap-3">
+            {(["q", "r", "b", "n"] as const).map((p) => (
+              <Button
+                key={p}
+                variant="card"
+                aria-label={{ q: "Queen", r: "Rook", b: "Bishop", n: "Knight" }[p]}
+                onClick={() => draft && setDraft({ from: draft.from, to: draft.to, promotion: p })}
+                className="aspect-square h-auto rounded-lg p-0"
+              >
+                <img src={`/pieces/${myColor}${p.toUpperCase()}.svg`} alt="" className="size-4/5" />
+              </Button>
+            ))}
+          </div>
+        </Sheet>
+        {match.status === "finished" && (
+          <InMenu>
+            <PgnMenu match={match} review={chessReview} />
+          </InMenu>
+        )}
+      </GameFrame>
+    </ClassicSide>
   );
 }
 
@@ -214,7 +263,7 @@ function kingSquare(chess: Chess, color: "w" | "b"): Sq | null {
   return null;
 }
 
-function MoveList({ moves, history }: { moves: string[]; history: History }) {
+function MoveList({ moves, history, verdicts }: { moves: string[]; history: History; verdicts: Map<number, Verdict> }) {
   const pairs = Array.from({ length: Math.ceil(moves.length / 2) }, (_, i) => [moves[2 * i], moves[2 * i + 1]] as const);
   return (
     <MoveLine history={history} empty="No moves yet. White starts.">
@@ -222,11 +271,17 @@ function MoveList({ moves, history }: { moves: string[]; history: History }) {
         <span key={i} className="flex h-full shrink-0 items-center gap-1.5">
           <span className="text-muted-foreground">{i + 1}.</span>
           <MoveChip ply={2 * i} history={history}>
-            {w}
+            <span>
+              {w}
+              <VerdictMark verdict={verdicts.get(2 * i)} />
+            </span>
           </MoveChip>
           {b && (
             <MoveChip ply={2 * i + 1} history={history}>
-              {b}
+              <span>
+                {b}
+                <VerdictMark verdict={verdicts.get(2 * i + 1)} />
+              </span>
             </MoveChip>
           )}
         </span>

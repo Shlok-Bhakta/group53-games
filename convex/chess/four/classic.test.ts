@@ -9,6 +9,7 @@ import {
   move4,
   retire4,
   fourBoards,
+  fourCaptures,
   type FourState,
   type Piece4,
 } from "./classic";
@@ -261,5 +262,41 @@ describe("history", () => {
     const t = performance.now();
     fourBoards(s);
     expect(performance.now() - t).toBeLessThan(500);
+  });
+
+  test("each seat's captures name the army every piece came from, and whether it was already grey", () => {
+    const s = scrappyGame();
+    const boards = fourBoards(s);
+    const expected: Record<Color4, { kind: Kind; color: Color4; dead: boolean }[]> = { red: [], blue: [], yellow: [], green: [] };
+    s.moves.forEach((m, i) => {
+      const victim = boards[i].pieces.find((p) => p.x === m.to[0] && p.y === m.to[1]);
+      if (m.captured) expected[m.color].push({ kind: m.captured, color: victim!.color, dead: !!victim!.dead });
+    });
+    const captures = fourCaptures(s);
+    expect(captures).toEqual(expected);
+    expect(Object.values(captures).flat().length).toBeGreaterThan(10);
+    expect(
+      Object.values(captures)
+        .flat()
+        .some((c) => c.dead),
+    ).toBe(true);
+    expect(fourCaptures(s, 0)).toEqual({ red: [], blue: [], yellow: [], green: [] });
+  });
+
+  test("a castled rook is still found where it went", () => {
+    let s = custom("red", "redK@h1", "redR@k1", "blueK@a7", "yellowK@g14", "yellowQ@e9", "greenK@n8");
+    s = { ...s, pieces: s.pieces.map((p) => (p.color === "red" ? { ...p, moved: false } : p)) };
+    for (const [from, to] of [
+      ["h1", "j1"],
+      ["a7", "a8"],
+      ["e9", "e5"],
+      ["n8", "n9"],
+      ["j1", "k1"],
+      ["a8", "a7"],
+      ["e5", "i1"],
+    ])
+      s = go(s, from, to);
+    expect(s.moves[0].text).toBe("O-O");
+    expect(fourCaptures(s).yellow).toEqual([{ kind: "R", color: "red", dead: false }]);
   });
 });

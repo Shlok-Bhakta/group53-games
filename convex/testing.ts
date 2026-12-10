@@ -555,6 +555,16 @@ export const removeTestData = internalMutation({
         .withIndex("by_match_user", (q) => q.eq("matchId", m._id))
         .collect())
         await ctx.db.delete(d._id);
+      for (const r of await ctx.db
+        .query("chessReviews")
+        .withIndex("by_match", (q) => q.eq("matchId", m._id))
+        .collect())
+        await ctx.db.delete(r._id);
+      for (const e of await ctx.db
+        .query("chessEvals")
+        .withIndex("by_match_ply", (q) => q.eq("matchId", m._id))
+        .collect())
+        await ctx.db.delete(e._id);
       await ctx.db.delete(m._id);
       removed++;
     }

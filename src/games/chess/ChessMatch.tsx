@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from "react";
+import { useMemo, type CSSProperties, type ReactNode } from "react";
 import { useQuery, useMutation } from "convex/react";
 import { motion } from "motion/react";
 import { CrownSimpleIcon, HandshakeIcon } from "@phosphor-icons/react";
@@ -6,6 +6,7 @@ import { Chess } from "chess.js";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import type { ClassicState, FourState, RealtimeState } from "../../../convex/chess";
+import { fourCaptures, type Capture4 } from "../../../convex/chess/four/classic";
 import type { State as RtState } from "../../../convex/chess/realtime";
 import type { MatchView } from "../../../convex/matches";
 import { MODES, type ModeKey } from "../../../convex/modes";
@@ -25,6 +26,9 @@ import { FourGame } from "./FourGame";
 import { RealtimeGame } from "./RealtimeGame";
 import type { Dock } from "./dock";
 import { COLOR_NAMES } from "./text";
+import { pieceSrc } from "./geometry";
+import { CapturedPieces } from "./captured";
+import { useClassicSide } from "./review";
 
 export function ChessGame({ match, meId }: { match: MatchView; meId: Id<"users"> | undefined }) {
   const mode = MODES[match.mode as ModeKey];
@@ -71,6 +75,12 @@ function PlayerBar({ player, match, meId }: { player: Player; match: MatchView; 
     (match.state as RealtimeState)?.startAt === null &&
     (match.state as RealtimeState)?.ready.includes(player.userId);
   const color = COLOR_NAMES[player.color ?? ""] ?? "";
+  const side = useClassicSide();
+  const mine = player.color === "w" || player.color === "b" ? player.color : null;
+  const took = side && mine ? side.captured[mine] : [];
+  const lead = side && mine ? (mine === "w" ? side.captured.balance : -side.captured.balance) : 0;
+  const accuracy = side?.accuracy && mine ? Math.round(side.accuracy[mine]) : null;
+  const status = !isMe && here && match.status === "active" ? `${color}, here now` : color;
   return (
     <div className="flex min-h-12 items-center gap-3 px-1">
       <PlayerAvatar player={player} size={36} online={online} dotRing="background" />
@@ -78,9 +88,14 @@ function PlayerBar({ player, match, meId }: { player: Player; match: MatchView; 
         <p className="truncate font-semibold">
           {isMe ? "You" : player.name} {player.badge}
         </p>
-        <p className="truncate text-footnote text-muted-foreground">
-          {!isMe && here && match.status === "active" ? `${color}, here now` : color}
-        </p>
+        {took.length > 0 || lead > 0 ? (
+          <p className="flex items-center gap-1.5 text-footnote text-muted-foreground">
+            <CapturedPieces kinds={took} color={mine === "w" ? "b" : "w"} balance={lead} />
+            {!isMe && here && match.status === "active" && <span className="truncate">here now</span>}
+          </p>
+        ) : (
+          <p className="truncate text-footnote text-muted-foreground">{status}</p>
+        )}
       </div>
       {toMove &&
         (isMe ? (
@@ -98,6 +113,12 @@ function PlayerBar({ player, match, meId }: { player: Player; match: MatchView; 
           </span>
         ))}
       {ready && <Chip tone="quiet">Ready</Chip>}
+      {accuracy !== null && (
+        <span className="flex flex-col items-end leading-none" data-accuracy={accuracy}>
+          <span className="font-display text-body tabular-nums">{accuracy}%</span>
+          <span className="text-caption text-muted-foreground">accuracy</span>
+        </span>
+      )}
       {winner && <Chip tone="win">Winner</Chip>}
     </div>
   );
@@ -123,6 +144,7 @@ function FourSeats({ match, meId }: { match: MatchView; meId: Id<"users"> | unde
   const rt = match.mode === "chess:realtime4" ? (match.state as RealtimeState) : null;
   const myColor = match.players.find((p) => p.userId === meId)?.color ?? "red";
   const base = SEAT_ORDER.indexOf(myColor);
+  const captures = useMemo(() => (classic ? fourCaptures(classic) : null), [classic]);
   return (
     <div className="pointer-events-none absolute inset-0" aria-label="Players">
       {match.players.map((p) => {
@@ -142,6 +164,7 @@ function FourSeats({ match, meId }: { match: MatchView; meId: Id<"users"> | unde
             ready={!!ready}
             winner={!!winner}
             points={classic ? classic.points[p.color as keyof FourState["points"]] : null}
+            captured={captures?.[p.color as keyof FourState["points"]] ?? []}
           />
         );
       })}
@@ -158,6 +181,7 @@ function Seat({
   ready,
   winner,
   points,
+  captured,
 }: {
   player: Player;
   isMe: boolean;
@@ -167,6 +191,7 @@ function Seat({
   ready: boolean;
   winner: boolean;
   points: number | null;
+  captured: Capture4[];
 }) {
   const { online } = useHere(p.userId);
   const color = seatColor(p, !!out);
@@ -190,8 +215,31 @@ function Seat({
           <SeatDot color={color} />
         )}
         {out ? outText(out) : ready ? "Ready" : points !== null ? points : COLOR_NAMES[p.color!]}
+        {captured.length > 0 && <FourCaptured captured={captured} />}
       </span>
     </div>
+  );
+}
+
+const FOUR_ORDER = ["Q", "R", "B", "N", "P"];
+const FOUR_SHOWN = 4;
+
+function FourCaptured({ captured }: { captured: Capture4[] }) {
+  const sorted = [...captured].sort((a, b) => FOUR_ORDER.indexOf(a.kind) - FOUR_ORDER.indexOf(b.kind));
+  const extra = sorted.length - FOUR_SHOWN;
+  return (
+    <span className="ml-0.5 flex h-3 items-center" aria-label={`Took ${captured.length}`} data-captured={captured.length}>
+      {sorted.slice(0, FOUR_SHOWN).map((c, i) => (
+        <img
+          key={i}
+          src={pieceSrc({ color: c.color, kind: c.kind, dead: c.dead })}
+          alt=""
+          draggable={false}
+          className="-ml-1 size-3 first:ml-0"
+        />
+      ))}
+      {extra > 0 && <span className="ml-0.5 text-caption leading-none text-muted-foreground">+{extra}</span>}
+    </span>
   );
 }
 

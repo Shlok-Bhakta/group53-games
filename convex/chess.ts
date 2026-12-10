@@ -1,7 +1,16 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { v } from "convex/values";
 import { Chess } from "chess.js";
-import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import {
+  internalAction,
+  internalMutation,
+  internalQuery,
+  mutation,
+  query,
+  type ActionCtx,
+  type MutationCtx,
+  type QueryCtx,
+} from "./_generated/server";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { finish } from "./matches";
@@ -23,6 +32,9 @@ import {
 } from "./chess/realtime";
 import { COLORS4, SIZE as SIZE4, type Color4 } from "./chess/four/board";
 import { initialFour, move4, retire4, type FourState } from "./chess/four/classic";
+import { REVIEW_DEPTH, fensOf, terminalEval, type Eval } from "./chess/review";
+import { evalFields } from "./chess/schema";
+import { STOCKFISH_WASM_SHA256, STOCKFISH_WASM_URL, sha256Base64, startEngine } from "./chess/stockfish";
 
 export type ClassicState = {
   kind: "classic";
@@ -75,6 +87,9 @@ export const chessHooks: GameHooks = {
     await finish(ctx, match, { winners: opponentsOf(match, userId), draw: false, reason: "timeout" });
   },
   timeoutWarning: "or you time out",
+  finished: async (ctx, match) => {
+    if (match.mode === "chess:classic" && (match.state as ClassicState).moves.length > 0) await startReview(ctx, match);
+  },
   unstarted: (match) => isRealtime(match.mode) && (match.state as RealtimeState | null)?.startAt === null,
 };
 
@@ -324,6 +339,149 @@ export const rtTick = internalMutation({
       return;
     }
     await ctx.scheduler.runAfter(RT_TICK_MS, internal.chess.rtTick, { id });
+  },
+});
+
+const REVIEW_SLICE_MS = 40_000;
+const REVIEW_STALE_MS = 2 * 60_000;
+
+const reviewOfMatch = (ctx: QueryCtx, id: Id<"matches">) =>
+  ctx.db
+    .query("chessReviews")
+    .withIndex("by_match", (q) => q.eq("matchId", id))
+    .unique();
+
+const evalsOf = (ctx: QueryCtx, id: Id<"matches">) =>
+  ctx.db
+    .query("chessEvals")
+    .withIndex("by_match_ply", (q) => q.eq("matchId", id))
+    .collect();
+
+const reviewable = (match: Doc<"matches"> | null): match is Doc<"matches"> =>
+  !!match && match.mode === "chess:classic" && match.status === "finished" && (match.state as ClassicState).moves.length > 0;
+
+async function startReview(ctx: MutationCtx, match: Doc<"matches">) {
+  const now = Date.now();
+  const row = await reviewOfMatch(ctx, match._id);
+  if (row?.status === "done") return;
+  if (row?.status === "running") {
+    const latest = await ctx.db
+      .query("chessEvals")
+      .withIndex("by_match_ply", (q) => q.eq("matchId", match._id))
+      .order("desc")
+      .first();
+    if (now - Math.max(row.startedAt, latest?._creationTime ?? 0) < REVIEW_STALE_MS) return;
+  }
+  if (row) await ctx.db.patch(row._id, { status: "running", startedAt: now, error: undefined });
+  else await ctx.db.insert("chessReviews", { matchId: match._id, status: "running", depth: REVIEW_DEPTH, startedAt: now });
+  await ctx.scheduler.runAfter(0, internal.chess.runReview, { id: match._id });
+}
+
+export const review = query({
+  args: { id: v.id("matches") },
+  handler: async (ctx, { id }) => {
+    if ((await getAuthUserId(ctx)) === null) return null;
+    const match = await ctx.db.get(id);
+    if (!reviewable(match)) return null;
+    const row = await reviewOfMatch(ctx, id);
+    if (!row) return null;
+    const evals = (await evalsOf(ctx, id)).map(({ ply, cp, mate, best, pv, end }): Eval => ({ ply, cp, mate, best, pv, end }));
+    return { status: row.status, depth: row.depth, evals };
+  },
+});
+
+export const requestReview = mutation({
+  args: { id: v.id("matches") },
+  handler: async (ctx, { id }) => {
+    if ((await getAuthUserId(ctx)) === null) throw new Error("Sign in first.");
+    const match = await ctx.db.get(id);
+    if (reviewable(match)) await startReview(ctx, match);
+  },
+});
+
+export const reviewWork = internalQuery({
+  args: { id: v.id("matches") },
+  handler: async (ctx, { id }) => {
+    const match = await ctx.db.get(id);
+    const row = await reviewOfMatch(ctx, id);
+    if (!reviewable(match) || row?.status !== "running") return null;
+    const done = (await evalsOf(ctx, id)).map((e) => e.ply);
+    return { lans: (match.state as ClassicState).moves.map((m) => m.lan), depth: row.depth, done };
+  },
+});
+
+export const stockfishFile = internalQuery({
+  args: {},
+  handler: async (ctx) =>
+    (
+      await ctx.db.system
+        .query("_storage")
+        .filter((q) => q.eq(q.field("sha256"), STOCKFISH_WASM_SHA256))
+        .first()
+    )?._id ?? null,
+});
+
+export const recordEval = internalMutation({
+  args: { id: v.id("matches"), eval: v.object(evalFields) },
+  handler: async (ctx, { id, eval: e }) => {
+    const row = await reviewOfMatch(ctx, id);
+    if (row?.status !== "running") return false;
+    const had = await ctx.db
+      .query("chessEvals")
+      .withIndex("by_match_ply", (q) => q.eq("matchId", id).eq("ply", e.ply))
+      .first();
+    if (!had) await ctx.db.insert("chessEvals", { matchId: id, ...e });
+    return true;
+  },
+});
+
+export const endReview = internalMutation({
+  args: { id: v.id("matches"), error: v.optional(v.string()) },
+  handler: async (ctx, { id, error }) => {
+    const row = await reviewOfMatch(ctx, id);
+    if (row?.status !== "running") return;
+    await ctx.db.patch(row._id, error ? { status: "failed", error } : { status: "done", finishedAt: Date.now() });
+  },
+});
+
+async function stockfishWasm(ctx: ActionCtx): Promise<ArrayBuffer> {
+  const kept = await ctx.runQuery(internal.chess.stockfishFile, {});
+  const blob = kept && (await ctx.storage.get(kept));
+  if (blob) return await blob.arrayBuffer();
+  const response = await fetch(STOCKFISH_WASM_URL);
+  if (!response.ok) throw new Error(`Stockfish download answered ${response.status}`);
+  const bytes = await response.arrayBuffer();
+  if ((await sha256Base64(bytes)) !== STOCKFISH_WASM_SHA256) throw new Error("Stockfish download didn't match its checksum");
+  await ctx.storage.store(new Blob([bytes], { type: "application/wasm" }));
+  return bytes;
+}
+
+export const runReview = internalAction({
+  args: { id: v.id("matches") },
+  handler: async (ctx, { id }) => {
+    const work = await ctx.runQuery(internal.chess.reviewWork, { id });
+    if (!work) return;
+    const done = new Set(work.done);
+    const todo = fensOf(work.lans)
+      .map((fen, ply) => ({ fen, ply }))
+      .filter(({ ply }) => !done.has(ply));
+    try {
+      const until = Date.now() + REVIEW_SLICE_MS;
+      let engine: Awaited<ReturnType<typeof startEngine>> | null = null;
+      for (const { fen, ply } of todo) {
+        const known = terminalEval(fen, ply);
+        if (!known) engine ??= await startEngine(await stockfishWasm(ctx));
+        const e = known ?? (await engine!.analyse(fen, ply, work.depth));
+        if (!(await ctx.runMutation(internal.chess.recordEval, { id, eval: e }))) return;
+        if (Date.now() > until) {
+          await ctx.scheduler.runAfter(0, internal.chess.runReview, { id });
+          return;
+        }
+      }
+      await ctx.runMutation(internal.chess.endReview, { id });
+    } catch (error) {
+      await ctx.runMutation(internal.chess.endReview, { id, error: error instanceof Error ? error.message : String(error) });
+    }
   },
 });
 

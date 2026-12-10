@@ -141,6 +141,7 @@ export async function finish(ctx: MutationCtx, match: Doc<"matches">, result: No
       body: `${capitalize(mode.title)} vs ${others}: ${reasonOf(result.reason, match.mode).push}.`,
     });
   }
+  await hooksFor(match.mode).finished?.(ctx, { ...ended, ratingChanges });
 }
 
 export async function finishBySeats(ctx: MutationCtx, match: Doc<"matches">, groups: number[][], reason: string) {

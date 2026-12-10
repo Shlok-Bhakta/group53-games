@@ -249,6 +249,69 @@ test.describe("chess", () => {
     await expect(g.white.getByText("Checkmate")).toBeVisible();
   });
 
+  test("classic: captured pieces follow the game, and Stockfish reviews it once it's over", async ({ phones }) => {
+    test.setTimeout(120_000);
+    const [shlok, chris] = await Promise.all([createPlayer("Shlok"), createPlayer("Chris")]);
+    const id = await admin().action(anyApi.testing.startMatch, { mode: "chess:classic", a: shlok.userId, b: chris.userId });
+    const [white, black] = await Promise.all([phones.open({ player: shlok, push: "on" }), phones.open({ player: chris, push: "on" })]);
+    await Promise.all([white.goto(`/chess/${id}`), black.goto(`/chess/${id}`)]);
+    const whiteTook = (page: typeof white) => page.locator("[data-captured]", { has: page.locator('img[src="/pieces/bP.svg"]') });
+
+    await classicMove(white, "e2", "e4");
+    await classicMove(black, "d7", "d5");
+    await classicMove(white, "e4", "d5");
+    await expect(whiteTook(black), "the pawn white took shows on black's phone too").toHaveAttribute("aria-label", "Took 1 pawn");
+    await expect(whiteTook(white)).toContainText("+1");
+    await classicMove(black, "d8", "d5");
+    await expect(white.getByLabel("Took 1 pawn")).toHaveCount(2);
+    await expect(white.getByText("+1")).toHaveCount(0);
+    await classicMove(white, "d1", "h5");
+    await classicMove(black, "d5", "h5");
+    await expect(white.getByLabel("Took 1 pawn, 1 queen")).toContainText("+9");
+
+    await white.getByLabel("Moves").getByRole("button", { name: "exd5" }).click();
+    await expect(white.getByLabel("Took 1 pawn")).toHaveCount(1);
+    await expect(white.getByLabel("Took 1 pawn, 1 queen"), "stepping back puts the queen back").toHaveCount(0);
+    await white.getByRole("button", { name: "Back to the current position" }).click();
+
+    await resign(white);
+    await expect(white.getByRole("heading", { name: "You lost" })).toBeVisible();
+    await white.getByRole("button", { name: "Game review" }).click();
+    const review = white.getByRole("region", { name: "Game review" });
+    await expect(review.getByRole("slider", { name: "Evaluation graph" })).toBeVisible();
+    await expect(white.locator("[data-accuracy]"), "both players get an accuracy once Stockfish is done").toHaveCount(2, {
+      timeout: 60_000,
+    });
+    await expect(black.locator("[data-accuracy]")).toHaveCount(2);
+    const blunder = white.getByLabel("Moves").locator("[data-verdict=blunder]");
+    await expect(blunder, "hanging the queen is a blunder").toHaveCount(1);
+    await expect(white.getByLabel("Moves").getByRole("button", { name: "Qh5??" })).toBeVisible();
+
+    await review.getByRole("button", { name: "Previous mistake" }).click();
+    await expect(white.getByLabel("Moves").locator("[aria-current=step]")).toHaveText("Qh5??");
+    await expect(review.locator("[data-review-line]")).toContainText("Blunder");
+    await expect(review.locator("[data-review-line]")).toContainText("Best was");
+    await expect(white.locator("[data-best-move]"), "the board points at what Stockfish would have played").toBeVisible();
+    await expect(review.locator("[data-eval]")).toHaveText(/^−\d+\.\d$/);
+
+    const graph = (await review.getByRole("slider", { name: "Evaluation graph" }).boundingBox())!;
+    await white.mouse.click(graph.x + 2, graph.y + graph.height / 2);
+    await expect(review.locator("[data-review-line]")).toContainText("Start position");
+    await expect(white.locator("[data-best-move]")).toHaveCount(0);
+
+    await review.getByRole("button", { name: "Result" }).click();
+    await expect(white.getByRole("heading", { name: "You lost" })).toBeAttached();
+
+    await white.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    await white.getByRole("button", { name: "PGN", exact: true }).click();
+    await expect(white.getByText("PGN copied")).toBeVisible();
+    const pgn = await white.evaluate(() => navigator.clipboard.readText());
+    expect(pgn).toContain('[White "Shlok"]');
+    expect(pgn).toContain('[Result "0-1"]');
+    expect(pgn).toContain('[Annotator "Stockfish 18 lite, depth 16"]');
+    expect(pgn).toMatch(/3\. Qh5 \$4 \{\[%eval -\d+\.\d\d\] Blunder\. \S+ was best\.\} Qxh5 \{\[%eval -\d+\.\d\d\]\}/);
+  });
+
   test("classic: choosing a promotion previews it until confirmed", async ({ phones }) => {
     test.setTimeout(60_000);
     const g = await startClassic(phones);
