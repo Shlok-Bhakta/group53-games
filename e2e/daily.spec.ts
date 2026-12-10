@@ -52,17 +52,22 @@ test.describe("dailies", () => {
     await expect(b.getByRole("list", { name: "Last 30 days" })).toContainText("Shlok");
   });
 
-  test("an evening Scrandle, dated tomorrow in UK time, still shows on Home", async ({ phones }) => {
+  test("an evening Scrandle, dated tomorrow in UK time, still shows on Home, after the morning's", async ({ phones }) => {
     const me = await createPlayer("Shlok");
     const page = await phones.open({ player: me, push: "on" });
     await page.goto("/daily");
     await ready(page);
+    await pasteBySheet(page, SCRANDLE(6));
     await pasteBySheet(page, SCRANDLE(7, addDays(localDay(new Date()), 1)));
-    await expect(page.getByRole("list", { name: "Scrandle today" }).locator("[data-entry=mine]")).toContainText("7/10");
+    const lists = page.getByRole("list", { name: "Scrandle today" });
+    await expect(lists).toHaveCount(2);
+    await expect(lists.first().locator("[data-entry=mine]")).toContainText("7/10");
+    await expect(page.getByRole("link", { name: "Scrandle history" }).locator("..")).toContainText("7/10");
     await page.goto("/");
     await ready(page);
-    const card = page.getByRole("region", { name: "Dailies" }).locator("[data-daily=scrandle]");
-    await expect(card.locator("[data-entry=mine]")).toContainText("7/10");
+    const cards = page.getByRole("region", { name: "Dailies" }).locator("[data-daily=scrandle]");
+    await expect(cards).toHaveCount(2);
+    await expect(cards.first().locator("[data-entry=mine]")).toContainText("7/10");
     if (process.env.SCREENS) await page.screenshot({ path: "e2e/.state/screens/daily-tomorrow-scrandle.png" });
   });
 

@@ -72,7 +72,9 @@ export function Daily() {
   const meId = useMe();
   const rounds = useQuery(api.daily.today, { day });
   const week = useQuery(api.daily.week, { day });
-  const mine = new Map((rounds ?? []).flatMap((r) => r.entries.filter((e) => e.userId === meId).map((e) => [r.game, e.display])));
+  const mine = new Map(
+    [...(rounds ?? [])].reverse().flatMap((r) => r.entries.filter((e) => e.userId === meId).map((e) => [r.game, e.display])),
+  );
   return (
     <div className="flex flex-col gap-7">
       <div className="flex flex-col gap-3">
