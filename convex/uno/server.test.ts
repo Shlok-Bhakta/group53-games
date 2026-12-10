@@ -130,7 +130,8 @@ describe("Uno on the server", () => {
     const fromSeen = (await a.as.query(api.uno.log, { id, from: before }))!;
     expect(fromSeen.moves.map((m) => m.state.top)).toEqual(["r5", "r6", "r7"]);
     expect(await t.query(api.uno.log, { id })).toBeNull();
-    const rows = await t.run((ctx) => ctx.db.query("unoLog").collect());
+    const rows = (await t.run((ctx) => ctx.db.query("unoLog").collect())).filter((r) => r.seq > before);
+    expect(rows).toHaveLength(3);
     expect(JSON.stringify(rows)).not.toContain('"b2"');
   });
 
