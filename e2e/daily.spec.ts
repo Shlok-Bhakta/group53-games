@@ -1,14 +1,14 @@
 import type { Page } from "@playwright/test";
 import { anyApi } from "convex/server";
-import { localDay } from "../convex/daily/days";
+import { addDays, localDay } from "../convex/daily/days";
 import { admin, createPlayer, expect, ready, test, type Player } from "./fixtures";
 import { SAFE_LANDSCAPE, expectFitsScreen, rotate, simulateSafeAreas } from "./landscape";
 
 type Sent = { title: string; body: string; url: string; tag?: string };
 const pushesOf = (p: Player): Promise<Sent[]> => admin().query(anyApi.testing.pushesOf, { userId: p.userId });
 
-const SCRANDLE = (right: number) =>
-  `${"🟩".repeat(right)}${"🟥".repeat(10 - right)} ${right}/10 | ${localDay(new Date())} | https://scrandle.com`;
+const SCRANDLE = (right: number, day = localDay(new Date())) =>
+  `${"🟩".repeat(right)}${"🟥".repeat(10 - right)} ${right}/10 | ${day} | https://scrandle.com`;
 
 async function pasteBySheet(page: Page, text: string) {
   await page.getByRole("button", { name: "Paste result" }).click();
@@ -50,6 +50,20 @@ test.describe("dailies", () => {
     await card.click();
     await expect(b.getByRole("heading", { name: "Scrandle", level: 1 })).toBeVisible();
     await expect(b.getByRole("list", { name: "Last 30 days" })).toContainText("Shlok");
+  });
+
+  test("an evening Scrandle, dated tomorrow in UK time, still shows on Home", async ({ phones }) => {
+    const me = await createPlayer("Shlok");
+    const page = await phones.open({ player: me, push: "on" });
+    await page.goto("/daily");
+    await ready(page);
+    await pasteBySheet(page, SCRANDLE(7, addDays(localDay(new Date()), 1)));
+    await expect(page.getByRole("list", { name: "Scrandle today" }).locator("[data-entry=mine]")).toContainText("7/10");
+    await page.goto("/");
+    await ready(page);
+    const card = page.getByRole("region", { name: "Dailies" }).locator("[data-daily=scrandle]");
+    await expect(card.locator("[data-entry=mine]")).toContainText("7/10");
+    if (process.env.SCREENS) await page.screenshot({ path: "e2e/.state/screens/daily-tomorrow-scrandle.png" });
   });
 
   test("the paste button reads the clipboard in one tap, refuses a second result, and removes yours", async ({ phones }) => {

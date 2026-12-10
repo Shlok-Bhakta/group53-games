@@ -80,6 +80,23 @@ describe("posting", () => {
     );
   });
 
+  test("a share dated a day ahead, like an evening Scrandle in UK time, shows on today's board", async () => {
+    const t = setup();
+    const shlok = await signedIn(t, "Shlok");
+    const chris = await signedIn(t, "Chris");
+    const tomorrow = "2026-11-21";
+    await chris.as.mutation(api.daily.post, { text: scrandle(6, tomorrow), day: DAY });
+    await shlok.as.mutation(api.daily.post, { text: scrandle(8, tomorrow), day: DAY });
+    const [round] = await shlok.as.query(api.daily.today, { day: DAY });
+    expect(round).toMatchObject({ game: "scrandle", day: tomorrow });
+    expect(round.entries.map((e) => e.display)).toEqual(["8/10", "6/10"]);
+    expect(await shlok.as.query(api.daily.today, { day: tomorrow })).toHaveLength(1);
+    const week = await shlok.as.query(api.daily.week, { day: DAY });
+    expect(week.find((p) => p.userId === shlok.userId)).toMatchObject({ crowns: 1, played: 1 });
+    const history = await shlok.as.query(api.daily.history, { game: "scrandle", day: DAY });
+    expect(history?.days.map((d) => d.day)).toEqual([tomorrow]);
+  });
+
   test("different puzzle numbers on one day are separate rounds, and don't push each other", async () => {
     const t = setup();
     const shlok = await signedIn(t, "Shlok");

@@ -85,7 +85,7 @@ export function Daily() {
         if (!game) return null;
         return (
           <Section
-            key={`${r.game}:${r.puzzle}`}
+            key={`${r.game}:${r.day}:${r.puzzle}`}
             title={roundTitle(game, r.puzzle)}
             bare
             action={
