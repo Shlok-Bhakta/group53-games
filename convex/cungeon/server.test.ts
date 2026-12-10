@@ -747,6 +747,33 @@ describe("mugging", () => {
     expect((await view(shlok.as)).events[0].text).toMatch(/^Shlok tried to mug Chris and lost, \d+ vs \d+: \d+ damage and \d+ gold$/);
   });
 
+  test("losing a mug with empty pockets still tells them and shakes you", async () => {
+    const t = setup();
+    const shlok = await down(t);
+    const chris = await down(t, "Chris");
+    const { f } = await startRun(shlok.as, "versus");
+    await clearMonsters(t);
+    const room = f.rooms.find((r) => r.kind === "quiet")!;
+    const spot = { x: room.x, y: room.y };
+    const next = [
+      { x: spot.x + 1, y: spot.y },
+      { x: spot.x - 1, y: spot.y },
+      { x: spot.x, y: spot.y + 1 },
+    ].find((s) => f.tiles[s.y * 44 + s.x] === 1)!;
+    await place(t, chris.userId, spot, { gold: 0, dice: BIG });
+    await place(t, shlok.userId, next, { gold: 0, hp: 50, maxHp: 50, dice: [4] });
+    await shlok.as.mutation(api.cungeon.move, { x: spot.x, y: spot.y });
+    expect((await pushes(t)).at(-1)).toMatchObject({ userId: chris.userId, body: "Shlok tried to mug you and lost" });
+    const robbed = await t.run(
+      async (ctx) =>
+        (await ctx.db
+          .query("cungeonPlayers")
+          .withIndex("by_user", (q) => q.eq("userId", shlok.userId))
+          .unique())!.robbedAt,
+    );
+    expect(robbed).toBeGreaterThan(0);
+  });
+
   test("someone who was just robbed can't be mugged again for a while", async () => {
     const t = setup();
     const shlok = await down(t);

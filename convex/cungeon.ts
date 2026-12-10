@@ -701,21 +701,17 @@ async function mug(
     totals: [round.myTotal, round.theirTotal],
     amount: round.toThem || -round.toMe,
   });
-  const mine = { ...patch, mugAt: now, gold: myGold + stolen - lost, ...(lost ? { robbedAt: now } : {}) };
+  const mine = { ...patch, mugAt: now, gold: myGold + stolen - lost, ...(round.toMe > 0 ? { robbedAt: now } : {}) };
   if (round.toMe > 0) await hurt(ctx, floor, { ...p, ...mine }, f, round.toMe, theirName, mine);
   else await ctx.db.patch(p._id, mine);
   if (round.toThem > 0) {
     await notify(ctx, rival.userId, { title: TITLE, body: `${name} mugged you for ${stolen} gold`, url: PATH, tag: "cungeon" });
     await hurt(ctx, floor, rival, f, round.toThem, name, { gold: rival.gold - stolen, robbedAt: now });
   }
-  if (lost) {
-    await notify(ctx, rival.userId, {
-      title: TITLE,
-      body: `${name} tried to mug you. You took ${lost} gold off them`,
-      url: PATH,
-      tag: "cungeon",
-    });
-    await ctx.db.patch(rival._id, { gold: rival.gold + lost });
+  if (round.toMe > 0) {
+    const body = lost ? `${name} tried to mug you. You took ${lost} gold off them` : `${name} tried to mug you and lost`;
+    await notify(ctx, rival.userId, { title: TITLE, body, url: PATH, tag: "cungeon" });
+    if (lost) await ctx.db.patch(rival._id, { gold: rival.gold + lost });
   }
   return { mugged: true };
 }
