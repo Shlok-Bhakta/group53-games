@@ -385,7 +385,7 @@ export const start = mutation({
   },
 });
 
-async function endRun(ctx: MutationCtx, floor: Hub, state: "won" | "lost" | "over", by: Id<"users">) {
+async function endRun(ctx: MutationCtx, floor: Hub, state: "won" | "lost" | "over", by: Id<"users">, ended = false) {
   if (stateOf(floor) !== "on") return;
   const mode = modeOf(floor);
   const startedAt = floor.startedAt ?? floor.at;
@@ -399,7 +399,7 @@ async function endRun(ctx: MutationCtx, floor: Hub, state: "won" | "lost" | "ove
       downs: p.downs ?? 0,
     }))
     .sort((a, b) => b.gold - a.gold || b.kills - a.kills);
-  const winner = mode === "versus" ? scored[0]?.userId : undefined;
+  const winner = mode === "versus" && !ended ? scored[0]?.userId : undefined;
   await ctx.db.patch(floor._id, { state, descendAt: undefined, at: Date.now() });
   await ctx.db.insert("cungeonRuns", {
     mode,
@@ -411,8 +411,9 @@ async function endRun(ctx: MutationCtx, floor: Hub, state: "won" | "lost" | "ove
     players: scored,
   });
   const winnerName = winner ? await displayName(ctx, winner) : "";
-  const text =
-    state === "won"
+  const text = ended
+    ? `${await displayName(ctx, by)} ended the run on floor ${depthOf(floor)}.`
+    : state === "won"
       ? "The cave wyrm is dead. Your party beat the cave!"
       : state === "lost"
         ? `Everyone's down on floor ${depthOf(floor)}. The cave wins this time.`
@@ -470,10 +471,26 @@ async function settle(ctx: MutationCtx, floorId: Id<"cungeonFloors">, by: Id<"us
   const now = Date.now();
   const players = await rowsOf(ctx, "cungeonPlayers", floorId);
   const standing = players.filter((p) => !p.down && !p.below && active(p, now));
-  if (standing.length > 0) return;
+  if (standing.length > 0) {
+    if (players.some((p) => p.down)) {
+      const idleAt = Math.max(...standing.map((p) => p.at)) + IDLE_MS;
+      await ctx.scheduler.runAt(idleAt + 1000, internal.cungeon.settleLater, { n: floor.n });
+    }
+    return;
+  }
   if (players.some((p) => p.below)) await descend(ctx, floor);
   else if (modeOf(floor) !== "versus") await endRun(ctx, floor, "lost", by);
 }
+
+export const settleLater = internalMutation({
+  args: { n: v.number() },
+  handler: async (ctx, { n }) => {
+    const floor = await hub(ctx);
+    if (!floor || floor.n !== n || stateOf(floor) !== "on") return;
+    const someone = (await rowsOf(ctx, "cungeonPlayers", floor._id)).find((p) => p.down);
+    if (someone) await settle(ctx, floor._id, someone.userId);
+  },
+});
 
 export const descendLater = internalMutation({
   args: { n: v.number() },
@@ -550,7 +567,7 @@ async function slay(ctx: MutationCtx, floor: Hub, p: Doc<"cungeonPlayers">, foe:
     !versus || !hit ? base : Math.round((base * (dealt.find((d) => d.userId === userId)?.n ?? 0)) / hit);
   const loot = withGreed(cut(p.userId), kitOf(p));
   const others = rows.filter(
-    (o) => o.userId !== p.userId && (o.fighting === foe._id || (versus && !o.below && dealt.some((d) => d.userId === o.userId))),
+    (o) => o.userId !== p.userId && (o.fighting === foe._id || (versus && dealt.some((d) => d.userId === o.userId))),
   );
   const offer = kind === "mimic" ? offerItems(Math.random, kitOf(p), f.depth, f.mod === "blessed" ? 4 : 3) : undefined;
   await ctx.db.patch(p._id, {
@@ -576,7 +593,8 @@ async function slay(ctx: MutationCtx, floor: Hub, p: Doc<"cungeonPlayers">, foe:
   for (const other of others) {
     const share = withGreed(cut(other.userId), kitOf(other));
     const stop = other.fighting === foe._id ? { fighting: undefined, back: undefined } : {};
-    await ctx.db.patch(other._id, { gold: other.gold + share, earned: (other.earned ?? 0) + share, ...stop });
+    const paid = versus && other.below ? { banked: other.banked + share } : { gold: other.gold + share };
+    await ctx.db.patch(other._id, { ...paid, earned: (other.earned ?? 0) + share, ...stop });
     if (versus)
       await notify(ctx, other.userId, {
         title: TITLE,
@@ -664,12 +682,14 @@ async function mug(
     return { mugged: false, shaken: Math.ceil((MUG_COOLDOWN_MS - (now - rival.robbedAt)) / 1000) };
   }
   const round = duel(Math.random, kitOf(p), kitOf(rival));
+  const myGold = patch.gold ?? p.gold;
   const stolen = round.toThem > 0 ? Math.min(rival.gold, MUG_STEAL * round.toThem) : 0;
+  const lost = round.toMe > 0 ? Math.min(myGold, MUG_STEAL * round.toMe) : 0;
   const text =
     round.toThem > 0
       ? `${name} mugged ${theirName}, ${round.myTotal} vs ${round.theirTotal}, for ${round.toThem} damage and ${stolen} gold`
       : round.toMe > 0
-        ? `${name} tried to mug ${theirName} and took ${round.toMe}, ${round.myTotal} vs ${round.theirTotal}`
+        ? `${name} tried to mug ${theirName} and lost, ${round.myTotal} vs ${round.theirTotal}: ${round.toMe} damage and ${lost} gold`
         : `${name} and ${theirName} squared off and tied ${round.myTotal} all`;
   await event(ctx, where, {
     kind: "mug",
@@ -681,12 +701,21 @@ async function mug(
     totals: [round.myTotal, round.theirTotal],
     amount: round.toThem || -round.toMe,
   });
-  const mine = { ...patch, mugAt: now, gold: (patch.gold ?? p.gold) + stolen };
+  const mine = { ...patch, mugAt: now, gold: myGold + stolen - lost, ...(lost ? { robbedAt: now } : {}) };
   if (round.toMe > 0) await hurt(ctx, floor, { ...p, ...mine }, f, round.toMe, theirName, mine);
   else await ctx.db.patch(p._id, mine);
   if (round.toThem > 0) {
     await notify(ctx, rival.userId, { title: TITLE, body: `${name} mugged you for ${stolen} gold`, url: PATH, tag: "cungeon" });
     await hurt(ctx, floor, rival, f, round.toThem, name, { gold: rival.gold - stolen, robbedAt: now });
+  }
+  if (lost) {
+    await notify(ctx, rival.userId, {
+      title: TITLE,
+      body: `${name} tried to mug you. You took ${lost} gold off them`,
+      url: PATH,
+      tag: "cungeon",
+    });
+    await ctx.db.patch(rival._id, { gold: rival.gold + lost });
   }
   return { mugged: true };
 }
@@ -799,7 +828,6 @@ export const move = mutation({
     if (atStairs) {
       const guard = enemies.find((e) => e.guard);
       if (guard) {
-        await ctx.db.patch(p._id, patch);
         return fail(`The stairs are sealed until the ${foeName(guard)} falls.`);
       }
       if (!isFinal(modeOf(floor), f.depth)) {
@@ -850,7 +878,10 @@ export const fight = mutation({
     if (hp <= 0) {
       if (round.heal) await ctx.db.patch(p._id, { hp: Math.min(p.maxHp, p.hp + round.heal) });
       await slay(ctx, floor, (await ctx.db.get(p._id))!, { ...foe, dealt }, f);
-      return { gone: false as const, round, killed: true };
+      const after = (await ctx.db.get(floor._id))!;
+      const down =
+        round.toMe > 0 && stateOf(after) === "on" ? await hurt(ctx, after, (await ctx.db.get(p._id))!, f, round.toMe, `a ${what}`) : false;
+      return { gone: false as const, round, killed: true, down };
     }
     const kind = foe.kind as EnemyKind;
     const stolen = kind === "goblin" && round.toMe > 0 ? Math.min(p.gold, GOBLIN_STEAL * round.toMe) : 0;
@@ -1030,7 +1061,7 @@ export const quit = mutation({
   handler: async (ctx, { n }) => {
     const { floor, userId } = await me(ctx);
     if (floor.n !== n || stateOf(floor) !== "on") return;
-    await endRun(ctx, floor, modeOf(floor) === "versus" ? "over" : "lost", userId);
+    await endRun(ctx, floor, modeOf(floor) === "versus" ? "over" : "lost", userId, true);
   },
 });
 

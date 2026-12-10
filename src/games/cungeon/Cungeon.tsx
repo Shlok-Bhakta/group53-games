@@ -569,7 +569,7 @@ function Results({ view, meId, nameOf }: { view: View; meId: Id<"users">; nameOf
   return (
     <Panel label="Run results" className="max-h-[60dvh] overflow-y-auto">
       <h2 className="flex items-center gap-2 px-1 font-display text-heading" data-result={view.run.state}>
-        {view.run.state !== "lost" && <CrownIcon weight="fill" className="text-(--tile-yellow)" />}
+        {(view.run.state === "won" || last?.winner) && <CrownIcon weight="fill" className="text-(--tile-yellow)" />}
         {headline}
       </h2>
       {last && (

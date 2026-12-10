@@ -238,6 +238,22 @@ describe("walking and fighting", () => {
     expect((await pushes(t)).at(-1)).toMatchObject({ userId: shlok.userId, body: expect.stringMatching(/Your share: \d+ gold$/) });
   });
 
+  test("in versus, someone who hurt a monster and took the stairs banks their share when it dies", async () => {
+    const t = setup();
+    const shlok = await down(t);
+    const chris = await down(t, "Chris");
+    const { v } = await startRun(shlok.as, "versus");
+    const foe = v.enemies.find((e) => !e.guard)!;
+    await t.run(async (ctx) => ctx.db.patch(foe.id, { hp: 1, purse: 40, dealt: [{ userId: shlok.userId, n: 9 }] }));
+    await place(t, shlok.userId, { x: 1, y: 1 }, { below: true, banked: 0 });
+    await chris.as.mutation(api.cungeon.move, { x: foe.x, y: foe.y });
+    const spot = await mine(chris.as, chris.userId);
+    await fightUntil(chris.as, t, chris.userId, spot, (res) => !res.gone && res.killed);
+    const s = await mine(shlok.as, shlok.userId);
+    expect(s.banked).toBeGreaterThan(0);
+    expect(s.gold).toBe(0);
+  });
+
   test("in versus, a last hit on a monster nobody else hurt takes all the gold and pushes whoever was fighting it", async () => {
     const t = setup();
     const shlok = await down(t);
@@ -276,6 +292,50 @@ describe("walking and fighting", () => {
     await place(t, userId, spot, { gold: 0, dice: BIG });
     await fightUntil(as, t, userId, spot, (r) => !r.gone && r.killed);
     expect((await mine(as, userId)).gold).toBeGreaterThan(purse);
+  });
+});
+
+describe("knockouts edge cases", () => {
+  test("if the last one standing goes idle while a teammate is down, the run is lost once they've been gone a while", async () => {
+    const t = setup();
+    const shlok = await down(t);
+    const chris = await down(t, "Chris");
+    const { v, f } = await startRun(shlok.as);
+    const foe = v.enemies.find((e) => !e.guard)!;
+    await shlok.as.mutation(api.cungeon.move, { x: foe.x, y: foe.y });
+    const spot = await mine(shlok.as, shlok.userId);
+    await t.run(async (ctx) => ctx.db.patch(foe.id, { dice: [20, 20, 20] }));
+    await place(t, chris.userId, campSpots(f)[1], { at: Date.now() });
+    for (let i = 0; ; i++) {
+      expect(i).toBeLessThan(100);
+      await place(t, shlok.userId, spot, { hp: 1, dice: [4] });
+      const r = await shlok.as.mutation(api.cungeon.fight, {});
+      if (!r.gone && r.down) break;
+    }
+    const jobs = await t.run(async (ctx) => (await ctx.db.system.query("_scheduled_functions").collect()).map((j) => j.name));
+    expect(jobs.some((name) => name.includes("settleLater"))).toBe(true);
+    await place(t, chris.userId, campSpots(f)[1], { at: Date.now() - 4 * 60_000 });
+    await t.mutation(internal.cungeon.settleLater, { n: (await view(shlok.as)).floor.n });
+    expect((await view(shlok.as)).run.state).toBe("lost");
+  });
+
+  test("spiked mail that kills a monster on a roll you lost still lets its hit land", async () => {
+    const t = setup();
+    const { as, userId } = await down(t);
+    const { v } = await startRun(as);
+    const foe = v.enemies.find((e) => !e.guard)!;
+    await as.mutation(api.cungeon.move, { x: foe.x, y: foe.y });
+    const spot = await mine(as, userId);
+    for (let i = 0; ; i++) {
+      expect(i).toBeLessThan(100);
+      await t.run(async (ctx) => ctx.db.patch(foe.id, { hp: 1, dice: [20, 20], fury: 0 }));
+      await place(t, userId, spot, { hp: 50, maxHp: 50, dice: [4], items: ["spikes"], fighting: foe.id });
+      const r = await as.mutation(api.cungeon.fight, {});
+      if (r.gone || !r.killed) continue;
+      if (r.round.toMe === 0) continue;
+      expect((await mine(as, userId)).hp).toBe(50 - r.round.toMe);
+      return;
+    }
   });
 });
 
@@ -612,6 +672,19 @@ describe("the stairs", () => {
     expect(v.events[0].text).toBe("Chris wins the Versus run with 5000 gold.");
   });
 
+  test("ending a Versus run early names no winner", async () => {
+    const t = setup();
+    const shlok = await down(t);
+    await down(t, "Chris");
+    const { v } = await startRun(shlok.as, "versus");
+    await place(t, shlok.userId, { x: 1, y: 1 }, { gold: 900 });
+    await shlok.as.mutation(api.cungeon.quit, { n: v.floor.n });
+    const after = await view(shlok.as);
+    expect(after.run.state).toBe("over");
+    expect(after.runs[0].winner).toBeNull();
+    expect(after.events[0].text).toBe("Shlok ended the run on floor 1.");
+  });
+
   test("ending a run early counts it where it stands, once", async () => {
     const t = setup();
     const { as } = await down(t);
@@ -650,6 +723,28 @@ describe("mugging", () => {
     const again = await shlok.as.mutation(api.cungeon.move, { x: spot.x, y: spot.y });
     expect(again).toMatchObject({ mugged: false });
     expect((again as { wait?: number }).wait).toBeGreaterThan(0);
+  });
+
+  test("a mug that fails hands your gold to the one you tried to rob", async () => {
+    const t = setup();
+    const shlok = await down(t);
+    const chris = await down(t, "Chris");
+    const { f } = await startRun(shlok.as, "versus");
+    await clearMonsters(t);
+    const room = f.rooms.find((r) => r.kind === "quiet")!;
+    const spot = { x: room.x, y: room.y };
+    const next = [
+      { x: spot.x + 1, y: spot.y },
+      { x: spot.x - 1, y: spot.y },
+      { x: spot.x, y: spot.y + 1 },
+    ].find((s) => f.tiles[s.y * 44 + s.x] === 1)!;
+    await place(t, chris.userId, spot, { gold: 0, dice: BIG });
+    await place(t, shlok.userId, next, { gold: 100, hp: 50, maxHp: 50, dice: [4] });
+    await shlok.as.mutation(api.cungeon.move, { x: spot.x, y: spot.y });
+    const [s, c] = [await mine(shlok.as, shlok.userId), await mine(chris.as, chris.userId)];
+    expect(c.gold).toBeGreaterThan(0);
+    expect(s.gold).toBe(100 - c.gold);
+    expect((await view(shlok.as)).events[0].text).toMatch(/^Shlok tried to mug Chris and lost, \d+ vs \d+: \d+ damage and \d+ gold$/);
   });
 
   test("someone who was just robbed can't be mugged again for a while", async () => {
