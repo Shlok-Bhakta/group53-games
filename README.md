@@ -38,7 +38,7 @@ Pushes, installing to a home screen and Discord sign-in need the real thing, so 
 
 ## Checks and tests
 
-`npm run verify` runs everything a push needs, in order: formatting, lint, dead code, typecheck, unit tests, build, the sidecar's tests and e2e. It needs Docker and [Bun](https://bun.sh) (golf's determinism check runs under it). Commit first: the pre-push hook only pushes a commit that passed a full run on a clean tree, and `npm install` turns the hooks on. `npm run verify -- --only=lint,types` runs some steps.
+`npm run verify` runs everything a push needs: formatting, lint, dead code, typecheck, unit tests, build and the sidecar's tests side by side, then e2e. Unit tests, e2e and the sidecar only run for the games your branch changed (`node scripts/scope.mjs` shows which). It needs Docker and [Bun](https://bun.sh) (golf's determinism check runs under it). Commit first: the pre-push hook only pushes a commit that passed a full run on a clean tree, and `npm install` turns the hooks on. `npm run verify -- --only=lint,types` runs some steps.
 
 `npm test` runs the unit tests on their own, and `npm run test:e2e` the Playwright suite against a throwaway Convex backend in Docker (run `npm run test:e2e:install` once first; `npm run test:e2e -- chess` for one spec). See `AGENTS.md` for details.
 

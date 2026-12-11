@@ -3,7 +3,7 @@ import { cpSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } fr
 import os from "node:os";
 import path from "node:path";
 import { APP_PORT, appUrl, buildApp, hostOf, startBackend, stopBackend, stopRunning, waitForUrl } from "./backend.mjs";
-import { describe, scope, specsFor } from "./scope.mjs";
+import { describeE2e, scope, specsFor } from "../scripts/scope.mjs";
 import { LAST_TIMINGS, parseShard, planShards, readJson, testsFor, TIMINGS, writeTestList } from "./shards.mjs";
 
 const LOCK = "/tmp/group53-e2e.lock";
@@ -53,12 +53,20 @@ function chooseSpecs() {
   }
   const decision = scope();
   const specs = specsFor(decision);
-  console.log(describe(decision, specs ?? []));
+  console.log(describeE2e(decision, specs ?? []));
   if (specs === null) return [];
   return specs.length ? specs : null;
 }
 const chosen = chooseSpecs();
 if (chosen === null) process.exit(0);
+const browser = spawnSync("npx", ["playwright", "install", "chromium-headless-shell"], {
+  stdio: ["ignore", "inherit", "inherit"],
+  env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: "0" },
+});
+if (browser.status !== 0) {
+  console.error("Couldn't install Chromium for Playwright (npm run test:e2e:install).");
+  process.exit(1);
+}
 const built = buildApp(TEMPLATE, PLACEHOLDER);
 built.catch(() => {});
 const keys = await testsFor(shard, chosen);
