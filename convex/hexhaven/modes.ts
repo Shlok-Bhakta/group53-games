@@ -46,6 +46,16 @@ const HEXHAVEN: Setting[] = [
     ],
     default: 1,
   },
+  {
+    key: "hands",
+    label: "Hands",
+    short: "{} hands",
+    options: [
+      { value: 0, label: "Hidden" },
+      { value: 1, label: "Open" },
+    ],
+    default: 0,
+  },
 ];
 
 export const HEXHAVEN_MODES = {

@@ -2,9 +2,9 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { setup, signedIn } from "../test.setup";
-import { REMIND_MS } from "../hexhaven";
+import { REMIND_MS, load, store } from "../hexhaven";
 import { geometryOf, noHand } from "./board";
-import { actor, roadSpots, villageSpots, type Dev, type Game, type Held, type HexState } from "./engine";
+import { actor, bankOf, roadSpots, villageSpots, type Game, type HexState } from "./engine";
 import { botMove, nextBotSeat } from "./bot";
 
 beforeEach(() => {
@@ -27,12 +27,14 @@ const clearPushes = (t: T) =>
       if (s.name === "push:sendToUser" && s.state.kind === "pending") await ctx.scheduler.cancel(s._id);
   });
 const get = (t: T, id: Id<"matches">) => t.run((ctx) => ctx.db.get(id));
-const stateOf = async (t: T, id: Id<"matches">) => (await get(t, id))!.state as HexState;
+const shared = async (t: T, id: Id<"matches">) => (await get(t, id))!.state as HexState;
+const stateOf = async (t: T, id: Id<"matches">) => (await loadGame(t, id)).s;
 const patchState = (t: T, id: Id<"matches">, f: (s: HexState) => void) =>
   t.run(async (ctx) => {
-    const s = (await ctx.db.get(id))!.state as HexState;
+    const m = (await ctx.db.get(id))!;
+    const { s } = await load(ctx, m);
     f(s);
-    await ctx.db.patch(id, { state: s });
+    await store(ctx, m, s);
   });
 
 async function game(t: T, n = 2, settings?: Record<string, number>) {
@@ -48,16 +50,7 @@ async function game(t: T, n = 2, settings?: Record<string, number>) {
 }
 
 async function loadGame(t: T, id: Id<"matches">): Promise<Game> {
-  return await t.run(async (ctx) => {
-    const m = (await ctx.db.get(id))!;
-    const rows = await ctx.db
-      .query("secrets")
-      .withIndex("by_match_user", (q) => q.eq("matchId", id))
-      .collect();
-    const deck = (rows.find((r) => r.userId === undefined)?.data as Dev[] | undefined) ?? [];
-    const held = m.players.map((p) => (rows.find((r) => r.userId === p.userId)?.data as Held[] | undefined) ?? []);
-    return { s: m.state as HexState, deck, held, events: [] };
-  });
+  return await t.run(async (ctx) => await load(ctx, (await ctx.db.get(id))!));
 }
 
 async function botsUntil(t: T, id: Id<"matches">, seats: Player[], done: (s: HexState) => boolean, cap = 4000) {
@@ -68,7 +61,7 @@ async function botsUntil(t: T, id: Id<"matches">, seats: Player[], done: (s: Hex
     if (done(g.s)) return;
     const who = nextBotSeat(g.s, () => false)!;
     const a = botMove(g, who, Math.random)!;
-    await seats[who].as.mutation(api.hexhaven.move, { id, action: a as never });
+    await seats[who].as.mutation(api.hexhaven.move, { id, hands: true, action: a as never });
   }
 }
 
@@ -96,14 +89,14 @@ describe("a game of Catan", () => {
     const t = setup();
     const { id, seats } = await game(t, 2);
     let s = await stateOf(t, id);
-    await expect(seats[1].as.mutation(api.hexhaven.move, { id, action: { k: "village", at: spotOf(s, 1) } })).rejects.toThrow(
+    await expect(seats[1].as.mutation(api.hexhaven.move, { id, hands: true, action: { k: "village", at: spotOf(s, 1) } })).rejects.toThrow(
       "not your turn",
     );
     await clearPushes(t);
     const v = spotOf(s, 0);
-    await seats[0].as.mutation(api.hexhaven.move, { id, action: { k: "village", at: v } });
+    await seats[0].as.mutation(api.hexhaven.move, { id, hands: true, action: { k: "village", at: v } });
     expect(await pushes(t), "placing the village alone passes nothing on").toEqual([]);
-    await seats[0].as.mutation(api.hexhaven.move, { id, action: { k: "road", at: geometryOf(s.layout).verts[v].edges[0] } });
+    await seats[0].as.mutation(api.hexhaven.move, { id, hands: true, action: { k: "road", at: geometryOf(s.layout).verts[v].edges[0] } });
     expect((await get(t, id))!.turn).toBe(seats[1].userId);
     expect(await pushes(t)).toEqual([expect.objectContaining({ userId: seats[1].userId, title: "Your turn to settle" })]);
     s = await stateOf(t, id);
@@ -117,7 +110,7 @@ describe("a game of Catan", () => {
     const s = await stateOf(t, id);
     const up = s.current;
     await patchState(t, id, (x) => (x.players[up].res = [0, 0, 1, 1, 1]));
-    await seats[up].as.mutation(api.hexhaven.move, { id, action: { k: "buy" }, seen: s.seq });
+    await seats[up].as.mutation(api.hexhaven.move, { id, hands: true, action: { k: "buy" }, seen: s.seq });
     const mine = await seats[up].as.query(api.hexhaven.cards, { id });
     const theirs = await seats[1 - up].as.query(api.hexhaven.cards, { id });
     expect(mine).toHaveLength(1);
@@ -135,13 +128,15 @@ describe("a game of Catan", () => {
     const s = await stateOf(t, id);
     const up = s.current;
     await patchState(t, id, (x) => (x.players[up].res = [8, 0, 2, 2, 2]));
-    await seats[up].as.mutation(api.hexhaven.move, { id, action: { k: "buy" }, seen: s.seq });
-    await expect(seats[up].as.mutation(api.hexhaven.move, { id, action: { k: "buy" }, seen: s.seq })).rejects.toThrow("changed");
-    const now = await stateOf(t, id);
-    await seats[up].as.mutation(api.hexhaven.move, { id, action: { k: "bank", give: 0, get: 4 }, seen: now.seq });
-    await expect(seats[up].as.mutation(api.hexhaven.move, { id, action: { k: "bank", give: 0, get: 4 }, seen: now.seq })).rejects.toThrow(
+    await seats[up].as.mutation(api.hexhaven.move, { id, hands: true, action: { k: "buy" }, seen: s.seq });
+    await expect(seats[up].as.mutation(api.hexhaven.move, { id, hands: true, action: { k: "buy" }, seen: s.seq })).rejects.toThrow(
       "changed",
     );
+    const now = await stateOf(t, id);
+    await seats[up].as.mutation(api.hexhaven.move, { id, hands: true, action: { k: "bank", give: 0, get: 4 }, seen: now.seq });
+    await expect(
+      seats[up].as.mutation(api.hexhaven.move, { id, hands: true, action: { k: "bank", give: 0, get: 4 }, seen: now.seq }),
+    ).rejects.toThrow("changed");
   });
 
   test("a free-road tap seen before the free roads ended isn't charged as a paid road", async () => {
@@ -155,8 +150,10 @@ describe("a game of Catan", () => {
     });
     const s = await stateOf(t, id);
     const at = roadSpots(s, up)[0];
-    await seats[up].as.mutation(api.hexhaven.move, { id, action: { k: "doneRoads" }, seen: s.seq });
-    await expect(seats[up].as.mutation(api.hexhaven.move, { id, action: { k: "road", at }, seen: s.seq })).rejects.toThrow("changed");
+    await seats[up].as.mutation(api.hexhaven.move, { id, hands: true, action: { k: "doneRoads" }, seen: s.seq });
+    await expect(seats[up].as.mutation(api.hexhaven.move, { id, hands: true, action: { k: "road", at }, seen: s.seq })).rejects.toThrow(
+      "changed",
+    );
     expect((await stateOf(t, id)).players[up].res).toEqual([1, 1, 0, 0, 0]);
   });
 
@@ -176,12 +173,12 @@ describe("a game of Catan", () => {
     for (let tries = 0; tries < 200 && !rolled; tries++) {
       await t.run(async (ctx) => {
         const m = (await ctx.db.get(id))!;
-        const x = m.state as HexState;
+        const { s: x } = await load(ctx, m);
         x.players.forEach((p) => (p.res = noHand()));
         x.players[other].res = [3, 3, 3, 0, 0];
-        await ctx.db.patch(id, { state: { ...x, phase: { k: "roll" }, dice: null } });
+        await store(ctx, m, { ...x, phase: { k: "roll" }, dice: null });
       });
-      await seats[up].as.mutation(api.hexhaven.move, { id, action: { k: "roll" } });
+      await seats[up].as.mutation(api.hexhaven.move, { id, hands: true, action: { k: "roll" } });
       const after = await stateOf(t, id);
       if (after.phase.k === "discard") rolled = after;
       else await clearPushes(t);
@@ -190,14 +187,14 @@ describe("a game of Catan", () => {
     expect(await pushes(t)).toEqual([
       expect.objectContaining({ userId: seats[other].userId, title: expect.stringMatching(/rolled a 7/), body: "Give back 4 cards." }),
     ]);
-    await seats[other].as.mutation(api.hexhaven.move, { id, action: { k: "discard", res: [2, 2, 0, 0, 0] } });
+    await seats[other].as.mutation(api.hexhaven.move, { id, hands: true, action: { k: "discard", res: [2, 2, 0, 0, 0] } });
     const b = await stateOf(t, id);
     expect(b.phase).toEqual({ k: "bandit", then: "main" });
     expect((await get(t, id))!.turn).toBe(seats[up].userId);
     const geo = geometryOf(b.layout);
     const hex = geo.hexes.findIndex((_, h) => h !== b.bandit && geo.hexVerts[h].some((v) => b.spots[v]?.seat === other));
     await clearPushes(t);
-    await seats[up].as.mutation(api.hexhaven.move, { id, action: { k: "bandit", hex, from: other } });
+    await seats[up].as.mutation(api.hexhaven.move, { id, hands: true, action: { k: "bandit", hex, from: other } });
     expect(await pushes(t)).toEqual([expect.objectContaining({ userId: seats[other].userId, title: expect.stringMatching(/robbed you/) })]);
   });
 
@@ -215,6 +212,7 @@ describe("a game of Catan", () => {
     await clearPushes(t);
     await seats[up].as.mutation(api.hexhaven.move, {
       id,
+      hands: true,
       action: { k: "offer", to: other, give: [1, 0, 0, 0, 0], get: [0, 0, 0, 0, 1] },
     });
     expect(await pushes(t)).toEqual([
@@ -222,7 +220,7 @@ describe("a game of Catan", () => {
     ]);
     await clearPushes(t);
     const offer = (await stateOf(t, id)).offers[0];
-    await seats[other].as.mutation(api.hexhaven.move, { id, action: { k: "accept", id: offer.id } });
+    await seats[other].as.mutation(api.hexhaven.move, { id, hands: true, action: { k: "accept", id: offer.id } });
     expect(await pushes(t)).toEqual([
       expect.objectContaining({ userId: seats[up].userId, title: expect.stringMatching(/took your trade/) }),
     ]);
@@ -239,9 +237,10 @@ describe("a game of Catan", () => {
     await t.finishInProgressScheduledFunctions();
     expect(await pushes(t)).toEqual([expect.objectContaining({ userId: seats[0].userId, title: "Still your move" })]);
     const s = await stateOf(t, id);
-    await seats[0].as.mutation(api.hexhaven.move, { id, action: { k: "village", at: spotOf(s, 0) } });
+    await seats[0].as.mutation(api.hexhaven.move, { id, hands: true, action: { k: "village", at: spotOf(s, 0) } });
     await seats[0].as.mutation(api.hexhaven.move, {
       id,
+      hands: true,
       action: { k: "road", at: geometryOf(s.layout).verts[spotOf(s, 0)].edges[0] },
     });
     await clearPushes(t);
@@ -285,5 +284,105 @@ describe("a game of Catan", () => {
       s.players.every((p) => typeof p.points === "number"),
       "everyone's hidden points are shown at the end",
     ).toBe(true);
+    expect(
+      s.players.every((p) => p.n === undefined),
+      "everyone's hand is shown at the end",
+    ).toBe(true);
+    expect(s.bank).toBeUndefined();
   }, 180_000);
+});
+
+describe("hands", () => {
+  test("are hidden by default: the state has only counts, and each player's own hand comes from the hand query", async () => {
+    const t = setup();
+    const { id, seats } = await game(t, 3);
+    await botsUntil(t, id, seats, (s) => s.phase.k === "roll");
+    const full = await stateOf(t, id);
+    const pub = await shared(t, id);
+    expect(pub.rules.open).toBe(false);
+    expect(pub.players.map((p) => p.res)).toEqual([noHand(), noHand(), noHand()]);
+    expect(pub.players.map((p) => p.n)).toEqual(full.players.map((p) => p.res.reduce((a, b) => a + b, 0)));
+    expect(pub.bank).toEqual(bankOf(full));
+    for (const [seat, p] of seats.entries()) expect(await p.as.query(api.hexhaven.hand, { id })).toEqual(full.players[seat].res);
+    const stranger = await signedIn(t, "Lurker");
+    expect(await stranger.as.query(api.hexhaven.hand, { id })).toBeNull();
+  });
+
+  test("a steal names the card only in the pushes, never in the shared log", async () => {
+    const t = setup();
+    const { id, seats } = await game(t, 2);
+    await botsUntil(t, id, seats, (s) => s.phase.k === "roll");
+    const up = (await stateOf(t, id)).current;
+    const other = 1 - up;
+    const geo = geometryOf((await stateOf(t, id)).layout);
+    await patchState(t, id, (x) => {
+      x.players[other].res = [0, 0, 0, 0, 2];
+      x.phase = { k: "bandit", then: "main" };
+    });
+    const b = await stateOf(t, id);
+    const hex = geo.hexes.findIndex((_, h) => h !== b.bandit && geo.hexVerts[h].some((v) => b.spots[v]?.seat === other));
+    await clearPushes(t);
+    await seats[up].as.mutation(api.hexhaven.move, { id, hands: true, action: { k: "bandit", hex, from: other } });
+    expect(await pushes(t)).toEqual([expect.objectContaining({ userId: seats[other].userId, body: "Their robber took your ore." })]);
+    const steal = (await shared(t, id)).log.find((e) => e.t === "steal");
+    expect(steal).toMatchObject({ seat: up, from: other, r: -1 });
+    expect(await seats[up].as.query(api.hexhaven.hand, { id })).toEqual((await stateOf(t, id)).players[up].res);
+    expect((await stateOf(t, id)).players[other].res).toEqual([0, 0, 0, 0, 1]);
+  });
+
+  test("a phone from before hidden hands can't move in a hidden game, so it can't end a turn it can't see", async () => {
+    const t = setup();
+    const { id, seats } = await game(t, 2);
+    await expect(
+      seats[0].as.mutation(api.hexhaven.move, { id, action: { k: "village", at: spotOf(await stateOf(t, id), 0) } }),
+    ).rejects.toThrow("open it again");
+    const t2 = setup();
+    const open = await game(t2, 2, { hands: 1 });
+    await open.seats[0].as.mutation(api.hexhaven.move, {
+      id: open.id,
+      action: { k: "village", at: spotOf(await stateOf(t2, open.id), 0) },
+    });
+    expect((await stateOf(t2, open.id)).spots.filter(Boolean), "open games still take moves from older phones").toHaveLength(1);
+  });
+
+  test("open hands put everyone's cards in the state", async () => {
+    const t = setup();
+    const { id, seats } = await game(t, 2, { hands: 1 });
+    await botsUntil(t, id, seats, (s) => s.phase.k === "roll");
+    const pub = await shared(t, id);
+    expect(pub.rules.open).toBe(true);
+    expect(pub.players.every((p) => p.n === undefined)).toBe(true);
+    expect(pub.bank).toBeUndefined();
+    expect(pub.players.map((p) => p.res)).toEqual((await stateOf(t, id)).players.map((p) => p.res));
+    expect(await seats[0].as.query(api.hexhaven.hand, { id })).toBeNull();
+  });
+
+  test("a game started before hands could hide keeps its cards and hides them on the next move", async () => {
+    const t = setup();
+    const { id, seats } = await game(t, 2);
+    await botsUntil(t, id, seats, (s) => s.phase.k === "roll");
+    const full = await stateOf(t, id);
+    const deck = (await loadGame(t, id)).deck;
+    const rules: Partial<HexState["rules"]> = { ...full.rules };
+    delete rules.open;
+    await t.run(async (ctx) => {
+      await ctx.db.patch(id, { state: { ...full, rules } });
+      const row = (await ctx.db
+        .query("secrets")
+        .withIndex("by_match_user", (q) => q.eq("matchId", id).eq("userId", undefined))
+        .unique())!;
+      await ctx.db.patch(row._id, { data: deck });
+    });
+    const up = full.current;
+    await seats[up].as.mutation(api.hexhaven.move, { id, hands: true, action: { k: "roll" } });
+    const pub = await shared(t, id);
+    expect(pub.players.every((p) => p.n !== undefined && p.res.every((n) => n === 0))).toBe(true);
+    const after = await stateOf(t, id);
+    const gained = after.players.map((p, i) => p.res.map((n, r) => n - full.players[i].res[r]));
+    expect(
+      gained.flat().every((n) => n >= 0),
+      "nobody's cards were lost",
+    ).toBe(true);
+    expect((await loadGame(t, id)).deck).toEqual(deck);
+  });
 });

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "convex/react";
 import { AnimatePresence, motion } from "motion/react";
 import { CaretRightIcon, PathIcon, ScrollIcon, StackIcon, SwordIcon } from "@phosphor-icons/react";
@@ -12,7 +12,8 @@ import {
   LONGEST_MIN,
   actor,
   banditHexes,
-  handSize,
+  canSeeHand,
+  cardsIn,
   publicPoints,
   roadSpots,
   roadsOf,
@@ -21,6 +22,7 @@ import {
   villageSpots,
   villagesOf,
   waitingOn,
+  withHand,
   type Ev,
   type Held,
   type HexState,
@@ -59,10 +61,10 @@ function pickFor(s: HexState, seat: number, building: Building | null): Pick | n
   return null;
 }
 
-function useLive(state: HexState, mySeat: number) {
+function useLive(state: HexState, mySeat: number, ready: boolean) {
   const seen = useRef(state.seq);
   const hand = mySeat >= 0 ? state.players[mySeat].res : NO_GAIN;
-  const prevHand = useRef(hand);
+  const prevHand = useRef<number[] | null>(null);
   const [gained, setGained] = useState(NO_GAIN);
   useEffect(() => {
     const fresh = state.log.filter((e) => e.n >= seen.current);
@@ -76,30 +78,35 @@ function useLive(state: HexState, mySeat: number) {
     if (fresh.some((e) => e.t === "turn" && e.seat === mySeat)) sfx("turn", { live: true });
   }, [state.seq, state.log, mySeat]);
   useEffect(() => {
-    const diff = hand.map((n, r) => n - prevHand.current[r]);
+    if (!ready) return;
+    const prev = prevHand.current ?? hand;
+    const diff = hand.map((n, r) => n - prev[r]);
     prevHand.current = hand;
     if (!diff.some((d) => d)) return;
     if (diff.some((d) => d > 0)) sfx("chips", { live: true });
     setGained(diff);
     const t = setTimeout(() => setGained(NO_GAIN), GAIN_SHOWN_MS);
     return () => clearTimeout(t);
-  }, [hand]);
+  }, [hand, ready]);
   return gained;
 }
 
 export default function HexhavenGame({ match, meId }: { match: MatchView; meId: Id<"users"> | undefined }) {
-  const state = match.state as HexState;
+  const shared = match.state as HexState;
   const mySeat = match.players.findIndex((p) => p.userId === meId);
   const playing = mySeat >= 0;
   const landscape = usePhoneLandscape();
   const held = useQuery(api.hexhaven.cards, playing ? { id: match._id } : "skip") ?? [];
+  const hidden = playing && shared.players[mySeat].n !== undefined;
+  const hand = useQuery(api.hexhaven.hand, hidden ? { id: match._id } : "skip");
+  const state = useMemo(() => withHand(shared, mySeat, hand), [shared, mySeat, hand]);
   const [building, setBuilding] = useState<Building | null>(null);
   const [chosen, setChosen] = useState<number | null>(null);
   const [sheet, setSheet] = useState<"trade" | "cards" | "log" | null>(null);
   const [player, setPlayer] = useState<number | null>(null);
   const [tradeWith, setTradeWith] = useState<number | undefined>(undefined);
   const [topic, setTopic] = useState<Topic | null>(null);
-  const gained = useLive(state, mySeat);
+  const gained = useLive(state, mySeat, !hidden || hand !== undefined);
   const active = match.status === "active";
   const pick = active ? pickFor(state, mySeat, building) : null;
   const pickKey = pick ? `${state.phase.k}:${pick.kind}` : "";
@@ -304,7 +311,7 @@ function Players({
             data-seat={seat}
             data-points={pts}
             onClick={() => onPlayer(seat)}
-            aria-label={`${seat === mySeat ? "You" : pl.name}: ${pts} points, ${handSize(p.res)} cards`}
+            aria-label={`${seat === mySeat ? "You" : pl.name}: ${pts} points, ${cardsIn(p)} cards`}
             className={cn(
               "relative shrink-0 rounded-full py-1 pl-1 pr-3 transition-colors duration-150",
               waiting.has(seat) ? "bg-primary/15" : "bg-muted/60",
@@ -316,7 +323,7 @@ function Players({
               <span className="font-display text-callout tabular-nums">{pts}</span>
               <span className="flex items-center gap-1 text-caption text-muted-foreground tabular-nums">
                 <StackIcon size={11} weight="fill" />
-                {handSize(p.res)}
+                {cardsIn(p)}
                 <ScrollIcon size={11} weight="fill" />
                 {p.devs}
                 {state.longest === seat && <PathIcon size={11} weight="fill" className="text-primary" />}
@@ -412,19 +419,29 @@ function PlayerSheet({
               </div>
             </div>
           </div>
-          <div className="grid grid-cols-5 gap-1.5" aria-label="Their cards" role="list">
-            {p.res.map((n, r) => (
-              <div
-                key={r}
-                role="listitem"
-                aria-label={`${n} ${RESOURCE_NAMES[r].toLowerCase()}`}
-                className="flex h-12 items-center justify-center gap-1.5 rounded-md bg-muted/60"
-              >
-                <ResIcon r={r} size={24} />
-                <span className="font-display text-body tabular-nums">{n}</span>
-              </div>
-            ))}
-          </div>
+          {mine || canSeeHand(state, seat) ? (
+            <div className="grid grid-cols-5 gap-1.5" aria-label="Their cards" role="list">
+              {p.res.map((n, r) => (
+                <div
+                  key={r}
+                  role="listitem"
+                  aria-label={`${n} ${RESOURCE_NAMES[r].toLowerCase()}`}
+                  className="flex h-12 items-center justify-center gap-1.5 rounded-md bg-muted/60"
+                >
+                  <ResIcon r={r} size={24} />
+                  <span className="font-display text-body tabular-nums">{n}</span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div
+              data-hidden-hand={cardsIn(p)}
+              className="flex h-12 items-center justify-center gap-2 rounded-md bg-muted/60 text-callout text-muted-foreground tabular-nums"
+            >
+              <StackIcon size={20} weight="fill" />
+              {cardsIn(p)} {cardsIn(p) === 1 ? "card" : "cards"}, hidden
+            </div>
+          )}
           <Facts label="Points">
             <Fact label={`${villagesOf(state, seat)} settlements ×1`}>{villagesOf(state, seat)}</Fact>
             <Fact label={`${townsOf(state, seat)} cities ×2`}>{2 * townsOf(state, seat)}</Fact>

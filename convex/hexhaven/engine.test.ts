@@ -5,8 +5,11 @@ import {
   act,
   actor,
   bankOf,
+  canSeeHand,
   cantAccept,
+  fullState,
   newGame,
+  publicState,
   publicPoints,
   rateFor,
   roadLength,
@@ -14,6 +17,7 @@ import {
   totalPoints,
   victimsAt,
   villageSpots,
+  withHand,
   type Action,
   type Game,
   type Rules,
@@ -445,4 +449,44 @@ test("total points count hidden point cards; public ones don't", () => {
   const g = setupDone(2);
   g.held[0] = [{ c: "point", t: 0 }];
   expect(totalPoints(g, 0)).toBe(publicPoints(g.s, 0) + 1);
+});
+
+describe("hidden hands", () => {
+  test("the shared state keeps counts and the bank, and comes back whole with the hands", () => {
+    const g = setupDone(3);
+    g.s.players[1].res = [2, 0, 1, 0, 3];
+    g.s.log.push({ t: "steal", seat: 0, from: 1, r: 4, n: g.s.seq });
+    const pub = publicState(g.s);
+    expect(pub.players.map((p) => p.res)).toEqual([noHand(), noHand(), noHand()]);
+    expect(pub.players[1].n).toBe(6);
+    expect(pub.bank).toEqual(bankOf(g.s));
+    expect(bankOf(pub)).toEqual(bankOf(g.s));
+    expect(pub.log.at(-1)).toMatchObject({ t: "steal", r: -1 });
+    expect(canSeeHand(pub, 1)).toBe(false);
+    const back = fullState(
+      pub,
+      g.s.players.map((p) => p.res),
+    );
+    expect(back.players).toEqual(g.s.players);
+    expect(back.bank).toBeUndefined();
+    expect(withHand(pub, 1, [2, 0, 1, 0, 3]).players[1].res).toEqual([2, 0, 1, 0, 3]);
+  });
+
+  test("open hands and a finished game share everything", () => {
+    const open = setupDone(2, { open: true });
+    expect(publicState(open.s)).toBe(open.s);
+    expect(canSeeHand(open.s, 1)).toBe(true);
+    const over = setupDone(2);
+    over.s.phase = { k: "over", winner: 0 };
+    expect(publicState(over.s)).toBe(over.s);
+  });
+
+  test("the robber still finds someone to rob when only counts are known", () => {
+    const g = setupDone(2);
+    g.s.players[1].res = [0, 0, 1, 0, 0];
+    const pub = publicState(g.s);
+    const geo = geometryOf(g.s.layout);
+    const hex = geo.hexes.findIndex((_, h) => geo.hexVerts[h].some((v) => g.s.spots[v]?.seat === 1));
+    expect(victimsAt(pub, 0, hex)).toEqual(victimsAt(g.s, 0, hex));
+  });
 });

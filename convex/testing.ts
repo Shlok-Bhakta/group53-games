@@ -4,7 +4,7 @@ import { COLORS4 } from "./chess/four/board";
 import { initialFour } from "./chess/four/classic";
 import { playTiles } from "./scrabble";
 import { play as landlordPlay } from "./landlord";
-import { load as hexhavenLoad, play as hexhavenPlay } from "./hexhaven";
+import { load as hexhavenLoad, play as hexhavenPlay, store as hexhavenStore } from "./hexhaven";
 import { botMove as hexhavenBot, nextBotSeat as hexhavenNext } from "./hexhaven/bot";
 import type { HexState } from "./hexhaven/engine";
 import { addPlayer, create as openMatch } from "./matches";
@@ -335,7 +335,16 @@ export const hexhavenPatch = internalMutation({
   handler: async (ctx, { id, state }) => {
     assertTestDeployment();
     const m = (await ctx.db.get(id))!;
-    await ctx.db.patch(id, { state: { ...(m.state as HexState), ...state } });
+    const g = await hexhavenLoad(ctx, m);
+    await hexhavenStore(ctx, m, { ...g.s, ...(state as Partial<HexState>) });
+  },
+});
+
+export const hexhavenState = internalQuery({
+  args: { id: v.id("matches") },
+  handler: async (ctx, { id }) => {
+    assertTestDeployment();
+    return (await hexhavenLoad(ctx, (await ctx.db.get(id))!)).s;
   },
 });
 

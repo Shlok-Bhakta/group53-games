@@ -15,7 +15,7 @@ import { TERRAIN } from "./palette";
 export function useHexMove(id: Id<"matches">, seq: number) {
   const send = useMutation(api.hexhaven.move);
   return async (action: Action) => {
-    await send({ id, action: action as never, seen: seq });
+    await send({ id, action: action as never, seen: seq, hands: true });
   };
 }
 

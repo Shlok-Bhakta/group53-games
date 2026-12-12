@@ -51,7 +51,7 @@ export function say(e: Ev, name: Name): string | null {
     case "bandit":
       return cap(`${who(e.seat)} moved the robber.`);
     case "steal":
-      return cap(`${who(e.seat)} stole ${resName(e.r)} from ${who(e.from)}.`);
+      return cap(`${who(e.seat)} stole ${e.r < 0 ? "a card" : resName(e.r)} from ${who(e.from)}.`);
     case "buy":
       return cap(`${who(e.seat)} bought a development card.`);
     case "play":

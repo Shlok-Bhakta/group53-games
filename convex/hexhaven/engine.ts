@@ -18,7 +18,7 @@ export type Held = { c: Dev; t: number };
 export type Spot = { seat: number; town: boolean } | null;
 export type Offer = { id: number; from: number; to: number; give: Hand; get: Hand; no: number[] };
 
-export type Rules = { points: number; limit: number; friendly: boolean; balanced: boolean };
+export type Rules = { points: number; limit: number; friendly: boolean; balanced: boolean; open?: boolean };
 export const DEFAULT_RULES: Rules = { points: 10, limit: 7, friendly: false, balanced: true };
 
 export type Phase =
@@ -30,7 +30,7 @@ export type Phase =
   | { k: "roads"; left: number; then: "roll" | "main" }
   | { k: "over"; winner: number };
 
-export type Player = { res: Hand; knights: number; devs: number; out: boolean; points?: number };
+export type Player = { res: Hand; knights: number; devs: number; out: boolean; points?: number; n?: number };
 
 export type HexState = {
   kind: "hexhaven";
@@ -55,6 +55,7 @@ export type HexState = {
   deckLeft: number;
   seq: number;
   log: Ev[];
+  bank?: Hand;
 };
 
 export type EvBody =
@@ -207,9 +208,37 @@ export const waitingOn = (s: HexState): number[] =>
 export const alive = (s: HexState) => s.players.flatMap((p, i) => (p.out ? [] : [i]));
 
 export function bankOf(s: HexState): Hand {
+  if (s.bank) return [...s.bank];
   const out = noHand().map(() => supplyOf(s));
   for (const p of s.players) p.res.forEach((n, r) => (out[r] -= n));
   return out;
+}
+
+export const handsHidden = (s: Pick<HexState, "rules" | "phase">) => !s.rules.open && s.phase.k !== "over";
+export const cardsIn = (p: Player) => p.n ?? sum(p.res);
+export const canSeeHand = (s: HexState, seat: number) => !!s.players[seat] && s.players[seat].n === undefined && !handsHidden(s);
+
+export function publicState(s: HexState): HexState {
+  if (!handsHidden(s)) return s;
+  return {
+    ...s,
+    bank: bankOf(s),
+    players: s.players.map((p) => ({ ...p, res: noHand(), n: sum(p.res) })),
+    log: s.log.map((e) => (e.t === "steal" ? { ...e, r: -1 } : e)),
+  };
+}
+
+export function fullState(pub: HexState, hands: Hand[] | undefined): HexState {
+  const s: HexState = { ...pub, players: pub.players.map((p, i) => ({ ...p, res: [...(hands?.[i] ?? p.res)] })) };
+  delete s.bank;
+  for (const p of s.players) delete p.n;
+  return s;
+}
+
+export function withHand(s: HexState, seat: number, hand: Hand | null | undefined): HexState {
+  const p = s.players[seat];
+  if (!p || p.n === undefined || !hand) return s;
+  return { ...s, players: s.players.map((x, i) => (i === seat ? { ...x, res: hand } : x)) };
 }
 
 export const villagesOf = (s: HexState, seat: number) => s.spots.filter((x) => x?.seat === seat && !x.town).length;
@@ -290,7 +319,7 @@ export function victimsAt(s: HexState, seat: number, hex: number) {
   const out = new Set<number>();
   for (const v of geo(s).hexVerts[hex]) {
     const spot = s.spots[v];
-    if (spot && spot.seat !== seat && !s.players[spot.seat].out && sum(s.players[spot.seat].res) > 0) out.add(spot.seat);
+    if (spot && spot.seat !== seat && !s.players[spot.seat].out && cardsIn(s.players[spot.seat]) > 0) out.add(spot.seat);
   }
   return [...out].filter((o) => !friendlyBlocked(s, seat, o)).sort((a, b) => a - b);
 }
@@ -362,7 +391,7 @@ export function cantAccept(s: HexState, seat: number, o: Offer): string | null {
   if (o.to >= 0 && o.to !== seat) return "That offer isn't for you.";
   if (o.to < 0 && o.from !== s.current && seat !== s.current) return "Trade with whoever's turn it is.";
   if (s.players[seat].out) return "You're out.";
-  if (!covers(s.players[o.from].res, o.give)) return "They don't have all that any more.";
+  if (s.players[o.from].n === undefined && !covers(s.players[o.from].res, o.give)) return "They don't have all that any more.";
   if (!covers(s.players[seat].res, o.get)) return "You don't have what they want.";
   return null;
 }
