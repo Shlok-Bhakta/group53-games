@@ -13,7 +13,7 @@ type Hex = {
   spots: unknown[];
   roads: number[];
 };
-const stateOf = async (id: string) => (await getMatch(id)).state as Hex;
+const stateOf = async (id: string) => (await admin().query(anyApi.testing.hexhavenState, { id })) as Hex;
 const SHOTS = !!process.env.SCREENS;
 const shot = async (page: Page, name: string) => {
   if (!SHOTS) return;
@@ -54,7 +54,7 @@ test("Catan has a card on Games and a mode page with its settings", async ({ pho
   await page.goto("/Hexhaven/mode/classic");
   await expect(page).toHaveURL(/\/catan\/mode\/classic$/);
   await page.getByRole("button", { name: "Settings" }).click();
-  for (const group of ["Points to win", "Hand limit on a 7", "Friendly robber", "Numbers"])
+  for (const group of ["Points to win", "Hand limit on a 7", "Friendly robber", "Numbers", "Hands"])
     await expect(page.getByRole("radiogroup", { name: group })).toBeVisible();
   await shot(page, "mode");
 });
@@ -81,6 +81,12 @@ test("settling on two phones: each placement shows up on the other phone, then t
     const res = s.players[seat].res;
     for (const [r, n] of res.entries()) await expect(p.locator(`[data-res="${r}"]`)).toHaveAttribute("data-count", String(n));
   }
+  const upCards = s.players[s.current].res.reduce((a, b) => a + b, 0);
+  await other.locator(`[data-seat="${s.current}"]`).click();
+  await expect(other.locator("[data-hidden-hand]")).toHaveAttribute("data-hidden-hand", String(upCards));
+  await expect(other.getByRole("list", { name: "Their cards" })).toHaveCount(0);
+  await shot(other, "player-hidden");
+  await other.keyboard.press("Escape");
   await up.getByRole("button", { name: "Roll" }).click();
   await expect.poll(async () => (await stateOf(id)).seq).toBeGreaterThan(s.seq);
   const rolled = (await getMatch(id)).state as Hex & { dice: number[] };
