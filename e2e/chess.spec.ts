@@ -269,6 +269,7 @@ test.describe("chess", () => {
     await classicMove(black, "d5", "h5");
     await expect(white.getByLabel("Took 1 pawn, 1 queen")).toContainText("+9");
 
+    await expect(white.getByRole("meter", { name: "Evaluation" }), "no eval bar for the players while it's on").toHaveCount(0);
     await white.getByLabel("Moves").getByRole("button", { name: "exd5" }).click();
     await expect(white.getByLabel("Took 1 pawn")).toHaveCount(1);
     await expect(white.getByLabel("Took 1 pawn, 1 queen"), "stepping back puts the queen back").toHaveCount(0);
@@ -295,6 +296,32 @@ test.describe("chess", () => {
     await expect(review.locator("[data-review-line]")).toContainText("Best was");
     await expect(white.locator("[data-best-move]"), "the board points at what Stockfish would have played").toBeVisible();
     await expect(review.locator("[data-eval]")).toHaveText(/^−\d+\.\d$/);
+    await expect(white.getByRole("meter", { name: "Evaluation" }), "the eval bar follows the move shown").toHaveAttribute(
+      "data-eval-bar",
+      /^−\d+\.\d$/,
+    );
+    await expect(white.locator("[data-square-verdict=blunder]")).toBeVisible();
+
+    await white.getByLabel("Moves").getByRole("button", { name: "e4", exact: true }).click();
+    await expect(review.locator("[data-review-line]")).toContainText("Book move");
+    await expect(review.locator("[data-review-line]")).toContainText("Scandinavian Defense");
+    await expect(white.locator("[data-square-verdict=book]")).toBeVisible();
+
+    await review.getByRole("button", { name: "Review summary" }).click();
+    const summary = white.getByRole("dialog", { name: "Game review" });
+    await expect(summary.getByRole("columnheader", { name: "Shlok" })).toBeVisible();
+    await expect(summary.locator("[data-summary=blunder]").getByRole("cell").first(), "white's one blunder").toHaveText("1");
+    await expect(summary.locator("[data-summary=book]").getByRole("cell").first()).toHaveText("2");
+    await expect(summary.getByRole("link", { name: /Scandinavian Defense/ })).toHaveAttribute(
+      "href",
+      /^https:\/\/lichess\.org\/opening\/Scandinavian_Defense/,
+    );
+    await expect(summary.getByRole("link", { name: /Explore this position/ })).toHaveAttribute(
+      "href",
+      "https://lichess.org/analysis/standard/rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR_b_KQkq_-_0_1",
+    );
+    await summary.getByRole("button", { name: "Close" }).click();
+    await expect(summary).toHaveCount(0);
 
     const graph = (await review.getByRole("slider", { name: "Evaluation graph" }).boundingBox())!;
     await white.mouse.click(graph.x + 2, graph.y + graph.height / 2);
@@ -565,7 +592,8 @@ test.describe("chess", () => {
     await expect(g.white.getByRole("button", { name: "New game" })).toBeVisible();
   });
 
-  test("someone else can watch a game but not touch it", async ({ phones }) => {
+  test("someone else can watch a game but not touch it, with Stockfish's eval bar the players don't get", async ({ phones }) => {
+    test.setTimeout(90_000);
     const g = await startClassic(phones);
     const boiler = await createPlayer("Boiler");
     const c = await phones.open({ player: boiler, push: "on" });

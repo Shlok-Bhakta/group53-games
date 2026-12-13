@@ -18,9 +18,16 @@ export const PIECE_IN_FLIGHT_SHADOW = "drop-shadow(0 6px 6px #00000059)";
 export const MODE_ART_PIECES = { white: "white", black: "black" };
 
 export const REVIEW_MARKS = {
+  brilliant: "oklch(0.7 0.12 195)",
+  great: "oklch(0.62 0.14 255)",
   best: "oklch(0.72 0.17 140)",
+  excellent: "oklch(0.72 0.17 140)",
+  good: "oklch(0.68 0.09 150)",
+  book: "oklch(0.6 0.07 60)",
+  forced: "oklch(0.62 0.02 260)",
   inaccuracy: "oklch(0.82 0.15 90)",
   mistake: "oklch(0.74 0.16 60)",
+  miss: "oklch(0.64 0.2 15)",
   blunder: "oklch(0.6 0.2 27)",
   ink: "oklch(0.99 0 0)",
   white: "oklch(0.96 0 0)",

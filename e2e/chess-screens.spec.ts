@@ -33,7 +33,7 @@ const tap = async (page: Page, from: string, to: string) => {
 };
 
 test("chess screens", async ({ browser }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(180_000);
   const shlok = await createPlayer("WashableBowl700", { image: AV.shlok, frame: "holo", badge: "🐐" });
   const chris = await createPlayer("chrisis14", { image: AV.chris, frame: "comet", frameColor: FRAME_COLOR.blue });
   const mk = async (p: typeof shlok, scheme: "dark" | "light" = "dark") => {
@@ -114,6 +114,14 @@ test("chess screens", async ({ browser }) => {
   await white.emulateMedia({ colorScheme: "dark" });
   await shot(white, "classic-captured-dark");
   await white.emulateMedia({ colorScheme: white === a ? "dark" : "light" });
+  for (const [pg, f, t, san] of [
+    [black, "e8", "f7", "Kxf7"],
+    [white, "d1", "g4", "Qg4"],
+  ] as const) {
+    await tap(pg, f, t);
+    await pg.getByRole("button", { name: /^Confirm/ }).click();
+    await expect((pg === white ? black : white).getByLabel("Moves")).toContainText(san);
+  }
   await black.getByRole("button", { name: "Resign" }).click();
   await black.getByRole("alertdialog").getByRole("button", { name: "Resign" }).click();
   await expect(white.getByRole("heading", { name: "You won" })).toBeVisible();
@@ -121,9 +129,14 @@ test("chess screens", async ({ browser }) => {
   await white.getByRole("button", { name: "Game review" }).click();
   await expect(white.locator("[data-accuracy]")).toHaveCount(2, { timeout: 60_000 });
   await shot(white, "classic-review");
-  await white.getByRole("region", { name: "Game review" }).getByRole("button", { name: "Previous mistake" }).click();
+  await expect(white.getByRole("region", { name: "Game review" }).locator("[data-review-line]")).toContainText("Blunder");
   await expect(white.locator("[data-best-move]")).toBeVisible();
   await shot(white, "classic-review-mistake");
+  await white.getByRole("region", { name: "Game review" }).getByRole("button", { name: "Review summary" }).click();
+  await expect(white.getByRole("dialog", { name: "Game review" })).toBeVisible();
+  await shot(white, "classic-review-summary");
+  await white.getByRole("dialog", { name: "Game review" }).getByRole("button", { name: "Close" }).click();
+  await expect(white.getByRole("dialog", { name: "Game review" })).toHaveCount(0);
   await black.getByRole("button", { name: "Game review" }).click();
   await expect(black.locator("[data-accuracy]")).toHaveCount(2);
   await shot(black, "classic-review-light");

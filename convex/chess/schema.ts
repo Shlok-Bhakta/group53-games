@@ -8,6 +8,7 @@ export const evalFields = {
   best: v.optional(v.string()),
   pv: v.optional(v.array(v.string())),
   end: v.optional(v.union(v.literal("w"), v.literal("b"), v.literal("draw"))),
+  second: v.optional(v.object({ cp: v.optional(v.number()), mate: v.optional(v.number()) })),
 };
 
 export const chessTables = {

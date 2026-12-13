@@ -12,6 +12,8 @@ export async function sha256Base64(bytes: ArrayBuffer) {
   return btoa(String.fromCharCode(...digest));
 }
 
+const LINES = 2;
+
 export type Engine = { analyse: (fen: string, ply: number, depth: number) => Promise<Eval> };
 
 export async function startEngine(wasm: ArrayBuffer): Promise<Engine> {
@@ -39,6 +41,7 @@ export async function startEngine(wasm: ArrayBuffer): Promise<Engine> {
       if (!done) resolve();
     });
   await send("uci", /^uciok/);
+  await send(`setoption name MultiPV value ${LINES}`);
   await send("isready", /^readyok/);
   return {
     analyse: async (fen, ply, depth) => {

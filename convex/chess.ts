@@ -34,7 +34,8 @@ import { COLORS4, SIZE as SIZE4, type Color4 } from "./chess/four/board";
 import { initialFour, move4, retire4, type FourState } from "./chess/four/classic";
 import { REVIEW_DEPTH, fensOf, terminalEval, type Eval } from "./chess/review";
 import { evalFields } from "./chess/schema";
-import { STOCKFISH_WASM_SHA256, STOCKFISH_WASM_URL, sha256Base64, startEngine } from "./chess/stockfish";
+import { STOCKFISH_WASM_SHA256, STOCKFISH_WASM_URL, sha256Base64, startEngine, type Engine } from "./chess/stockfish";
+import { openingOf } from "./chess/openings";
 
 export type ClassicState = {
   kind: "classic";
@@ -377,6 +378,10 @@ async function startReview(ctx: MutationCtx, match: Doc<"matches">) {
   await ctx.scheduler.runAfter(0, internal.chess.runReview, { id: match._id, attempt: now });
 }
 
+const evalOf = ({ ply, cp, mate, best, pv, end, second }: Doc<"chessEvals">): Eval => ({ ply, cp, mate, best, pv, end, second });
+
+const lansOf = (match: Doc<"matches">) => (match.state as ClassicState).moves.map((m) => m.lan);
+
 export const review = query({
   args: { id: v.id("matches") },
   handler: async (ctx, { id }) => {
@@ -385,10 +390,105 @@ export const review = query({
     if (!reviewable(match)) return null;
     const row = await reviewOfMatch(ctx, id);
     if (!row) return null;
-    const evals = (await evalsOf(ctx, id)).map(({ ply, cp, mate, best, pv, end }): Eval => ({ ply, cp, mate, best, pv, end }));
-    return { status: row.status, depth: row.depth, evals };
+    const evals = (await evalsOf(ctx, id)).map(evalOf);
+    return { status: row.status, depth: row.depth, evals, ...openingOf(lansOf(match)) };
   },
 });
+
+const watchable = (match: Doc<"matches"> | null): match is Doc<"matches"> =>
+  !!match && match.mode === "chess:classic" && match.status === "active";
+
+async function spectating(ctx: QueryCtx, id: Id<"matches">) {
+  const userId = await getAuthUserId(ctx);
+  const match = await ctx.db.get(id);
+  if (userId === null || !watchable(match) || match.players.some((p) => p.userId === userId)) return null;
+  return match;
+}
+
+export const watchEvals = query({
+  args: { id: v.id("matches") },
+  handler: async (ctx, { id }) => {
+    if (!(await spectating(ctx, id))) return null;
+    return (await evalsOf(ctx, id)).map(({ ply, cp, mate, end }): Eval => ({ ply, cp, mate, end }));
+  },
+});
+
+export const requestWatchEvals = mutation({
+  args: { id: v.id("matches") },
+  handler: async (ctx, { id }) => {
+    const match = await spectating(ctx, id);
+    if (!match) return;
+    const latest = (match.state as ClassicState).moves.length;
+    const had = await ctx.db
+      .query("chessEvals")
+      .withIndex("by_match_ply", (q) => q.eq("matchId", id).eq("ply", latest))
+      .first();
+    if (had) return;
+    const queued = (await ctx.db.system.query("_scheduled_functions").collect()).some(
+      (job) =>
+        job.name === "chess:runWatchEvals" &&
+        (job.state.kind === "pending" || job.state.kind === "inProgress") &&
+        (job.args[0] as { id?: string } | undefined)?.id === id,
+    );
+    if (!queued) await ctx.scheduler.runAfter(0, internal.chess.runWatchEvals, { id });
+  },
+});
+
+export const watchWork = internalQuery({
+  args: { id: v.id("matches") },
+  handler: async (ctx, { id }) => {
+    const match = await ctx.db.get(id);
+    if (!watchable(match)) return null;
+    return { lans: lansOf(match), done: (await evalsOf(ctx, id)).map((e) => e.ply) };
+  },
+});
+
+export const recordWatchEval = internalMutation({
+  args: { id: v.id("matches"), eval: v.object(evalFields) },
+  handler: async (ctx, { id, eval: e }) => {
+    const match = await ctx.db.get(id);
+    if (!match || match.mode !== "chess:classic" || match.status === "cancelled") return false;
+    const had = await ctx.db
+      .query("chessEvals")
+      .withIndex("by_match_ply", (q) => q.eq("matchId", id).eq("ply", e.ply))
+      .first();
+    if (!had) await ctx.db.insert("chessEvals", { matchId: id, ...e });
+    return true;
+  },
+});
+
+export const runWatchEvals = internalAction({
+  args: { id: v.id("matches") },
+  handler: async (ctx, { id }) => {
+    const work = await ctx.runQuery(internal.chess.watchWork, { id });
+    if (!work) return;
+    const done = new Set(work.done);
+    const todo = fensOf(work.lans)
+      .map((fen, ply) => ({ fen, ply }))
+      .filter(({ ply }) => !done.has(ply))
+      .reverse();
+    const finished = await evaluate(ctx, todo, REVIEW_DEPTH, (e) => ctx.runMutation(internal.chess.recordWatchEval, { id, eval: e }));
+    if (finished === "more") await ctx.scheduler.runAfter(0, internal.chess.runWatchEvals, { id });
+  },
+});
+
+async function evaluate(
+  ctx: ActionCtx,
+  todo: { fen: string; ply: number }[],
+  depth: number,
+  record: (e: Eval) => Promise<boolean>,
+): Promise<"done" | "stopped" | "more"> {
+  const until = Date.now() + REVIEW_SLICE_MS;
+  let engine: Engine | null = null;
+  for (const { fen, ply } of todo) {
+    const known = terminalEval(fen, ply);
+    if (!known) engine ??= await startEngine(await stockfishWasm(ctx));
+    const e = known ?? (await engine!.analyse(fen, ply, depth));
+    if (!(await record(e))) return "stopped";
+    if (Date.now() > until) return "more";
+  }
+  return "done";
+}
 
 export const requestReview = mutation({
   args: { id: v.id("matches") },
@@ -409,7 +509,7 @@ export const reviewWork = internalQuery({
     const row = await reviewOfMatch(ctx, id);
     if (!reviewable(match) || !current(row, attempt)) return null;
     const done = (await evalsOf(ctx, id)).map((e) => e.ply);
-    return { lans: (match.state as ClassicState).moves.map((m) => m.lan), depth: row.depth, done };
+    return { lans: lansOf(match), depth: row.depth, done };
   },
 });
 
@@ -468,19 +568,9 @@ export const runReview = internalAction({
       .map((fen, ply) => ({ fen, ply }))
       .filter(({ ply }) => !done.has(ply));
     try {
-      const until = Date.now() + REVIEW_SLICE_MS;
-      let engine: Awaited<ReturnType<typeof startEngine>> | null = null;
-      for (const { fen, ply } of todo) {
-        const known = terminalEval(fen, ply);
-        if (!known) engine ??= await startEngine(await stockfishWasm(ctx));
-        const e = known ?? (await engine!.analyse(fen, ply, work.depth));
-        if (!(await ctx.runMutation(internal.chess.recordEval, { id, attempt, eval: e }))) return;
-        if (Date.now() > until) {
-          await ctx.scheduler.runAfter(0, internal.chess.runReview, { id, attempt });
-          return;
-        }
-      }
-      await ctx.runMutation(internal.chess.endReview, { id, attempt });
+      const finished = await evaluate(ctx, todo, work.depth, (e) => ctx.runMutation(internal.chess.recordEval, { id, attempt, eval: e }));
+      if (finished === "more") await ctx.scheduler.runAfter(0, internal.chess.runReview, { id, attempt });
+      else if (finished === "done") await ctx.runMutation(internal.chess.endReview, { id, attempt });
     } catch (error) {
       await ctx.runMutation(internal.chess.endReview, { id, attempt, error: error instanceof Error ? error.message : String(error) });
     }

@@ -10,9 +10,11 @@
 
 import type * as auth from "../auth.js";
 import type * as chess from "../chess.js";
+import type * as chess_book from "../chess/book.js";
 import type * as chess_four_board from "../chess/four/board.js";
 import type * as chess_four_classic from "../chess/four/classic.js";
 import type * as chess_modes from "../chess/modes.js";
+import type * as chess_openings from "../chess/openings.js";
 import type * as chess_pgn from "../chess/pgn.js";
 import type * as chess_preview from "../chess/preview.js";
 import type * as chess_realtime from "../chess/realtime.js";
@@ -137,9 +139,11 @@ import type {
 declare const fullApi: ApiFromModules<{
   auth: typeof auth;
   chess: typeof chess;
+  "chess/book": typeof chess_book;
   "chess/four/board": typeof chess_four_board;
   "chess/four/classic": typeof chess_four_classic;
   "chess/modes": typeof chess_modes;
+  "chess/openings": typeof chess_openings;
   "chess/pgn": typeof chess_pgn;
   "chess/preview": typeof chess_preview;
   "chess/realtime": typeof chess_realtime;

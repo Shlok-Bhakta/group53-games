@@ -11,8 +11,16 @@ export type PgnGame = {
   review?: Review;
 };
 
-const NAGS: Partial<Record<Verdict, string>> = { inaccuracy: "$6", mistake: "$2", blunder: "$4" };
-const WORDS: Partial<Record<Verdict, string>> = { inaccuracy: "Inaccuracy", mistake: "Mistake", blunder: "Blunder" };
+const NAGS: Partial<Record<Verdict, string>> = { brilliant: "$3", great: "$1", inaccuracy: "$6", mistake: "$2", miss: "$2", blunder: "$4" };
+const WORDS: Partial<Record<Verdict, string>> = {
+  brilliant: "Brilliant",
+  great: "Great move",
+  inaccuracy: "Inaccuracy",
+  mistake: "Mistake",
+  miss: "Miss",
+  blunder: "Blunder",
+};
+const NAMES_BEST: Verdict[] = ["inaccuracy", "mistake", "miss", "blunder"];
 
 const quoted = (s: string) => s.replaceAll("\\", "/").replaceAll('"', "'");
 
@@ -41,7 +49,8 @@ export function pgnOf(game: PgnGame): string {
     const number = ply % 2 === 0 ? `${ply / 2 + 1}. ` : "";
     const judged = game.review?.moves.find((m) => m.ply === ply);
     const nag = judged && NAGS[judged.verdict] ? ` ${NAGS[judged.verdict]}` : "";
-    const words = judged && WORDS[judged.verdict] ? `${WORDS[judged.verdict]}.${judged.bestSan ? ` ${judged.bestSan} was best.` : ""}` : "";
+    const word = judged && WORDS[judged.verdict];
+    const words = word ? `${word}.${judged.bestSan && NAMES_BEST.includes(judged.verdict) ? ` ${judged.bestSan} was best.` : ""}` : "";
     const comment = [evalTag(game.evals?.get(ply + 1)), words].filter(Boolean).join(" ");
     return `${number}${san}${nag}${comment ? ` {${comment}}` : ""}`;
   });
