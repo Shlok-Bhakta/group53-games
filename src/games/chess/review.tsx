@@ -191,6 +191,7 @@ export function EvalBar({ value, flipped }: { value: Eval | undefined; flipped: 
       aria-valuenow={Math.round(white)}
       aria-valuetext={value ? evalText(value) : "Waiting for Stockfish"}
       data-eval-bar={value ? evalText(value) : ""}
+      data-eval-ply={value?.ply}
       className={cn("relative flex w-5 shrink-0 overflow-hidden rounded-sm", flipped ? "flex-col" : "flex-col-reverse")}
       style={{ backgroundColor: REVIEW_MARKS.black }}
     >
@@ -412,7 +413,11 @@ export function ReviewDock({
           </span>
         )}
       </div>
-      <div role="group" aria-label="Review moves" className="grid grid-cols-[1fr_60px_60px_60px] gap-2.5">
+      <div
+        role="group"
+        aria-label="Review moves"
+        className="grid grid-cols-[1fr_60px_60px_60px] gap-2.5 phone-landscape:grid-cols-[1fr_48px_48px_48px]"
+      >
         <Button variant="card" size="dock" icon={<ArrowLeftIcon weight="bold" />} onClick={onClose}>
           Result
         </Button>
@@ -422,7 +427,7 @@ export function ReviewDock({
           aria-label="Review summary"
           disabled={!review}
           onClick={() => setSummary(true)}
-          className="h-[60px] w-[60px]"
+          className="h-[60px] w-full"
         >
           <ListChecksIcon weight="bold" />
         </Button>
@@ -432,7 +437,7 @@ export function ReviewDock({
           aria-label="Previous mistake"
           disabled={prev === undefined}
           onClick={() => prev !== undefined && history.go(prev + 1)}
-          className="h-[60px] w-[60px]"
+          className="h-[60px] w-full"
         >
           <CaretLeftIcon weight="bold" />
         </Button>
@@ -442,7 +447,7 @@ export function ReviewDock({
           aria-label="Next mistake"
           disabled={next === undefined}
           onClick={() => next !== undefined && history.go(next + 1)}
-          className="h-[60px] w-[60px]"
+          className="h-[60px] w-full"
         >
           <CaretRightIcon weight="bold" />
         </Button>
@@ -451,8 +456,6 @@ export function ReviewDock({
     </section>
   );
 }
-
-const SUMMARY_ROWS = VERDICTS.filter((v) => v !== "forced");
 
 function ReviewSummary({
   open,
@@ -496,7 +499,7 @@ function ReviewSummary({
             {accuracy(review.black.accuracy)}
           </span>
         </div>
-        {SUMMARY_ROWS.map((v) => (
+        {VERDICTS.map((v) => (
           <div key={v} role="row" className="contents" data-summary={v}>
             <span role="rowheader" className="flex items-center gap-2.5">
               <VerdictIcon verdict={v} />

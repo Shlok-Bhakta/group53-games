@@ -428,9 +428,10 @@ export const requestWatchEvals = mutation({
       (job) =>
         job.name === "chess:runWatchEvals" &&
         (job.state.kind === "pending" || job.state.kind === "inProgress") &&
-        (job.args[0] as { id?: string } | undefined)?.id === id,
+        (job.args[0] as { id?: string } | undefined)?.id === id &&
+        (job.args[0] as { ply?: number } | undefined)?.ply === latest,
     );
-    if (!queued) await ctx.scheduler.runAfter(0, internal.chess.runWatchEvals, { id });
+    if (!queued) await ctx.scheduler.runAfter(0, internal.chess.runWatchEvals, { id, ply: latest });
   },
 });
 
@@ -452,14 +453,15 @@ export const recordWatchEval = internalMutation({
       .query("chessEvals")
       .withIndex("by_match_ply", (q) => q.eq("matchId", id).eq("ply", e.ply))
       .first();
-    if (!had) await ctx.db.insert("chessEvals", { matchId: id, ...e });
+    if (had) return false;
+    await ctx.db.insert("chessEvals", { matchId: id, ...e });
     return true;
   },
 });
 
 export const runWatchEvals = internalAction({
-  args: { id: v.id("matches") },
-  handler: async (ctx, { id }) => {
+  args: { id: v.id("matches"), ply: v.number() },
+  handler: async (ctx, { id, ply }) => {
     const work = await ctx.runQuery(internal.chess.watchWork, { id });
     if (!work) return;
     const done = new Set(work.done);
@@ -468,7 +470,7 @@ export const runWatchEvals = internalAction({
       .filter(({ ply }) => !done.has(ply))
       .reverse();
     const finished = await evaluate(ctx, todo, REVIEW_DEPTH, (e) => ctx.runMutation(internal.chess.recordWatchEval, { id, eval: e }));
-    if (finished === "more") await ctx.scheduler.runAfter(0, internal.chess.runWatchEvals, { id });
+    if (finished === "more") await ctx.scheduler.runAfter(0, internal.chess.runWatchEvals, { id, ply });
   },
 });
 

@@ -340,6 +340,14 @@ test.describe("chess", () => {
     expect(pgn).toContain('[Result "0-1"]');
     expect(pgn).toContain('[Annotator "Stockfish 18 lite, depth 16"]');
     expect(pgn).toMatch(/3\. Qh5 \$4 \{\[%eval -\d+\.\d\d\] Blunder\. \S+ was best\.\} Qxh5 \{\[%eval -\d+\.\d\d\]\}/);
+
+    await white.getByRole("button", { name: "Game review" }).click();
+    await white.setViewportSize(LANDSCAPE);
+    await simulateSafeAreas(white, SAFE_LANDSCAPE);
+    await rotate(white, "landscape");
+    await ready(white);
+    await expect(white.getByRole("region", { name: "Game review" })).toBeVisible();
+    await expectFitsScreen(white);
   });
 
   test("classic: choosing a promotion previews it until confirmed", async ({ phones }) => {
@@ -602,6 +610,16 @@ test.describe("chess", () => {
     await expect(c.getByRole("button", { name: "Resign" })).toHaveCount(0);
     await classicMove(g.white, "e2", "e4");
     await expect(c.getByLabel("Moves")).toContainText("e4");
+    const bar = c.getByRole("meter", { name: "Evaluation" });
+    await expect(bar, "the spectator gets Stockfish's eval bar beside the board").toBeVisible();
+    await expect(bar, "Stockfish weighs in on the position after e4").toHaveAttribute("data-eval-ply", "1", { timeout: 30_000 });
+    await expect(bar).toHaveAttribute("data-eval-bar", /^[+−]?\d+\.\d$/);
+    await expect(g.white.getByRole("meter", { name: "Evaluation" }), "players never see the engine mid-game").toHaveCount(0);
+    await expect(g.black.getByRole("meter", { name: "Evaluation" })).toHaveCount(0);
+    const board = (await c.getByRole("grid", { name: "Classic chess board" }).boundingBox())!;
+    const beside = (await bar.boundingBox())!;
+    expect(beside.x + beside.width, "the bar sits left of the board").toBeLessThanOrEqual(board.x);
+    expect(Math.abs(beside.height - board.height), "the bar is as tall as the board").toBeLessThan(2);
   });
 
   test("landscape: classic, 4-player and real-time boards fill the height with everything else beside them", async ({ phones }) => {

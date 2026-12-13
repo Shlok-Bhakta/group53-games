@@ -91,6 +91,7 @@ describe("judging moves", () => {
     const r = reviewOf(FOOLS_MATE, evals, 2);
     expect(r.moves.map((m) => m.verdict)).toEqual(["book", "book", "blunder", "best"]);
     expect(r.white.counts.book).toBe(1);
+    expect(reviewOf(FOOLS_MATE, evals, 4).moves[2].verdict, "a blunder is never hidden as book").toBe("blunder");
   });
 
   test("a half-done review judges only the moves it has both ends of", () => {
@@ -174,7 +175,7 @@ describe("judging moves", () => {
 });
 
 describe("openings", () => {
-  test("the deepest named position names the game, and every move up to it is book", () => {
+  test("the deepest named position names the game, and book runs while named positions come at most two plies apart", () => {
     const najdorf = "e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 a7a6 c1e3 e7e5 d4b3 h7h6 a2a3".split(" ");
     expect(openingOf(najdorf)).toEqual({
       book: 11,
@@ -191,6 +192,10 @@ describe("openings", () => {
     expect(openingOf(["g1f3", "d7d5", "d2d4"]).opening?.name).toBe(openingOf(["d2d4", "d7d5", "g1f3"]).opening?.name);
     const ruy = openingOf("e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 a2a3 h7h6 h2h3".split(" "));
     expect(ruy).toMatchObject({ book: 6, opening: { name: "Ruy Lopez: Morphy Defense", eco: "C70" } });
+    expect(openingOf("e2e4 d7d5 e4d5 d8d5 d1h5".split(" ")).book, "exd5 isn't named, but Qxd5 is").toBe(4);
+    const retreats = openingOf("g1f3 g8f6 f3g1 f6g8 e2e4 e7e5 g1f3 b8c6 f1b5".split(" "));
+    expect(retreats.book, "knights going home aren't book").toBe(2);
+    expect(retreats.opening?.name).toBe("Ruy Lopez");
     expect(openingOf([])).toEqual({ book: 0, opening: null });
   });
 
@@ -349,7 +354,7 @@ describe("the review on the server", () => {
       status: "running",
       depth: 16,
       evals: [],
-      book: 4,
+      book: 1,
       opening: { name: "Barnes Opening: Fool's Mate" },
     });
 
@@ -395,6 +400,10 @@ describe("the review on the server", () => {
     expect(await watchJobs()).toHaveLength(1);
 
     await t.mutation(internal.chess.recordWatchEval, { id: g.id, eval: { ply: 2, cp: 30, best: "g1f3", pv: ["g1f3", "b8c6"] } });
+    expect(
+      await t.mutation(internal.chess.recordWatchEval, { id: g.id, eval: { ply: 2, cp: 99 } }),
+      "a job that reaches a position another job did stops there",
+    ).toBe(false);
     expect(await fan.as.query(api.chess.watchEvals, { id: g.id })).toEqual([{ ply: 2, cp: 30 }]);
     await t.run(async (ctx) => {
       for (const job of await ctx.db.system.query("_scheduled_functions").collect())
@@ -402,6 +411,16 @@ describe("the review on the server", () => {
     });
     await fan.as.mutation(api.chess.requestWatchEvals, { id: g.id });
     expect(await watchJobs(), "the newest position already has its eval").toEqual([]);
+
+    await g.white.as.mutation(api.chess.move, { id: g.id, from: "g1", to: "f3" });
+    await fan.as.mutation(api.chess.requestWatchEvals, { id: g.id });
+    await g.black.as.mutation(api.chess.move, { id: g.id, from: "b8", to: "c6" });
+    await fan.as.mutation(api.chess.requestWatchEvals, { id: g.id });
+    await fan.as.mutation(api.chess.requestWatchEvals, { id: g.id });
+    expect(
+      (await watchJobs()).map((j) => j.args[0].ply),
+      "a move landing mid-analysis gets its own job",
+    ).toEqual([3, 4]);
 
     await g.black.as.mutation(api.matches.resign, { id: g.id });
     expect(await fan.as.query(api.chess.watchEvals, { id: g.id })).toBeNull();

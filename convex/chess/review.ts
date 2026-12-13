@@ -144,9 +144,9 @@ export type Judged = {
 };
 
 export function judge(m: Judged): Verdict {
-  if (m.book) return "book";
-  if (new Chess(m.fen).moves().length === 1) return "forced";
   const loss = Math.max(0, m.before - m.after);
+  if (m.book && loss < 10) return "book";
+  if (new Chess(m.fen).moves().length === 1) return "forced";
   const base = m.lan === m.best ? "best" : byLoss(loss);
   if (base === "best" || base === "excellent") {
     if (m.after >= 50 && m.before < 90 && isSacrifice(m.fen, m.lan)) return "brilliant";
