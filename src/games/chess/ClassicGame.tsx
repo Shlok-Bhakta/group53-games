@@ -16,8 +16,18 @@ import { CopyPgn, PgnMenu } from "./pgn";
 import { ConfirmMove, draftTargets, realSquare, useMoveDraft, useSendMove, type Dock } from "./dock";
 import { BackToNow, MoveChip, MoveLine, useHistory, type History } from "./history";
 import { BesideTheBoard, usePhoneLandscape } from "./landscape";
-import { capturesAt, type Verdict } from "../../../convex/chess/review";
-import { BestMoveArrow, ClassicSide, ReviewButton, ReviewDock, SquareVerdict, VerdictMark, useReview } from "./review";
+import { capturesAt, latestEval, type Verdict } from "../../../convex/chess/review";
+import {
+  BestMoveArrow,
+  ClassicSide,
+  EvalBar,
+  ReviewButton,
+  ReviewDock,
+  SquareVerdict,
+  VerdictMark,
+  useReview,
+  useWatchEvals,
+} from "./review";
 
 type Kind = BoardPiece["kind"];
 
@@ -104,6 +114,7 @@ export function ClassicGame({
   const lans = useMemo(() => state.moves.map((m) => m.lan), [state.moves]);
   const sans = useMemo(() => state.moves.map((m) => m.san), [state.moves]);
   const chessReview = useReview(match);
+  const watchEvals = useWatchEvals(match, meId);
   const [reviewing, setReviewing] = useState<string | null>(null);
   const inReview = reviewing === match._id && match.status === "finished";
   const captured = useMemo(() => capturesAt(lans, history.at), [lans, history.at]);
@@ -159,6 +170,7 @@ export function ClassicGame({
   const king = display.inCheck() ? kingSquare(display, display.turn()) : null;
   const view = useMemo(() => viewFor("two", myColor), [myColor]);
   const landscape = usePhoneLandscape();
+  const barEvals = inReview ? (chessReview?.evals ?? null) : watchEvals;
 
   const onMove = (at: Sq, to: Sq) => {
     const from = realSquare(shown, at);
@@ -182,6 +194,28 @@ export function ClassicGame({
         </div>
       </>
     ) : null;
+
+  const boardBlock = (
+    <>
+      <Board
+        label="Classic chess board"
+        pieces={pieces}
+        view={view}
+        canSelect={(sq) => pickable && mineIn(display, sq) && mineIn(chess, realSquare(shown, sq))}
+        selected={past ? null : selected}
+        targets={past ? [] : targets}
+        onSelect={setSelected}
+        onMove={onMove}
+        lastMove={lastMove}
+        check={king ? [king] : []}
+        disabled={!pickable || !!past}
+      >
+        <BestMoveArrow move={reviewed} view={view} />
+        <SquareVerdict move={reviewed} square={lastLan?.slice(2, 4)} view={view} />
+      </Board>
+      <BackToNow history={history} />
+    </>
+  );
 
   return (
     <ClassicSide value={side}>
@@ -211,25 +245,14 @@ export function ClassicGame({
         }
       >
         {!landscape && above}
-        <div className="relative phone-landscape:square-fit">
-          <Board
-            label="Classic chess board"
-            pieces={pieces}
-            view={view}
-            canSelect={(sq) => pickable && mineIn(display, sq) && mineIn(chess, realSquare(shown, sq))}
-            selected={past ? null : selected}
-            targets={past ? [] : targets}
-            onSelect={setSelected}
-            onMove={onMove}
-            lastMove={lastMove}
-            check={king ? [king] : []}
-            disabled={!pickable || !!past}
-          >
-            <BestMoveArrow move={reviewed} view={view} />
-            <SquareVerdict move={reviewed} square={lastLan?.slice(2, 4)} view={view} />
-          </Board>
-          <BackToNow history={history} />
-        </div>
+        {barEvals ? (
+          <div className="flex w-full gap-1.5 phone-landscape:justify-center">
+            <EvalBar value={latestEval(barEvals, history.at)} flipped={myColor === "b"} />
+            <div className="relative min-w-0 flex-1 phone-landscape:flex-none phone-landscape:square-fit">{boardBlock}</div>
+          </div>
+        ) : (
+          <div className="relative phone-landscape:square-fit">{boardBlock}</div>
+        )}
         {!landscape && below}
         {!landscape && moveList}
         <Sheet open={!!draft?.choosing && myTurn} onClose={() => setDraft(null)} title="Promote to">
