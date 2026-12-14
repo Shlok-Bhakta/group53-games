@@ -1333,6 +1333,7 @@ export function stepBall(sim: Sim, world: World, dt = DT) {
   if (sim.rollT > 30) {
     sim.vx = sim.vy = 0;
     if (through && !(landable(world, sim) && clearOfBumpers(sim, c))) return unghost(sim);
+    if (through) sim.shot = null;
     sim.rest = { x: sim.x, y: sim.y };
     setMode(sim, "aim");
   }
@@ -1472,11 +1473,11 @@ export function dartPath(world: World, from: Vec, dir: Vec, range: number): Vec[
   return pts;
 }
 
-export function usable(b: Sim & { turnShots?: number }, p: Power, turns: boolean, onTurn: boolean) {
+export function usable(b: Sim & { turnShots?: number; ended?: boolean }, p: Power, turns: boolean, onTurn: boolean) {
   const ph = PHASES[p];
   if (!ph) return false;
   if (ph === "any") return b.mode === "aim" || b.mode === "roll";
-  if (turns && !onTurn) return false;
+  if ((turns && !onTurn) || b.ended) return false;
   const shot = (b.turnShots ?? 0) > 0;
   if (b.mode === "roll") return ph === "rolling" && b.z <= 0;
   if (b.mode === "sunk") return turns && ph === "both" && p !== "teleport" && p !== "pickpocket";

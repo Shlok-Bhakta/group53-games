@@ -81,6 +81,7 @@ const toCmd = (r: Doc<"golfCommands">): Cmd => ({
   x: r.x,
   y: r.y,
   ...(r.bag ? { bag: r.bag as Power[] } : {}),
+  ...(r.item ? { item: r.item as Power } : {}),
 });
 
 const tickMs = (w: Doc<"golfWorlds">) => (w.matchId ? TICK_MS / 2 : TICK_MS);
@@ -295,8 +296,9 @@ export const act = mutation({
     i: v.optional(v.number()),
     x: v.optional(v.number()),
     y: v.optional(v.number()),
+    item: v.optional(v.string()),
   },
-  handler: async (ctx, { worldId, kind, clientTick, seq, a, p, i, x, y }) => {
+  handler: async (ctx, { worldId, kind, clientTick, seq, a, p, i, x, y, item }) => {
     const userId = await requireUser(ctx);
     const w = await ctx.db.get(worldId);
     if (!w) throw new Error("That world's gone.");
@@ -326,6 +328,7 @@ export const act = mutation({
       i: i === undefined ? undefined : Math.floor(i),
       x,
       y,
+      item,
     });
     await wake(ctx, w);
     return tick;
@@ -608,7 +611,10 @@ export const turnGrace = internalMutation({
     const now = Date.now();
     const s = await stateNow(ctx, w, course, unpack(snap.state as Packed), now);
     const b = s.balls.find((o) => o.id === match.turn);
-    if (b && (!(b.turnShots ?? 0) || !quiet(s, course))) return;
+    if (b && (!(b.turnShots ?? 0) || !quiet(s, course))) {
+      await ctx.db.patch(match._id, { state: { ...st, graceAt: undefined } });
+      return;
+    }
     await knockPushes(ctx, match, st, s);
     await giveTurn(ctx, w, match, st, course, s, now);
   },

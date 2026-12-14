@@ -77,6 +77,7 @@ export type Cmd = {
   x?: number;
   y?: number;
   bag?: Power[];
+  item?: Power;
 };
 
 export type Mine = { x: number; y: number; live: boolean; fixed: boolean; back: number; laid?: boolean; by?: string; rounds?: number };
@@ -508,7 +509,7 @@ function useItem(s: WorldState, c: Course, b: Ball, cmd: Cmd, w: World) {
   const i = cmd.i ?? -1,
     item = b.bag[i];
   const turns = !!s.rules?.turns;
-  if (!item || !usable(b, item, turns, s.turn === b.id) || (b.ended && item !== "shield")) return;
+  if (!item || (cmd.item && cmd.item !== item) || !usable(b, item, turns, s.turn === b.id)) return;
   const t = T(s);
   const fizzle = (o: Vec) => s.events.push({ tick: s.tick, id: b.id, ev: { type: "fizzle", x: o.x, y: o.y, power: 1 } });
   if (cmd.kind === "use") {

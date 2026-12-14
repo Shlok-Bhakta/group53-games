@@ -296,7 +296,8 @@ export default function GolfWorld({ course: COURSE, hole, round }: { course: Cou
       aim.current = null;
     }
     if (g?.kind === "target" && g.id === e.pointerId && targetRef.current && targetAt.current) {
-      if (mine()?.bag[targetRef.current.i] === targetRef.current.kind) send("fire", { i: targetRef.current.i, ...targetAt.current });
+      if (mine()?.bag[targetRef.current.i] === targetRef.current.kind)
+        send("fire", { i: targetRef.current.i, item: targetRef.current.kind, ...targetAt.current });
       if (targetRef.current.kind === "mine") sound.knock(0.5);
       targetAt.current = null;
       setTarget(null);
@@ -335,7 +336,7 @@ export default function GolfWorld({ course: COURSE, hole, round }: { course: Cou
     };
   }, []);
 
-  const aimingWith = target && hud.bag[target.i] === target.kind ? target : null;
+  const aimingWith = target && hud.bag[target.i] === target.kind && hud.can[target.i] ? target : null;
   targetRef.current = aimingWith;
   const ending = useRef(false);
   ending.current = hud.endTurn;
@@ -359,7 +360,7 @@ export default function GolfWorld({ course: COURSE, hole, round }: { course: Cou
       return;
     }
     if (INSTANT.includes(p)) sound.pickup();
-    send("use", { i });
+    send("use", { i, item: p });
   };
   const others = playing.filter((p) => p._id !== meId);
 

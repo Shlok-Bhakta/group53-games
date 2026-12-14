@@ -125,6 +125,13 @@ describe("turn phases", () => {
     expect(a.bag).toEqual(["shove"]);
   });
 
+  test("a command naming a different item than its slot holds does nothing", () => {
+    const s = game(["a", "b"], LIVE);
+    ball(s, "a").bag = ["mine", "laser"];
+    run(s, 0.1, [cmd(s.tick, "a", "fire", { i: 0, item: "laser", x: 20, y: 20 })]);
+    expect(ball(s, "a").bag).toEqual(["mine", "laser"]);
+  });
+
   test("Mulligan only works after the shot, and gives the shot back", () => {
     const s = game(["a", "b"]);
     turn(s, "a");

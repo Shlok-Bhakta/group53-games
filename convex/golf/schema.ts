@@ -40,6 +40,7 @@ export const golfTables = {
     x: v.optional(v.number()),
     y: v.optional(v.number()),
     bag: v.optional(v.array(v.string())),
+    item: v.optional(v.string()),
   }).index("by_world_tick", ["worldId", "tick"]),
   golfSnapshots: defineTable({ worldId: v.id("golfWorlds"), tick: v.number(), state: v.any() }).index("by_world", ["worldId"]),
   golfStarts: defineTable({ worldId: v.id("golfWorlds"), state: v.any() }).index("by_world", ["worldId"]),
