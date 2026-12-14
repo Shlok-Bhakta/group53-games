@@ -1,9 +1,11 @@
 import {
+  activeWind,
   BALL_R,
   CUP_R,
   CUP_SAFE_R,
   CHECK_R,
   LASER_R,
+  PAD_SAFE_R,
   inPoly,
   newSim,
   poseOf,
@@ -374,12 +376,21 @@ function drawMover(ctx: Ctx, m: Mover, t: number) {
   }
 }
 
-function drawPatch(ctx: Ctx, p: Patch, now: number) {
+function drawPatch(ctx: Ctx, p: Patch, now: number, t: number) {
   const left = p.until - now;
-  if (left <= 0) return;
+  if (left <= 0 || p.kind === "wind") return;
   const base = ctx.globalAlpha;
   ctx.globalAlpha = base * Math.min(1, left / 2);
-  if (p.kind === "ice") {
+  if (p.kind === "pad" && p.dir) {
+    const { x: dx, y: dy } = p.dir,
+      r = p.r;
+    const corner = (a: number, b: number) => ({ x: p.x + dx * a - dy * b, y: p.y + dy * a + dx * b });
+    drawPad(ctx, [corner(-r, -r * 0.8), corner(r, -r * 0.8), corner(r, r * 0.8), corner(-r, r * 0.8)], p.dir, "boost", t);
+    drawUses(ctx, p, t);
+  } else if (p.kind === "bumper") {
+    drawBumper(ctx, { x: p.x, y: p.y }, p.r);
+    drawUses(ctx, p, t);
+  } else if (p.kind === "ice") {
     const pts = Array.from({ length: 20 }, (_, i) => {
       const a = (i / 20) * Math.PI * 2;
       const w = 1 + Math.sin(a * 5 + p.x) * 0.06;
@@ -401,6 +412,16 @@ function drawPatch(ctx: Ctx, p: Patch, now: number) {
     ctx.fill();
   }
   ctx.globalAlpha = base;
+}
+
+function drawUses(ctx: Ctx, p: Patch, t: number) {
+  const n = p.uses ?? 0;
+  ctx.fillStyle = C.ink;
+  for (let k = 0; k < n; k++) {
+    const a = -Math.PI / 2 + (k - (n - 1) / 2) * 0.5 + Math.sin(t * 2) * 0.02;
+    circ(ctx, p.x + Math.cos(a) * (p.r + 0.35), p.y + Math.sin(a) * (p.r + 0.35), 0.13);
+    ctx.fill();
+  }
 }
 
 function drawMissile(ctx: Ctx, m: { x: number; y: number; vx: number; vy: number }) {
@@ -500,6 +521,14 @@ function drawStatus(ctx: Ctx, b: Sim, at: Vec, t: number) {
     ctx.lineTo(at.x - r * 0.6, at.y - r * 1.1);
     ctx.strokeStyle = FX.iceGlint;
     ctx.stroke();
+  }
+  if (b.chill) {
+    circ(ctx, at.x, at.y, r * 1.45);
+    ctx.strokeStyle = FX.iceCubeEdge;
+    ctx.lineWidth = 0.1;
+    ctx.setLineDash([0.18, 0.14]);
+    ctx.stroke();
+    ctx.setLineDash([]);
   }
   if (now < b.stunUntil) {
     ctx.fillStyle = C.stun;
@@ -1053,8 +1082,8 @@ function drawCheckpoint(ctx: Ctx, at: Vec, lit: boolean, t: number) {
   ctx.fill();
 }
 
-function drawSafeRing(ctx: Ctx, at: Vec) {
-  circ(ctx, at.x, at.y, CUP_SAFE_R);
+function drawSafeRing(ctx: Ctx, at: Vec, r = CUP_SAFE_R) {
+  circ(ctx, at.x, at.y, r);
   ctx.lineWidth = 0.08;
   ctx.setLineDash([0.3, 0.3]);
   ctx.strokeStyle = FX.safeRing;
@@ -1122,7 +1151,7 @@ export type Frame = {
   ball?: Vec;
   trailAlpha?: number;
   aim: { angle: number; power: number; line: Vec[]; from?: Vec; to?: Vec } | null;
-  target?: { kind: "line" | "area"; at: Vec | null; range?: number; r?: number } | null;
+  target?: { kind: "line" | "area" | "dart"; at: Vec | null; range?: number; r?: number; path?: Vec[] } | null;
   inset?: { top: number; bottom: number; left: number; right: number };
   others?: Other[];
   myColor?: string;
@@ -1229,7 +1258,7 @@ function drawScene(ctx: Ctx, f: Frame) {
     drawPortal(ctx, p.a, t);
     drawPortal(ctx, p.b, t);
   }
-  for (const p of sim.patches ?? []) drawPatch(ctx, p, sim.t);
+  for (const p of sim.patches ?? []) drawPatch(ctx, p, sim.t, t);
   for (const m of sim.mines) if (m.live) drawMine(ctx, m, t);
   ctx.fillStyle = FX.teeMark;
   const teeSpots = [c.tee, ...(c.tees ?? [])];
@@ -1250,6 +1279,7 @@ function drawScene(ctx: Ctx, f: Frame) {
   }
   (c.checkpoints ?? []).forEach((k, i) => drawCheckpoint(ctx, k, i <= (sim.cp ?? -1), t));
   if (sim.home) for (const k of allCups(c)) drawSafeRing(ctx, k);
+  if (sim.era === 2 && sim.home) drawSafeRing(ctx, sim.home, PAD_SAFE_R);
   for (const k of allCups(c)) drawCup(ctx, k, CUP_R * (k === nearestCup(c, sim) ? sim.cupScale : 1));
   drawFx(ctx, f.fx, t, true);
   ctx.save();
@@ -1275,7 +1305,8 @@ function drawScene(ctx: Ctx, f: Frame) {
   for (const pr of c.props) if (pr.solid) drawProp(ctx, pr);
   for (const m of c.movers) drawMover(ctx, m, sim.t);
   for (const z of c.zones) if (z.kind === "wind") drawWind(ctx, z.poly, z.dir, z.strength, t, sim.t);
-  if (c.wind) {
+  const wind = activeWind(sim, c);
+  if (wind) {
     const { x0, y0, x1, y1 } = view;
     drawWind(
       ctx,
@@ -1285,11 +1316,11 @@ function drawScene(ctx: Ctx, f: Frame) {
         { x: x1, y: y1 },
         { x: x0, y: y1 },
       ],
-      c.wind.dir,
-      c.wind.strength,
+      wind.dir,
+      wind.strength,
       t,
       sim.t,
-      BREEZE.faint + c.wind.strength * BREEZE.perStrength,
+      BREEZE.faint + wind.strength * BREEZE.perStrength,
     );
   }
   ctx.globalAlpha = 1;
@@ -1462,7 +1493,10 @@ function drawScene(ctx: Ctx, f: Frame) {
     ctx.strokeStyle = C.ink;
     ctx.lineWidth = 0.14;
     ctx.setLineDash([0.4, 0.3]);
-    if (kind === "line") {
+    if (kind === "dart" && f.target.path) {
+      path(ctx, f.target.path, false);
+      ctx.stroke();
+    } else if (kind === "line") {
       const dx = at.x - sim.x,
         dy = at.y - sim.y,
         d = Math.hypot(dx, dy) || 1;

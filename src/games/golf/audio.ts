@@ -226,6 +226,13 @@ export function pickup() {
   [587.33, 739.99, 880].forEach((f, i) => tone(c, t + i * 0.06, f, 0.35, 0.11, undefined, 0.9, 0.008));
 }
 
+export function legendary() {
+  const c = live();
+  if (!c) return;
+  const t = now(c);
+  [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone(c, t + 0.18 + i * 0.07, f, 0.5, 0.1, undefined, 0.9, 0.01));
+}
+
 export function brake() {
   const c = live();
   if (!c) return;

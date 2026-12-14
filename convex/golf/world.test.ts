@@ -8,7 +8,7 @@ import {
   HAZARDS,
   ICE_S,
   poseOf,
-  POWERS,
+  LEGACY_POWERS,
   rng,
   SOLO_POWERS,
   standable,
@@ -289,11 +289,11 @@ const cmd = (tick: number, by: string, kind: Cmd["kind"], extra: Partial<Cmd> = 
 describe("the item pool", () => {
   const RETIRED: Power[] = ["coffee", "cart", "smoke", "horn", "flash", "elephant"];
 
-  test("boxes give twenty items, and none of the ones that were cut", () => {
-    expect(POWERS).toHaveLength(20);
-    for (const p of RETIRED) expect(POWERS).not.toContain(p);
-    expect(new Set(POWERS).size).toBe(POWERS.length);
-    for (const p of SOLO_POWERS) expect(POWERS).toContain(p);
+  test("old holes' boxes give the twenty items they always did, and none of the ones that were cut", () => {
+    expect(LEGACY_POWERS).toHaveLength(20);
+    for (const p of RETIRED) expect(LEGACY_POWERS).not.toContain(p);
+    expect(new Set(LEGACY_POWERS).size).toBe(LEGACY_POWERS.length);
+    for (const p of SOLO_POWERS) expect(LEGACY_POWERS).toContain(p);
   });
 
   const drawn = (lucky: boolean) => {

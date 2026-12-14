@@ -4,7 +4,7 @@ import { ANY_PORT, DESERT, TERRAIN_NAMES, geometryOf, pips } from "../../../conv
 import type { HexState } from "../../../convex/hexhaven/engine";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { useHold } from "./hold";
+import { useHold } from "@/components/game/hold";
 import type { Topic } from "./InfoSheet";
 import { PALETTE, RESOURCE_INK, TERRAIN, TERRAIN_DEEP } from "./palette";
 

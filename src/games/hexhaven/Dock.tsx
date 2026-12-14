@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 import { Sheet } from "@/components/ui/sheet";
 import type { Pick } from "./Board";
 import { cantPlay } from "./CardsSheet";
-import { useHold } from "./hold";
+import { useHold } from "@/components/game/hold";
 import type { Topic } from "./InfoSheet";
 import { Cost, Counts, HandRow, PIECE_NAME, useHexMove } from "./parts";
 import { offersFor } from "./TradeSheet";

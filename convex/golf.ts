@@ -9,7 +9,9 @@ import { SANDBOX } from "./golf/sandbox";
 import type { Course, Power } from "./golf/engine";
 import {
   advance,
+  afterPhase,
   applyCmd,
+  GRACE_MS,
   carryOf,
   cmdOrder,
   newWorld,
@@ -277,7 +279,15 @@ async function recordScore(ctx: MutationCtx, hole: string, userId: Id<"users">, 
 export const act = mutation({
   args: {
     worldId: v.id("golfWorlds"),
-    kind: v.union(v.literal("shot"), v.literal("use"), v.literal("fire"), v.literal("hop"), v.literal("brake"), v.literal("reset")),
+    kind: v.union(
+      v.literal("shot"),
+      v.literal("use"),
+      v.literal("fire"),
+      v.literal("hop"),
+      v.literal("brake"),
+      v.literal("reset"),
+      v.literal("end"),
+    ),
     clientTick: v.number(),
     seq: v.number(),
     a: v.optional(v.number()),
@@ -300,7 +310,8 @@ export const act = mutation({
       const seat = seatOf(match, userId);
       if (seat < 0 || st.out.includes(seat)) throw new Error("You're not playing in this game.");
       if (kind === "reset") throw new Error("There's no starting again in a game.");
-      if (isTurns(match) && kind !== "hop" && kind !== "brake" && match.turn !== userId) throw new Error("It's not your turn.");
+      if (isTurns(match) && kind !== "hop" && kind !== "brake" && kind !== "use" && match.turn !== userId)
+        throw new Error("It's not your turn.");
       tick = Math.max(tick, st.turnTick + 1);
       if (st.idle[seat] > 0) await ctx.db.patch(match._id, { state: { ...st, idle: st.idle.map((n, k) => (k === seat ? 0 : n)) } });
     }
@@ -393,7 +404,16 @@ async function roundTick(ctx: MutationCtx, w: Doc<"golfWorlds">, course: Course,
   if (!isTurns(match)) return false;
   const s = await stateNow(ctx, w, course, settled, now);
   const turnBall = s.balls.find((b) => b.id === match.turn);
-  const over = !turnBall || ((turnBall.turnShots ?? 0) > 0 && quiet(s, course));
+  const settledTurn = !!turnBall && (turnBall.turnShots ?? 0) > 0 && quiet(s, course);
+  const present = st.idle[match.players.findIndex((p) => p.userId === match.turn)] === 0;
+  if (settledTurn && present && afterPhase(s, turnBall)) {
+    if (!st.graceAt) {
+      await ctx.db.patch(match._id, { state: { ...st, graceAt: now + GRACE_MS } });
+      await ctx.scheduler.runAfter(GRACE_MS, internal.golf.turnGrace, { id: match._id, turnTick: st.turnTick });
+    }
+    return false;
+  }
+  const over = !turnBall || settledTurn;
   if (!over || !match.turn) return false;
   await knockPushes(ctx, match, st, s);
   await giveTurn(ctx, w, match, st, course, s, now);
@@ -439,6 +459,8 @@ async function giveTurn(
   const field = distanceField(course, worldOf(course));
   const next = nextUp(s, field, seatOfId, st.order) as Id<"users"> | null;
   if (!next) {
+    if (match.turn && s.balls.some((b) => b.mode === "sunk"))
+      await insertCmd(ctx, w, { tick: Math.max(s.tick, tickAt(w, now)), by: match.turn, kind: "turn" });
     if (match.turn) await ctx.db.patch(match._id, { turn: undefined });
     return;
   }
@@ -450,7 +472,7 @@ async function giveTurn(
   const shotTime = settingsOf(match.mode, match.settings).shotTime ?? 0;
   const away = st.idle[seatOfId(next)] >= IDLE_OUT && !(await onGame(ctx, next, match));
   const { match: after } = await passTurn(ctx, match, {
-    state: { ...st, turnTick: tick, spots },
+    state: { ...st, turnTick: tick, spots, graceAt: undefined },
     turn: next,
     by: null,
     push: away
@@ -569,6 +591,24 @@ export const shotTimeout = internalMutation({
   },
 });
 const RETRY_MS = 10 * 60_000;
+
+export const turnGrace = internalMutation({
+  args: { id: v.id("matches"), turnTick: v.number() },
+  handler: async (ctx, { id, turnTick }) => {
+    const match = await ctx.db.get(id);
+    const st = match?.state as GolfState | undefined;
+    if (!match || match.status !== "active" || !st || !match.turn || st.turnTick !== turnTick || !st.worldId) return;
+    const w = await ctx.db.get(st.worldId as Id<"golfWorlds">);
+    const course = w ? await courseFor(ctx, w) : null;
+    if (!w || !course) return;
+    const snap = await snapshotOf(ctx, w._id);
+    if (!snap) return;
+    const now = Date.now();
+    const s = await stateNow(ctx, w, course, unpack(snap.state as Packed), now);
+    await knockPushes(ctx, match, st, s);
+    await giveTurn(ctx, w, match, st, course, s, now);
+  },
+});
 const CADDIE_SINK = 4;
 
 export const here = mutation({
@@ -676,7 +716,11 @@ async function startHole(ctx: MutationCtx, match: Doc<"matches">, n: number) {
   const sofar = totals(st, match.players.length);
   const lead = Math.min(...activeSeats(st, match.players.length).map((seat) => sofar[seat]));
   const behind = match.players.filter((_, seat) => !st.out.includes(seat) && sofar[seat] - lead >= TRAILING).map((p) => p.userId as string);
+  const worst = Math.max(...activeSeats(st, match.players.length).map((seat) => sofar[seat]));
+  const last = behind.find((id) => sofar[match.players.findIndex((p) => p.userId === id)] === worst);
   const rules: Rules = {
+    v: 2,
+    ...(last ? { last } : {}),
     cap: capOf(course.par),
     turns,
     knockFree: true,

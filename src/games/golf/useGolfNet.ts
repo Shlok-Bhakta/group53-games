@@ -9,7 +9,7 @@ import { useServerClock } from "@/lib/serverClock";
 
 type Vec = { x: number; y: number };
 const SEQ_SPAN = 1_000_000_000;
-export type CmdKind = "shot" | "use" | "fire" | "hop" | "brake" | "reset";
+export type CmdKind = "shot" | "use" | "fire" | "hop" | "brake" | "reset" | "end";
 export type CmdArgs = { a?: number; p?: number; i?: number; x?: number; y?: number };
 
 export type Net = {

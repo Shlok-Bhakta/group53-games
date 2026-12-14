@@ -144,6 +144,8 @@ export const FX = {
 
 export const LAST_BALL_COLOR = "#f4f1e8";
 
+export const RARITY_COLORS = ["#a3a7ad", "#4f8ff7", "#a866f2", "#f2b630"] as const;
+
 export const ART = {
   nextShot: "rgba(251,249,243,0.85)",
   streak: "rgba(251,249,243,0.35)",

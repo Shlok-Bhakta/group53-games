@@ -34,6 +34,18 @@ async function teedUp(page: Page) {
     .toBe("aim");
 }
 const meOn = (page: Page) => page.evaluate(() => (window as unknown as { __golf?: { me(): string } }).__golf?.me());
+async function handsOver(page: Page, id: string, moves: number) {
+  const end = page.getByRole("button", { name: "End turn" });
+  await expect
+    .poll(
+      async () => {
+        if (await end.isVisible()) await end.click();
+        return (await getMatch(id)).moveCount;
+      },
+      { timeout: 30_000, message: "the turn moves on" },
+    )
+    .toBeGreaterThan(moves);
+}
 
 async function twoPhones(phones: Phones) {
   const [a, b] = await Promise.all([createPlayer("Shlok"), createPlayer("Chris")]);
@@ -441,9 +453,10 @@ test("a turn-based game: the lobby, then one shot at a time, and the card", asyn
   const ring = theirs.getByRole("button", { name: "Scorecard" }).locator(".pa[data-seat]");
   await expect(ring).toHaveCount(1);
   expect(await ring.evaluate((el) => el.parentElement?.getAttribute("aria-label"))).toBe("Scorecard");
+  const first = (await getMatch(id)).moveCount;
   await shoot(mine, -Math.PI / 2, 0.2);
+  await handsOver(mine, id, first);
   await expect(theirs.getByLabel(/hole 1 of 3/)).toHaveAttribute("data-turn", "mine", { timeout: 20_000 });
-  await expect(mine.getByLabel(/hole 1 of 3/)).toHaveAttribute("data-turn", "theirs");
   const strip = (b: BallView[]) => b.map(({ t: _t, ...x }) => x).sort((p, q) => p.id.localeCompare(q.id));
   await expect
     .poll(async () => JSON.stringify(strip(await balls(theirs))) === JSON.stringify(strip(await balls(mine))), { timeout: 10_000 })
@@ -452,6 +465,41 @@ test("a turn-based game: the lobby, then one shot at a time, and the card", asyn
   await expect(mine.getByRole("region", { name: "Scorecard" })).toBeVisible();
   await expect(mine.getByRole("region", { name: "Scorecard" })).toContainText("Hello");
   await expect(mine.getByRole("region", { name: "Scorecard" })).toContainText("Elbow");
+});
+
+test("items in a turn: hold one to read it, the Electromagnet off your turn, and End turn", async ({ phones }) => {
+  test.setTimeout(120_000);
+  const [pa, pb] = await twoPhones(phones);
+  const id = await openLobby(pa, "golf", "turns", { Course: "Bumper Plains", Holes: "3" });
+  await fillLobby(pa, [pb]);
+  for (const p of [pa, pb]) {
+    await expect(p.getByLabel(/hole 1 of 3/)).toBeVisible({ timeout: 20_000 });
+    await expect(p.getByText("Teeing up")).toHaveCount(0, { timeout: 15_000 });
+  }
+  const m = await getMatch(id);
+  const [mine, theirs] = (await meOn(pa)) === (m.turn as string) ? [pa, pb] : [pb, pa];
+  const give = async (page: Page, bag: string[]) =>
+    admin().mutation(anyApi.testing.golfGive, { matchId: id, userId: await meOn(page), bag });
+  await give(mine, ["honey", "rocket"]);
+  await give(theirs, ["shield"]);
+  const shield = theirs.getByRole("button", { name: "Use Electromagnet" });
+  await expect(shield).toBeVisible({ timeout: 20_000 });
+  await shield.click({ delay: 700 });
+  const info = theirs.getByRole("dialog", { name: "Electromagnet" });
+  await expect(info).toContainText("Anything aimed at you bounces back");
+  await expect(info).toContainText("Any time, even on someone else's turn");
+  await expect(shield).toBeVisible();
+  await info.click();
+  await shield.click();
+  await expect(theirs.getByRole("button", { name: "Empty slot" })).toHaveCount(3, { timeout: 15_000 });
+  const rocket = mine.getByRole("button", { name: "Use Rocket Driver" });
+  await expect(rocket).toHaveAttribute("aria-disabled", "false");
+  await shoot(mine, -Math.PI / 2, 0.2);
+  await expect(mine.getByRole("button", { name: "End turn" })).toBeVisible({ timeout: 20_000 });
+  await expect(rocket).toHaveAttribute("aria-disabled", "true");
+  await expect(mine.getByLabel(/hole 1 of 3/)).toHaveAttribute("data-turn", "mine");
+  await mine.getByRole("button", { name: "End turn" }).click();
+  await expect(theirs.getByLabel(/hole 1 of 3/)).toHaveAttribute("data-turn", "mine", { timeout: 20_000 });
 });
 
 test("opening a turn-based game again plays back the shots you missed, then goes live", async ({ phones }) => {
@@ -470,7 +518,9 @@ test("opening a turn-based game again plays back the shots you missed, then goes
   await expect.poll(() => theirs.evaluate((k) => localStorage.getItem(k), `golf-seen:${id}`), { timeout: 15_000 }).not.toBeNull();
   const url = theirs.url();
   await theirs.goto("/");
+  const opening = (await getMatch(id)).moveCount;
   await shoot(mine, -Math.PI / 2, 0.35);
+  await handsOver(mine, id, opening);
   await expect.poll(async () => (await getMatch(id)).turn, { timeout: 30_000 }).not.toBe(m.turn);
   await theirs.goto(url);
   await expect(theirs.getByRole("status").filter({ hasText: "Catching up" })).toBeVisible({ timeout: 20_000 });
@@ -485,8 +535,9 @@ test("opening a turn-based game again plays back the shots you missed, then goes
   await theirs.goto(url);
   await expect(theirs.getByLabel(/hole 1 of 3/)).toHaveAttribute("data-turn", "mine", { timeout: 20_000 });
   await expect(theirs.getByRole("status").filter({ hasText: "Catching up" })).toHaveCount(0);
+  const theirMove = (await getMatch(id)).moveCount;
   await shoot(theirs, -Math.PI / 2, 0.35);
-  await expect(theirs.getByLabel(/hole 1 of 3/)).toHaveAttribute("data-turn", "theirs", { timeout: 30_000 });
+  await handsOver(theirs, id, theirMove);
   const seenNow = () => theirs.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? "null")?.tick ?? -1, `golf-seen:${id}`);
   const after = await seenNow();
   await expect.poll(seenNow, { timeout: 10_000 }).toBeGreaterThan(after);
@@ -494,7 +545,7 @@ test("opening a turn-based game again plays back the shots you missed, then goes
   await expect(mine.getByLabel(/hole 1 of 3/)).toHaveAttribute("data-turn", "mine", { timeout: 30_000 });
   const moves = (await getMatch(id)).moveCount;
   await shoot(mine, -Math.PI / 2, 0.2);
-  await expect.poll(async () => (await getMatch(id)).moveCount, { timeout: 30_000 }).toBeGreaterThan(moves);
+  await handsOver(mine, id, moves);
   await mine.getByRole("button", { name: "Menu" }).click();
   await resign(mine);
   await expect.poll(async () => (await getMatch(id)).status, { timeout: 15_000 }).toBe("finished");

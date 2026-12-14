@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
-import type { Course } from "./engine";
+import type { Course, Power } from "./engine";
 import { bestShot } from "./bot";
 import { courseOf, worldOf } from "./holes";
 import type { GolfState } from "./round";
@@ -300,6 +300,72 @@ describe("a turn-based round", () => {
     const { s } = await worldNow(t, id);
     expect(s.balls.map((b) => b.id)).not.toContain(seats[0].userId);
   });
+});
+
+describe("turn phases", () => {
+  async function give(t: T, id: Id<"matches">, who: Id<"users">, bag: Power[]) {
+    const w = await worldOfMatch(t, id);
+    await t.run(async (ctx) => {
+      const snap = (await ctx.db
+        .query("golfSnapshots")
+        .withIndex("by_world", (q) => q.eq("worldId", w._id))
+        .unique())!;
+      const s = unpack(snap.state as Packed);
+      s.balls.find((b) => b.id === who)!.bag = bag;
+      await ctx.db.patch(snap._id, { state: pack(s) });
+    });
+    return w;
+  }
+  const nowTick = (w: Doc<"golfWorlds">) => Math.floor(((Date.now() - w.startAt) * TPS) / 1000);
+
+  test("holding an attack after the shot keeps the turn until End turn", async () => {
+    const t = setup();
+    const { id, seats } = await game(t, 2, "golf:turns", { course: 1, holes: 3 });
+    const w = await give(t, id, seats[0].userId, ["laser"]);
+    expect((await worldNow(t, id)).s.rules?.v).toBe(2);
+    await seats[0].as.mutation(api.golf.act, { worldId: w._id, kind: "shot", clientTick: nowTick(w), seq: 1, a: -Math.PI / 2, p: 0.1 });
+    await settle(t, id, 12);
+    expect((await get(t, id)).turn).toBe(seats[0].userId);
+    expect((await stateOf(t, id)).graceAt).toBeGreaterThan(Date.now());
+    await seats[0].as.mutation(api.golf.act, { worldId: w._id, kind: "end", clientTick: nowTick(w), seq: 2 });
+    await settle(t, id, 4);
+    expect((await get(t, id)).turn).toBe(seats[1].userId);
+  }, 60_000);
+
+  test("after a minute without End turn, the turn passes anyway", async () => {
+    const t = setup();
+    const { id, seats } = await game(t, 2, "golf:turns", { course: 1, holes: 3 });
+    const w = await give(t, id, seats[0].userId, ["shove"]);
+    await seats[0].as.mutation(api.golf.act, { worldId: w._id, kind: "shot", clientTick: nowTick(w), seq: 1, a: -Math.PI / 2, p: 0.1 });
+    await settle(t, id, 12);
+    expect((await get(t, id)).turn).toBe(seats[0].userId);
+    vi.advanceTimersByTime(60_000);
+    await t.mutation(internal.golf.turnGrace, { id, turnTick: (await stateOf(t, id)).turnTick });
+    expect((await get(t, id)).turn).toBe(seats[1].userId);
+  }, 60_000);
+
+  test("with nothing to use after the shot, the turn passes straight away", async () => {
+    const t = setup();
+    const { id, seats } = await game(t, 2, "golf:turns", { course: 1, holes: 3 });
+    const w = await give(t, id, seats[0].userId, ["rocket"]);
+    await seats[0].as.mutation(api.golf.act, { worldId: w._id, kind: "shot", clientTick: nowTick(w), seq: 1, a: -Math.PI / 2, p: 0.1 });
+    await settle(t, id, 12);
+    expect((await get(t, id)).turn).toBe(seats[1].userId);
+  }, 60_000);
+
+  test("the Electromagnet works off your turn", async () => {
+    const t = setup();
+    const { id, seats } = await game(t, 2, "golf:turns", { course: 1, holes: 3 });
+    const w = await give(t, id, seats[1].userId, ["shield"]);
+    await seats[1].as.mutation(api.golf.act, { worldId: w._id, kind: "use", clientTick: nowTick(w), seq: 1, i: 0 });
+    await settle(t, id, 2);
+    const b = (await worldNow(t, id)).s.balls.find((x) => x.id === seats[1].userId)!;
+    expect(b.bag).toEqual([]);
+    expect(b.shieldUntil).toBeGreaterThan(b.t);
+    await expect(
+      seats[1].as.mutation(api.golf.act, { worldId: w._id, kind: "shot", clientTick: nowTick(w), seq: 2, a: 0, p: 0.5 }),
+    ).rejects.toThrow("not your turn");
+  }, 60_000);
 });
 
 describe("a live round", () => {
