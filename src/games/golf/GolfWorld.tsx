@@ -296,7 +296,7 @@ export default function GolfWorld({ course: COURSE, hole, round }: { course: Cou
       aim.current = null;
     }
     if (g?.kind === "target" && g.id === e.pointerId && targetRef.current && targetAt.current) {
-      send("fire", { i: targetRef.current.i, ...targetAt.current });
+      if (mine()?.bag[targetRef.current.i] === targetRef.current.kind) send("fire", { i: targetRef.current.i, ...targetAt.current });
       if (targetRef.current.kind === "mine") sound.knock(0.5);
       targetAt.current = null;
       setTarget(null);
@@ -335,6 +335,8 @@ export default function GolfWorld({ course: COURSE, hole, round }: { course: Cou
     };
   }, []);
 
+  const aimingWith = target && hud.bag[target.i] === target.kind ? target : null;
+  targetRef.current = aimingWith;
   const ending = useRef(false);
   ending.current = hud.endTurn;
   const endOnLeave = useEffectEvent(() => {
@@ -386,9 +388,9 @@ export default function GolfWorld({ course: COURSE, hole, round }: { course: Cou
         <TopBar ref={top} course={COURSE} hole={hole} others={others} hud={hud} onBack={goBack} />
       )}
       {(hud.ready ? hud.wind : COURSE.wind) && (
-        <WindVane wind={(hud.ready ? hud.wind : COURSE.wind)!} lowered={!!target || !!round?.banner} />
+        <WindVane wind={(hud.ready ? hud.wind : COURSE.wind)!} lowered={!!aimingWith || !!round?.banner} />
       )}
-      <TargetHint target={target} onCancel={() => setTarget(null)} />
+      <TargetHint target={aimingWith} onCancel={() => setTarget(null)} />
       {round?.banner && (
         <div className={cn("absolute inset-x-0 top-[calc(var(--safe-top)+92px)] z-20 flex justify-center", BESIDE_RAIL)}>
           {round.banner}
@@ -397,7 +399,7 @@ export default function GolfWorld({ course: COURSE, hole, round }: { course: Cou
       <Dock
         ref={dock}
         hud={hud}
-        target={target}
+        target={aimingWith}
         hole={!!hole}
         game={!!round}
         big={big}

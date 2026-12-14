@@ -340,7 +340,7 @@ describe("turn phases", () => {
     await settle(t, id, 12);
     expect((await get(t, id)).turn).toBe(seats[0].userId);
     vi.advanceTimersByTime(60_000);
-    await t.mutation(internal.golf.turnGrace, { id, turnTick: (await stateOf(t, id)).turnTick });
+    await t.mutation(internal.golf.turnGrace, { id, worldId: w._id, turnTick: (await stateOf(t, id)).turnTick });
     expect((await get(t, id)).turn).toBe(seats[1].userId);
   }, 60_000);
 

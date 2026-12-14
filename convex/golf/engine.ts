@@ -260,6 +260,24 @@ export const PHASES: Partial<Record<Power, Phase>> = {
   bumper: "both",
   shield: "any",
 };
+const SUCCESSOR: Partial<Record<Power, Power>> = {
+  ghost: "phase",
+  bigcup: "magnet",
+  spring: "jump",
+  bouncy: "rocket",
+  pistol: "shove",
+  elephant: "shove",
+  swap: "teleport",
+  railgun: "laser",
+  missile: "laser",
+  storm: "laser",
+  cart: "rocket",
+  smoke: "phase",
+  coffee: "brake",
+  horn: "gust",
+  flash: "freeze",
+};
+export const currentItems = (bag: Power[]) => bag.map((p) => (POWERS.includes(p) ? p : (SUCCESSOR[p] ?? "rocket")));
 export const AFTER: Power[] = POWERS.filter((p) => PHASES[p] === "after" || PHASES[p] === "both");
 const CATCH_UP: Power[] = [
   "rocket",
@@ -640,7 +658,7 @@ export function shoot(sim: Sim, angle: number, power: number) {
     a += (rng(sim.seed + Math.round(sim.t * 240))() - 0.5) * 0.36;
   }
   const speed = maxSpeed(sim) * k * (sim.chill ? CHILL : 1);
-  sim.chill = false;
+  if (sim.chill) sim.chill = false;
   sim.vx = dcos(a) * speed;
   sim.vy = dsin(a) * speed;
   sim.shot = sim.armed;
@@ -1064,7 +1082,7 @@ export function stepBall(sim: Sim, world: World, dt = DT) {
     const free = climbing(tilt.x, tilt.y, sim) - GRAVITY * dt;
     const lifts = sim.rollT > dt && free > climb && crests(c, p, tilt, hx, hy);
     if (HAZARDS.includes(g) && !lifts) return hazard(sim, g);
-    launchPads(sim);
+    if (!through) launchPads(sim);
     let inRamp = false;
     ax += hx;
     ay += hy;
@@ -1116,7 +1134,7 @@ export function stepBall(sim: Sim, world: World, dt = DT) {
     const push = hyp(ax, ay);
     if (slow && (push < decel * 0.85 || unheld(world, sim, ax, ay, ghost, through) < decel * 0.85)) {
       sim.vx = sim.vy = 0;
-      if (through && !landable(world, sim)) return unghost(sim);
+      if (through && !(landable(world, sim) && clearOfBumpers(sim, c))) return unghost(sim);
       sim.rest = { x: sim.x, y: sim.y };
       sim.shot = null;
       sim.r = BALL_R;
@@ -1314,7 +1332,7 @@ export function stepBall(sim: Sim, world: World, dt = DT) {
 
   if (sim.rollT > 30) {
     sim.vx = sim.vy = 0;
-    if (through && !landable(world, sim)) return unghost(sim);
+    if (through && !(landable(world, sim) && clearOfBumpers(sim, c))) return unghost(sim);
     sim.rest = { x: sim.x, y: sim.y };
     setMode(sim, "aim");
   }
@@ -1382,6 +1400,14 @@ export function landable(world: World, p: Vec) {
   }
   for (const bl of c.blocks) if (!bl.roof && inPoly(p, bl.poly)) return false;
   for (const pr of c.props) if (pr.solid && hyp(p.x - pr.at.x, p.y - pr.at.y) < pr.r + BALL_R * 0.6) return false;
+  return true;
+}
+
+function clearOfBumpers(sim: Sim, c: Course) {
+  for (let i = 0; i < c.bumpers.length; i++)
+    if (!sim.gone[i] && hyp(sim.x - c.bumpers[i].at.x, sim.y - c.bumpers[i].at.y) < c.bumpers[i].r + sim.r) return false;
+  for (const pt of sim.patches)
+    if (pt.kind === "bumper" && sim.t < pt.until && hyp(sim.x - pt.x, sim.y - pt.y) < pt.r + sim.r) return false;
   return true;
 }
 

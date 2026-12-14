@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { compile, POWERS, rarityOf, usable, v, type Course, type Power, type Vec } from "./engine";
+import { compile, POWERS, RARITY, rarityOf, usable, v, type Course, type Power, type Vec } from "./engine";
 import { hyp } from "./dmath";
 import {
   advance,
@@ -90,7 +90,7 @@ describe("boxes on a new hole", () => {
   });
 
   test("every item has a tier", () => {
-    for (const p of POWERS) expect([0, 1, 2, 3]).toContain(rarityOf(p));
+    for (const p of POWERS) expect(RARITY[p]).toBeDefined();
   });
 });
 
@@ -121,6 +121,8 @@ describe("turn phases", () => {
     expect(afterPhase(s, a)).toBe(true);
     run(s, 0.1, [cmd(s.tick, "a", "end")]);
     expect(afterPhase(s, a)).toBe(false);
+    run(s, 0.1, [cmd(s.tick, "a", "fire", { i: 0, x: b.x, y: b.y })]);
+    expect(a.bag).toEqual(["shove"]);
   });
 
   test("Mulligan only works after the shot, and gives the shot back", () => {
@@ -208,6 +210,20 @@ describe("checkpoint pads", () => {
     expect(far(b, home)).toBeLessThan(0.01);
     expect(b.bag).toEqual(["rocket"]);
     expect(evs(s, "fizzle", "a").length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe("checkpoint pads, ball hits", () => {
+  test("a shot rolls through a ball sitting on its pad", () => {
+    const s = game(["a", "b"]);
+    turn(s, "a");
+    const a = ball(s, "a"),
+      b = ball(s, "b");
+    put(a, v(12, 15));
+    const home = { x: b.home!.x, y: b.home!.y };
+    put(b, home);
+    run(s, 8, [shot(s, "a", Math.atan2(home.y - 15, home.x - 12), 0.4)]);
+    expect(far(b, home)).toBeLessThan(0.01);
   });
 });
 

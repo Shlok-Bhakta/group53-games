@@ -6,7 +6,7 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { courseOf, holeOf, worldOf } from "./golf/holes";
 import { SANDBOX } from "./golf/sandbox";
-import type { Course, Power } from "./golf/engine";
+import { currentItems, type Course, type Power } from "./golf/engine";
 import {
   advance,
   afterPhase,
@@ -409,10 +409,11 @@ async function roundTick(ctx: MutationCtx, w: Doc<"golfWorlds">, course: Course,
   if (settledTurn && present && afterPhase(s, turnBall)) {
     if (!st.graceAt) {
       await ctx.db.patch(match._id, { state: { ...st, graceAt: now + GRACE_MS } });
-      await ctx.scheduler.runAfter(GRACE_MS, internal.golf.turnGrace, { id: match._id, turnTick: st.turnTick });
+      await ctx.scheduler.runAfter(GRACE_MS, internal.golf.turnGrace, { id: match._id, worldId: w._id, turnTick: st.turnTick });
     }
     return false;
   }
+  if (st.graceAt && !settledTurn) await ctx.db.patch(match._id, { state: { ...st, graceAt: undefined } });
   const over = !turnBall || settledTurn;
   if (!over || !match.turn) return false;
   await knockPushes(ctx, match, st, s);
@@ -593,18 +594,21 @@ export const shotTimeout = internalMutation({
 const RETRY_MS = 10 * 60_000;
 
 export const turnGrace = internalMutation({
-  args: { id: v.id("matches"), turnTick: v.number() },
-  handler: async (ctx, { id, turnTick }) => {
+  args: { id: v.id("matches"), worldId: v.id("golfWorlds"), turnTick: v.number() },
+  handler: async (ctx, { id, worldId, turnTick }) => {
     const match = await ctx.db.get(id);
     const st = match?.state as GolfState | undefined;
-    if (!match || match.status !== "active" || !st || !match.turn || st.turnTick !== turnTick || !st.worldId) return;
-    const w = await ctx.db.get(st.worldId as Id<"golfWorlds">);
+    if (!match || match.status !== "active" || !st || !match.turn || st.worldId !== worldId || st.turnTick !== turnTick) return;
+    if (!st.graceAt || Date.now() < st.graceAt) return;
+    const w = await ctx.db.get(worldId);
     const course = w ? await courseFor(ctx, w) : null;
     if (!w || !course) return;
     const snap = await snapshotOf(ctx, w._id);
     if (!snap) return;
     const now = Date.now();
     const s = await stateNow(ctx, w, course, unpack(snap.state as Packed), now);
+    const b = s.balls.find((o) => o.id === match.turn);
+    if (b && (!(b.turnShots ?? 0) || !quiet(s, course))) return;
     await knockPushes(ctx, match, st, s);
     await giveTurn(ctx, w, match, st, course, s, now);
   },
@@ -734,7 +738,7 @@ async function startHole(ctx: MutationCtx, match: Doc<"matches">, n: number) {
   const s = newWorld(course, { collide, rules, seed: (now % 100000) + n });
   order.forEach((seat, k) => {
     const p = match.players[seat];
-    applyCmd(s, course, { tick: 0, by: p.userId, seq: k, kind: "join", i: seat, bag: st.bags[seat] ?? [] });
+    applyCmd(s, course, { tick: 0, by: p.userId, seq: k, kind: "join", i: seat, bag: currentItems(st.bags[seat] ?? []) });
   });
   await ctx.db.insert("golfSnapshots", { worldId, tick: 0, state: pack(s) });
   await ctx.db.insert("golfStarts", { worldId, state: pack(s) });

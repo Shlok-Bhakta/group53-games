@@ -243,7 +243,7 @@ export function applyCmd(s: WorldState, c: Course, cmd: Cmd, w?: World) {
     return;
   }
   if (cmd.kind === "turn") {
-    if (s.rules?.v === 2) handOver(s, cmd.by);
+    if (s.rules?.v === 2) handOver(s);
     s.turn = cmd.by;
     b = s.balls.find((x) => x.id === cmd.by);
     if (b) startTurn(s, b);
@@ -433,9 +433,9 @@ function lingers(s: WorldState, b: Ball) {
   return b.mode === "sunk" && afterPhase(s, b) && s.balls.some((o) => o !== b && inPlay(o));
 }
 
-function handOver(s: WorldState, to: string) {
+function handOver(s: WorldState) {
   for (const o of [...s.balls]) {
-    if (o.guard === 2 && o.id !== to) {
+    if (o.guard === 2 && o.id === s.turn) {
       o.guard = 0;
       o.shieldUntil = 0;
     }
@@ -508,7 +508,7 @@ function useItem(s: WorldState, c: Course, b: Ball, cmd: Cmd, w: World) {
   const i = cmd.i ?? -1,
     item = b.bag[i];
   const turns = !!s.rules?.turns;
-  if (!item || !usable(b, item, turns, s.turn === b.id)) return;
+  if (!item || !usable(b, item, turns, s.turn === b.id) || (b.ended && item !== "shield")) return;
   const t = T(s);
   const fizzle = (o: Vec) => s.events.push({ tick: s.tick, id: b.id, ev: { type: "fizzle", x: o.x, y: o.y, power: 1 } });
   if (cmd.kind === "use") {
@@ -624,7 +624,7 @@ function useItem(s: WorldState, c: Course, b: Ball, cmd: Cmd, w: World) {
 
 function startTurn(s: WorldState, b: Ball) {
   b.turnShots = 0;
-  b.ended = false;
+  if (b.ended) b.ended = false;
   for (let i = 0; i < s.patches.length; i++) {
     const pt = s.patches[i];
     if (pt.by !== b.id) continue;
@@ -738,6 +738,7 @@ function collideBalls(s: WorldState, c: Course) {
       if (b.mode !== "aim" && b.mode !== "roll") continue;
       if (!moving(a) && !moving(b)) continue;
       if (marked(a) || marked(b)) continue;
+      if ((a.mode === "aim" && onPad(a)) || (b.mode === "aim" && onPad(b))) continue;
       if (Math.abs(a.z - b.z) > 0.6) continue;
       if ((a.through && a.mode === "roll") || (b.through && b.mode === "roll")) continue;
       if (a.shot === "phase" || b.shot === "phase") continue;
