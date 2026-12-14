@@ -13,10 +13,7 @@ import {
   CUP_SAFE_R,
   dartPath,
   DT,
-  DOOR,
-  SLIDER_R,
-  sliderGap,
-  WINDMILL_R,
+  reaches,
   fireTargeted,
   FREEZE_S,
   hop,
@@ -668,33 +665,7 @@ function drain(s: WorldState, b: Ball) {
 }
 
 const moving = (b: Ball) => b.mode === "roll";
-function inReach(c: Course, b: Ball) {
-  for (const m of c.movers) {
-    if (m.kind === "spinner" && touches(hyp(b.x - m.at.x, b.y - m.at.y), m.L + m.w / 2, b)) return true;
-    if (m.kind === "windmill" && touches(gap(b, m.mouth[0], m.mouth[1]), WINDMILL_R, b)) return true;
-    if (m.kind === "door" && touches(gap(b, m.a, m.b), DOOR.r, b)) return true;
-    if (m.kind === "sweeper" && sweeps(m, b)) return true;
-    if (m.kind === "slider" && touches(sliderGap(b, m), SLIDER_R, b)) return true;
-  }
-  return false;
-}
-const LEANING = 0.005;
-const touches = (d: number, r: number, b: Ball) => d < r + b.r - LEANING;
-const gap = (p: Vec, a: Vec, b: Vec) => {
-  const q = closest(p, a, b);
-  return hyp(p.x - q.x, p.y - q.y);
-};
-function sweeps(m: Extract<Course["movers"][number], { kind: "sweeper" }>, b: Ball) {
-  const ux = b.x - m.at.x,
-    uy = b.y - m.at.y,
-    d = hyp(ux, uy);
-  if (!touches(d, m.L + m.w / 2, b)) return false;
-  if (touches(d, m.w / 2, b) || ux * m.dir.x + uy * m.dir.y >= d * dcos(m.arc)) return true;
-  return [m.arc, -m.arc].some((a) => {
-    const tip = { x: m.at.x + (m.dir.x * dcos(a) - m.dir.y * dsin(a)) * m.L, y: m.at.y + (m.dir.x * dsin(a) + m.dir.y * dcos(a)) * m.L };
-    return touches(gap(b, m.at, tip), m.w / 2, b);
-  });
-}
+const inReach = (c: Course, b: Ball) => c.movers.some((m) => reaches(m, b, b.r));
 export const quiet = (s: WorldState, c: Course) =>
   s.strikes.length === 0 &&
   s.missiles.length === 0 &&

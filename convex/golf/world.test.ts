@@ -814,6 +814,32 @@ describe("playing a hole", () => {
     expect(at(s, "a").mode).toBe("aim");
     expect(quiet(s, c)).toBe(true);
   }, 120_000);
+
+  test("a ball resting by a marathon door plays the same stepped as fast-forwarded", () => {
+    const c = buildHole({ course: 0, chain: 1, terrain: 0, style: 0, hazards: 1, seed: 3 }, 1, "k");
+    expect(c.movers.map((m) => m.kind)).toEqual(["door"]);
+    const w = compile(c);
+    const s = newWorld(c);
+    applyCmd(s, c, { tick: 0, by: "a", seq: 0, kind: "join" });
+    advance(s, w, TPS * 12, [{ tick: 0, by: "a", seq: 1, kind: "shot", a: -1.780235837, p: 0.676 }]);
+    expect(quiet(s, c)).toBe(true);
+    const fast = unpack(pack(s)),
+      slow = unpack(pack(s));
+    advance(fast, w, TPS * 32, []);
+    while (slow.tick < TPS * 32) stepWorld(slow, w);
+    expect([at(fast, "a").x, at(fast, "a").y]).toEqual([at(slow, "a").x, at(slow, "a").y]);
+  }, 120_000);
+
+  test("a Ghost shot that stops inside the crate is put out of it, and the world sleeps", () => {
+    const s = crowd(["a"]);
+    Object.assign(at(s, "a"), { x: 37, y: 39, rest: { x: 37, y: 39 }, bag: ["phase"] });
+    advance(s, W, TPS * 14, [
+      { tick: 470, by: "a", seq: 1, kind: "use", i: 0 },
+      { tick: 480, by: "a", seq: 2, kind: "shot", a: 0, p: 0.28 },
+    ]);
+    expect(at(s, "a").mode).toBe("aim");
+    expect(quiet(s, SANDBOX)).toBe(true);
+  });
 });
 
 test("a second of ticks is a second of world time, stepping or quiet", () => {

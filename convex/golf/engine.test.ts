@@ -1,7 +1,12 @@
 import { describe, expect, test } from "vitest";
 import {
+  BALL_R,
   CUP_R,
   DECEL,
+  DOOR,
+  RESTING,
+  SLIDER_R,
+  WINDMILL_R,
   DT,
   MAX_SPEED,
   activate,
@@ -22,7 +27,7 @@ import {
 import { BUMPER_PLAINS } from "./plains";
 import { COLD_START } from "./coldstart";
 import { SANDBOX } from "./sandbox";
-import { advance, applyCmd, newWorld, quiet, TPS } from "./world";
+import { advance, applyCmd, newWorld, pack, quiet, stepWorld, TPS, unpack } from "./world";
 
 const settle = (sim: Sim, world: World, seconds = 40) => {
   for (let i = 0; i < seconds / DT && (sim.mode === "roll" || sim.mode === "out"); i++) step(sim, world);
@@ -452,6 +457,56 @@ describe("timing obstacles", () => {
     advance(s, compile(c), TPS * door.period * 2, []);
     expect(Math.abs(s.balls[0].y - 30)).toBeGreaterThan(0.6);
     expect(quiet(s, c)).toBe(true);
+  });
+
+  const edgeCases: [string, Course["movers"][number], (off: number) => { x: number; y: number }][] = [
+    ["door", door, (off) => v(10, 30 + DOOR.r + BALL_R + off)],
+    [
+      "windmill",
+      { kind: "windmill", hub: v(10, 30), L: 3, arms: 4, omega: 1.2, mouth: [v(8, 30), v(12, 30)], height: 2.7 },
+      (off) => v(10, 30 + WINDMILL_R + BALL_R + off),
+    ],
+    ["sweeper", sweeper, (off) => v(sweeper.at.x + sweeper.L + sweeper.w / 2 + BALL_R + off, 30)],
+    ["spinner", { kind: "spinner", at: v(10, 30), L: 3, arms: 2, omega: 1.4, w: 0.4 }, (off) => v(10 + 3 + 0.2 + BALL_R + off, 30)],
+    [
+      "crate",
+      { kind: "slider", a: v(7, 30), b: v(13, 30), size: v(1.4, 1.6), period: 3 },
+      (off) => v(10, 30 + 0.8 + SLIDER_R + BALL_R + off),
+    ],
+  ];
+  for (const [name, mover, at] of edgeCases)
+    test(`a ${name} hits a ball just inside its reach and wakes the world, and leaves one at or past it asleep, stepped or fast-forwarded`, () => {
+      const c = tube([mover]);
+      const w = compile(c);
+      for (const [off, hit] of [
+        [-RESTING * 4, true],
+        [0, false],
+        [-RESTING / 2, false],
+        [0.01, false],
+      ] as const) {
+        const s = newWorld(c);
+        applyCmd(s, c, { tick: 0, by: "a", seq: 0, kind: "join" });
+        const p = at(off);
+        Object.assign(s.balls[0], { x: p.x, y: p.y, rest: p });
+        expect(quiet(s, c), `${name} ${off}`).toBe(!hit);
+        const fast = unpack(pack(s)),
+          slow = unpack(pack(s));
+        advance(fast, w, TPS * 8, []);
+        while (slow.tick < TPS * 8) stepWorld(slow, w);
+        expect([fast.balls[0].x, fast.balls[0].y], `${name} ${off}`).toEqual([slow.balls[0].x, slow.balls[0].y]);
+        expect(fast.balls[0].x !== p.x || fast.balls[0].y !== p.y, `${name} ${off}`).toBe(hit);
+      }
+    });
+
+  test("a ball left inside a crate's box is put out by its nearest side, not carried, and the world sleeps", () => {
+    const crate = { kind: "slider" as const, a: v(7, 30), b: v(13, 30), size: v(1.4, 1.6), period: 3 };
+    const c = tube([crate]);
+    const s = newWorld(c);
+    applyCmd(s, c, { tick: 0, by: "a", seq: 0, kind: "join" });
+    Object.assign(s.balls[0], { x: 7, y: 30.5, rest: v(7, 30.5) });
+    advance(s, compile(c), TPS * 10, []);
+    expect(quiet(s, c)).toBe(true);
+    expect(s.balls[0].y).toBeGreaterThan(30 + 0.8 + SLIDER_R + BALL_R - RESTING * 2);
   });
 
   test("a door slides shut and open on its cycle, and only stops a ball while it's shut", () => {
