@@ -103,19 +103,46 @@ export function bestShot(
   return pick;
 }
 
+export const TIMING = { waits: [1.1], start: 6 };
+
+const later = (w: World, from: Packed, seconds: number) => {
+  const s = unpack(from);
+  advance(s, w, s.tick + Math.round(seconds * TPS), []);
+  return pack(s);
+};
+
 export function playHole(
   c: Course,
   w: World,
-  opts: { limit?: number; shaky?: (k: number) => number; angles?: number; powers?: number[]; onShot?: (shot: Shot) => void } = {},
+  opts: {
+    limit?: number;
+    shaky?: (k: number) => number;
+    angles?: number;
+    powers?: number[];
+    onShot?: (shot: Shot) => void;
+    timing?: { start: number; waits: number[] };
+  } = {},
 ) {
   const limit = opts.limit ?? 8;
   const field = distanceField(c, w);
   const rules: Rules = { cap: 99, turns: false, knockFree: false, markR: 0 };
   let s: WorldState = newWorld(c, { rules });
   applyCmd(s, c, { tick: 0, by: BOT, seq: 0, kind: "join" });
+  const timed = opts.timing && c.movers.length ? opts.timing : null;
+  if (timed?.start) s = unpack(later(w, pack(s), timed.start));
   for (let stroke = 1; stroke <= limit; stroke++) {
-    const from = pack(s);
-    const shot = bestShot(w, from, BOT, field, opts);
+    const now = pack(s);
+    let from = now;
+    let shot = bestShot(w, from, BOT, field, opts);
+    for (const wait of timed?.waits ?? []) {
+      if (shot?.sunk) break;
+      const then = later(w, now, wait);
+      const t = bestShot(w, then, BOT, field, opts);
+      if (t && (!shot || t.score < shot.score)) {
+        shot = t;
+        from = then;
+      }
+    }
     if (!shot) return null;
     const a = shot.a + (opts.shaky ? opts.shaky(0) * 0.08 : 0),
       p = Math.min(1, Math.max(0.05, shot.p * (1 + (opts.shaky ? opts.shaky(1) * 0.08 : 0))));

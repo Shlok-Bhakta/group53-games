@@ -1,4 +1,4 @@
-import { datan2, dcos, dpow, dsin, hyp } from "./dmath";
+import { datan2, dcos, dpow, dsin, DTWO_PI, hyp } from "./dmath";
 
 export type Vec = { x: number; y: number };
 export type Theme = "hills" | "desert" | "ice" | "volcano" | "arcade" | "orbit" | "server" | "zen";
@@ -93,7 +93,10 @@ export type Bumper = { at: Vec; r: number; kick: number };
 export type Mover =
   | { kind: "windmill"; hub: Vec; L: number; arms: number; omega: number; mouth: [Vec, Vec]; height: number }
   | { kind: "spinner"; at: Vec; L: number; arms: number; omega: number; w: number }
-  | { kind: "slider"; a: Vec; b: Vec; size: Vec; period: number; phase?: number };
+  | { kind: "slider"; a: Vec; b: Vec; size: Vec; period: number; phase?: number }
+  | { kind: "sweeper"; at: Vec; dir: Vec; L: number; arc: number; period: number; phase?: number; w: number }
+  | { kind: "door"; a: Vec; b: Vec; period: number; shut: number; phase?: number };
+export type Area = { poly: Vec[]; theme: Theme; surface?: Ground; fade?: [Vec, Vec] };
 export type Portal = { a: Vec; b: Vec };
 export type Well = { at: Vec; r: number; strength: number };
 
@@ -129,6 +132,7 @@ export type Course = {
   turned?: number;
   wind?: Wind;
   checkpoints?: Vec[];
+  areas?: Area[];
 };
 export type Wind = { dir: Vec; strength: number };
 const WIND_ON_GROUND = 0.1;
@@ -560,7 +564,22 @@ export function groundUnder(world: World, sim: Sim, p: Vec = sim): Ground {
 }
 
 export type MoverPose =
-  { kind: "windmill"; angle: number; closed: boolean } | { kind: "spinner"; angle: number } | { kind: "slider"; at: Vec; vel: Vec };
+  | { kind: "windmill"; angle: number; closed: boolean }
+  | { kind: "spinner"; angle: number }
+  | { kind: "slider"; at: Vec; vel: Vec }
+  | { kind: "sweeper"; angle: number; omega: number }
+  | { kind: "door"; k: number; closed: boolean };
+
+export const DOOR = { slide: 0.4, r: 0.3, closedFrom: 0.8 };
+function doorShut(m: { period: number; shut: number; phase?: number }, t: number) {
+  const u = t / m.period + (m.phase ?? 0);
+  const f = u - Math.floor(u);
+  const e = Math.min(0.2, DOOR.slide / m.period);
+  if (f < e) return f / e;
+  if (f < m.shut) return 1;
+  if (f < m.shut + e) return 1 - (f - m.shut) / e;
+  return 0;
+}
 
 export function poseOf(m: Mover, t: number): MoverPose {
   if (m.kind === "windmill") {
@@ -574,6 +593,18 @@ export function poseOf(m: Mover, t: number): MoverPose {
     return { kind: "windmill", angle, closed };
   }
   if (m.kind === "spinner") return { kind: "spinner", angle: m.omega * t };
+  if (m.kind === "sweeper") {
+    const ph = (t / m.period + (m.phase ?? 0)) * DTWO_PI;
+    return {
+      kind: "sweeper",
+      angle: datan2(m.dir.y, m.dir.x) + m.arc * dsin(ph),
+      omega: (m.arc * dcos(ph) * DTWO_PI) / m.period,
+    };
+  }
+  if (m.kind === "door") {
+    const k = doorShut(m, t);
+    return { kind: "door", k, closed: k >= DOOR.closedFrom };
+  }
   const w = (Math.PI * 2) / m.period;
   const ph = (t / m.period + (m.phase ?? 0)) * Math.PI * 2;
   const k = (1 - dcos(ph)) / 2;
@@ -828,6 +859,13 @@ export function setMode(sim: Sim, mode: Sim["mode"]) {
 
 const GRAZE = 1;
 
+function bar(sim: Sim, at: Vec, angle: number, L: number, w: number, omega: number) {
+  const tip = { x: at.x + dcos(angle) * L, y: at.y + dsin(angle) * L };
+  const q = closest(sim, at, tip);
+  const vs = { x: -omega * (q.y - at.y), y: omega * (q.x - at.x) };
+  return collide(sim, at, tip, w / 2, 0.75, vs);
+}
+
 function collide(sim: Sim, a: Vec, b: Vec, r: number, bounce: number, vs?: Vec): number {
   const q = closest(sim, a, b);
   let dx = sim.x - q.x,
@@ -1017,16 +1055,15 @@ export function stepBall(sim: Sim, world: World, dt = DT) {
       if (pose.closed && sim.z < 1) shoved += collide(sim, m.mouth[0], m.mouth[1], 0.22, 0.6);
     } else if (pose.kind === "spinner" && m.kind === "spinner") {
       if (sim.z > 1) continue;
-      for (let k = 0; k < m.arms; k++) {
-        const a = pose.angle + (k * Math.PI * 2) / m.arms;
-        const tip = { x: m.at.x + dcos(a) * m.L, y: m.at.y + dsin(a) * m.L };
-        const q = closest(sim, m.at, tip);
-        const vs = { x: -m.omega * (q.y - m.at.y), y: m.omega * (q.x - m.at.x) };
-        shoved += collide(sim, m.at, tip, m.w / 2, 0.75, vs);
-      }
+      for (let k = 0; k < m.arms; k++) shoved += bar(sim, m.at, pose.angle + (k * Math.PI * 2) / m.arms, m.L, m.w, m.omega);
     } else if (pose.kind === "slider" && m.kind === "slider") {
       if (sim.z > 1.2) continue;
       for (const [a, b] of edges(sliderRect(pose.at, m.size))) shoved += collide(sim, a, b, 0.06, 0.6, pose.vel);
+    } else if (pose.kind === "sweeper" && m.kind === "sweeper") {
+      if (sim.z > 1) continue;
+      shoved += bar(sim, m.at, pose.angle, m.L, m.w, pose.omega);
+    } else if (pose.kind === "door" && m.kind === "door") {
+      if (pose.closed && sim.z < 1) shoved += collide(sim, m.a, m.b, DOOR.r, 0.6);
     }
   }
   if (sim.mode === "aim") {

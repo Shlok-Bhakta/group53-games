@@ -1,4 +1,5 @@
 import {
+  BALL_R,
   closest,
   compile,
   edges,
@@ -6,6 +7,7 @@ import {
   HAZARDS,
   inPoly,
   rng,
+  sliderRect,
   v,
   type Bumper,
   type Course,
@@ -26,7 +28,8 @@ import { datan2, dcos, dsin, hyp } from "./dmath";
 import { blob, circle, rect } from "./shapes";
 import { withTees } from "./holes";
 import { distanceField, reachable } from "./distance";
-import { playHole, trailOf, type Shot } from "./bot";
+import { playHole, TIMING, trailOf, type Shot } from "./bot";
+import { walkToCup } from "./checkpoints";
 import { G, Field, along, capsule, curve, disk, mix, randOf, trace, type Layout, type Rand, type Sample } from "./field";
 import { LAYOUTS, MINI, pill } from "./layouts";
 
@@ -43,6 +46,7 @@ type Build = {
   hazards: number;
   lay: Layout;
   inside: (p: Vec, margin?: number) => boolean;
+  edge: (p: Vec) => number;
   bumpers: Bumper[];
   walls: Wall[];
   zones: Zone[];
@@ -57,6 +61,38 @@ const drowned = (b: Build, p: Vec) => b.zones.some((z) => HAZARDS.includes(z.kin
 const free = (b: Build, p: Vec, r: number) =>
   b.taken.every((t) => hyp(t.c.x - p.x, t.c.y - p.y) > t.r + r) && b.inside(p, r) && !drowned(b, p);
 const take = (b: Build, p: Vec, r: number) => b.taken.push({ c: p, r });
+const roomy = (b: Build, p: Vec, r: number) => b.taken.every((t) => hyp(t.c.x - p.x, t.c.y - p.y) > t.r + r) && !drowned(b, p);
+
+const RIM = 0.2;
+const MOVERS = 2;
+export const SWEEP = { w: 0.4, gap: 2 * BALL_R + 0.3, hinge: 1.6, longest: 5.5 };
+const CRATE = { across: 0.8, least: 0.8 };
+const MILL = { mouth: 2.8, w: 1, arms: [3, 4] };
+const TIMED = { often: 0.4, kinds: ["turnstile", "sweeper", "windmill", "crate", "spinner"], tries: 3 };
+const STRAIGHT = 0.95;
+const roomForMover = (b: Build) => b.movers.length < MOVERS && !b.open;
+
+function straight(b: Build, t: number, half: number, at = STRAIGHT) {
+  const P = b.lay.path,
+    i = Math.round(t * (P.length - 1)),
+    s = P[i];
+  if (i - half < 0 || i + half > P.length - 1) return false;
+  for (let j = i - half; j <= i + half; j++) if (P[j].dx * s.dx + P[j].dy * s.dy < at) return false;
+  return true;
+}
+
+const armAt = (at: Vec, dir: Vec, a: number, d: number) =>
+  v(at.x + (dir.x * dcos(a) - dir.y * dsin(a)) * d, at.y + (dir.x * dsin(a) + dir.y * dcos(a)) * d);
+function swept(at: Vec, dir: Vec, L: number, arc: number): Vec[] {
+  const out: Vec[] = [];
+  const turns = Math.max(2, Math.ceil((arc * 2 * L) / 0.8));
+  for (let k = 0; k <= turns; k++) {
+    const a = -arc + (2 * arc * k) / turns;
+    for (let d = 0; d <= L + 1e-9; d += 0.5) out.push(armAt(at, dir, a, Math.min(d, L)));
+    out.push(armAt(at, dir, a, L));
+  }
+  return out;
+}
 function onPath(b: Build, t: number, off = 0) {
   const P = b.lay.path,
     s = P[Math.max(0, Math.min(P.length - 1, Math.round(t * (P.length - 1))))];
@@ -198,16 +234,89 @@ const OBSTACLES: Record<string, (b: Build) => boolean> = {
   },
   spinner: (b) => {
     const room = b.lay.rooms.find((r) => r.r >= 3.6);
-    if (!room || b.movers.length) return false;
-    const L = Math.min(room.r - 0.9, b.rand.R(2.6, 3.6));
-    if (!free(b, room.c, L + 0.6)) return false;
-    b.movers.push({ kind: "spinner", at: room.c, L, arms: b.rand.pick([2, 3]), omega: b.rand.pick([-1, 1]) * b.rand.R(1.2, 2), w: 0.4 });
+    if (!room || !roomForMover(b)) return false;
+    const L = Math.min(room.r - 0.9, b.edge(room.c) - RIM - SWEEP.w / 2 - SWEEP.gap - 0.15, b.rand.R(2.6, 3.6));
+    if (L < 2 || !free(b, room.c, L + 0.6)) return false;
+    b.movers.push({
+      kind: "spinner",
+      at: room.c,
+      L,
+      arms: b.rand.pick([2, 3]),
+      omega: b.rand.pick([-1, 1]) * b.rand.R(1.2, 2),
+      w: SWEEP.w,
+    });
     take(b, room.c, L + 0.6);
+    return true;
+  },
+  turnstile: (b) => {
+    if (!roomForMover(b)) return false;
+    const t = b.rand.R(0.3, 0.72);
+    const { s } = onPath(b, t, 0);
+    const p = v(s.x, s.y);
+    const L = Math.min(b.edge(p) - RIM - SWEEP.w / 2 - SWEEP.gap - 0.15, SWEEP.longest);
+    if (!straight(b, t, 3) || L < 1.6 || !b.inside(p) || !roomy(b, p, L + 0.8)) return false;
+    b.movers.push({
+      kind: "spinner",
+      at: p,
+      L,
+      arms: b.rand.pick([2, 3, 4]),
+      omega: b.rand.pick([-1, 1]) * b.rand.R(1, 1.6),
+      w: SWEEP.w,
+    });
+    take(b, p, L + 0.6);
+    return true;
+  },
+  sweeper: (b) => {
+    if (!roomForMover(b)) return false;
+    const t = b.rand.R(0.3, 0.72);
+    const { s } = onPath(b, t, 0);
+    const side = b.rand.pick([-1, 1]);
+    const n = v(-s.dy * side, s.dx * side);
+    const e = b.edge(v(s.x, s.y));
+    const at = v(s.x + n.x * (e - SWEEP.hinge), s.y + n.y * (e - SWEEP.hinge));
+    const L = Math.min(SWEEP.longest, 2 * e - SWEEP.hinge - RIM - SWEEP.w / 2 - SWEEP.gap - 0.2);
+    if (!straight(b, t, 4) || L < 2.5) return false;
+    const dir = v(-n.x, -n.y);
+    const arc = b.rand.R(1, 1.25);
+    const sweep = swept(at, dir, L, arc);
+    if (!sweep.every((q) => b.inside(q, -0.6 + RIM + SWEEP.w / 2 + SWEEP.gap) && roomy(b, q, SWEEP.w / 2 + 0.6))) return false;
+    b.movers.push({ kind: "sweeper", at, dir, L, arc, period: b.rand.R(2.6, 3.8), phase: b.rand.r(), w: SWEEP.w });
+    for (const q of sweep) take(b, q, 0.6);
+    return true;
+  },
+  windmill: (b) => {
+    const legs = b.lay.legs.filter((l) => hyp(l.b.x - l.a.x, l.b.y - l.a.y) > 10);
+    if (!legs.length || !roomForMover(b)) return false;
+    const leg = b.rand.pick(legs),
+      t = b.rand.R(0.6, 0.8);
+    const dx = leg.b.x - leg.a.x,
+      dy = leg.b.y - leg.a.y,
+      Lg = hyp(dx, dy),
+      n = v(-dy / Lg, dx / Lg);
+    const c = v(leg.a.x + dx * t, leg.a.y + dy * t);
+    const e = b.edge(c);
+    if (!b.inside(c) || e < MILL.mouth / 2 + MILL.w + 1 || !roomy(b, c, 2.6)) return false;
+    const half = MILL.mouth / 2;
+    const tip = (k: number, d: number) => v(c.x + n.x * k * d, c.y + n.y * k * d);
+    const walls: Wall[] = [-1, 1].map((k) => ({ pts: [tip(k, e - 0.1), tip(k, half)], w: MILL.w, h: 0.6, style: "wood" }));
+    if (!walls.every((w) => beads(w.pts[0], w.pts[1]).every((q) => roomy(b, q, 1)))) return false;
+    b.walls.push(...walls);
+    b.movers.push({
+      kind: "windmill",
+      hub: c,
+      L: Math.min(e * 0.9, 4),
+      arms: b.rand.pick(MILL.arms),
+      omega: b.rand.pick([-1, 1]) * b.rand.R(0.9, 1.4),
+      mouth: [tip(-1, half), tip(1, half)],
+      height: 2.7,
+    });
+    for (const w of walls) for (const q of beads(w.pts[0], w.pts[1])) take(b, q, 1.4);
+    take(b, c, 2);
     return true;
   },
   crate: (b) => {
     const legs = b.lay.legs.filter((l) => hyp(l.b.x - l.a.x, l.b.y - l.a.y) > 10);
-    if (!legs.length || b.movers.length || b.open) return false;
+    if (!legs.length || !roomForMover(b)) return false;
     const leg = b.rand.pick(legs),
       t = b.rand.R(0.4, 0.65);
     const dx = leg.b.x - leg.a.x,
@@ -216,16 +325,18 @@ const OBSTACLES: Record<string, (b: Build) => boolean> = {
       ux = dx / Lg,
       uy = dy / Lg;
     const c = v(leg.a.x + dx * t, leg.a.y + dy * t);
-    if (!free(b, c, 2.2)) return false;
-    const reach = leg.hw - 1.1;
-    b.movers.push({
+    const reach = Math.min(leg.hw - 1.1, b.edge(c) - RIM - CRATE.across - SWEEP.gap - 0.1);
+    if (reach < CRATE.least || !free(b, c, 2.2)) return false;
+    const crate: Mover = {
       kind: "slider",
       a: v(c.x - uy * reach, c.y + ux * reach),
       b: v(c.x + uy * reach, c.y - ux * reach),
       size: v(Math.abs(ux) > 0.5 ? 1.6 : 1.4, Math.abs(ux) > 0.5 ? 1.4 : 1.6),
       period: b.rand.R(2.6, 4),
       phase: b.rand.r(),
-    });
+    };
+    if (crateEdges(crate).some((p) => b.edge(p) - RIM < SWEEP.gap)) return false;
+    b.movers.push(crate);
     take(b, c, 2);
     return true;
   },
@@ -239,12 +350,15 @@ const OBSTACLES: Record<string, (b: Build) => boolean> = {
   ridge: (b) => spine(b, (hw) => hw * 0.75, b.rand.R(5, 8)),
   mound: (b) => {
     const bowl = b.rand.chance(0.5);
-    const { p } = bowl ? { p: b.lay.path[b.lay.path.length - 1] } : onPath(b, b.rand.R(0.4, 0.7), b.rand.R(-0.3, 0.3));
+    const t = b.rand.R(0.4, 0.7);
+    const { p } = bowl ? { p: b.lay.path[b.lay.path.length - 1] } : onPath(b, t, b.rand.R(-0.3, 0.3));
     const radius = b.rand.R(2.5, 4);
-    if (!bowl && !free(b, p, 1)) return false;
+    if (!bowl && (!free(b, p, 1) || !unbent(b, t, radius))) return false;
+    const poly = circle(p.x, p.y, radius, 20);
+    if (stacks(b, poly)) return false;
     b.zones.push({
       kind: "mound",
-      poly: circle(p.x, p.y, radius, 20),
+      poly,
       center: p,
       radius,
       strength: bowl ? -b.rand.R(3, 5) : b.rand.R(5, 9),
@@ -279,6 +393,9 @@ const MENU_MINI = [
   "mound",
   "spinner",
   "crate",
+  "turnstile",
+  "sweeper",
+  "windmill",
   "ice",
   "mines",
   "posts",
@@ -301,6 +418,8 @@ const MENU_ICE = [
   "mound",
   "crate",
   "spinner",
+  "turnstile",
+  "sweeper",
   "posts",
   "deflector",
 ];
@@ -321,6 +440,9 @@ const MENU_CANYON = [
   "mound",
   "spinner",
   "crate",
+  "turnstile",
+  "sweeper",
+  "windmill",
   "mines",
   "posts",
   "posts",
@@ -352,10 +474,16 @@ function across(p: Vec, s: { dx: number; dy: number }, len: number, hw: number):
     v(p.x + q.x * dcos(ang) - q.y * dsin(ang), p.y + q.x * dsin(ang) + q.y * dcos(ang)),
   );
 }
+const BEND_ROOM = 3;
+const graded = (z: Zone) => z.kind === "slope" || z.kind === "mound";
+const stacks = (b: Build, poly: Vec[]) => b.zones.some((z) => graded(z) && overlap(z.poly, poly) > SLIVER);
+const unbent = (b: Build, t: number, reach: number) => straight(b, t, Math.ceil(reach + BEND_ROOM), BENT);
 function tilted(b: Build, t: number, len: number, downhill: (s: Sample) => Vec, strength: number) {
   const { p, s } = onPath(b, t, 0);
   if (!b.taken.every((k) => hyp(k.c.x - p.x, k.c.y - p.y) > k.r + 1)) return false;
-  b.zones.push({ kind: "slope", poly: across(p, s, len, s.hw + 1), dir: downhill(s), strength });
+  const poly = across(p, s, len, s.hw + 1);
+  if (stacks(b, poly) || !unbent(b, t, len / 2)) return false;
+  b.zones.push({ kind: "slope", poly, dir: downhill(s), strength });
   return true;
 }
 
@@ -373,7 +501,7 @@ function spine(b: Build, radiusFor: (hw: number) => number, strength: number) {
     const q = closest(P[i], a, z);
     if (hyp(P[i].x - q.x, P[i].y - q.y) > SPINE_BEND) return false;
   }
-  if (b.zones.some((k) => k.kind === "mound" || k.kind === "slope")) return false;
+  if (b.zones.some(graded)) return false;
   const radius = radiusFor(Math.min(a.hw, z.hw));
   b.zones.push({ kind: "mound", poly: pill(a, z, radius), center: v(a.x, a.y), to: v(z.x, z.y), radius, strength });
   return true;
@@ -564,12 +692,15 @@ function shift(c: Course, dx: number, dy: number): Course {
     walls: c.walls.map((w) => ({ ...w, pts: mp(w.pts) })),
     bumpers: c.bumpers.map((b) => ({ ...b, at: m(b.at) })),
     movers: c.movers.map((mv) =>
-      mv.kind === "spinner"
+      mv.kind === "spinner" || mv.kind === "sweeper"
         ? { ...mv, at: m(mv.at) }
-        : mv.kind === "slider"
+        : mv.kind === "slider" || mv.kind === "door"
           ? { ...mv, a: m(mv.a), b: m(mv.b) }
           : { ...mv, hub: m(mv.hub), mouth: [m(mv.mouth[0]), m(mv.mouth[1])] as [Vec, Vec] },
     ),
+    ...(c.areas
+      ? { areas: c.areas.map((a) => ({ ...a, poly: mp(a.poly), ...(a.fade ? { fade: [m(a.fade[0]), m(a.fade[1])] as [Vec, Vec] } : {}) })) }
+      : {}),
     portals: c.portals.map((p) => ({ a: m(p.a), b: m(p.b) })),
     props: c.props.map((p) => ({ ...p, at: m(p.at) })),
     ...(c.gates ? { gates: c.gates.map(([a, b]) => [m(a), m(b)] as [Vec, Vec]) } : {}),
@@ -629,6 +760,7 @@ function candidate(seed: number, o: GenOpts, kindIndex: number): { c: Course; ra
     hazards: o.hazards,
     lay,
     inside: (p, margin = 0) => onBoard(p) && edgeDist(p) > margin + 0.6,
+    edge: edgeDist,
     bumpers: [...(lay.bumpers ?? [])],
     walls: [...(lay.walls ?? [])],
     zones: (lay.zones ?? []).map((z) => (z.kind === "water" ? { ...z, kind: PIT[biome] } : z)),
@@ -652,6 +784,18 @@ function candidate(seed: number, o: GenOpts, kindIndex: number): { c: Course; ra
     const menu = lay.menu ?? MENU[biome];
     const used = new Set<string>();
     if (kind === "table") for (let k = 0; k < 6 && !used.has("cluster"); k++) if (OBSTACLES.cluster(b)) used.add("cluster");
+    if (rand.chance(TIMED.often)) {
+      const kinds = [...TIMED.kinds];
+      for (let i = kinds.length - 1; i > 0; i--) {
+        const j = Math.floor(rand.r() * (i + 1));
+        [kinds[i], kinds[j]] = [kinds[j], kinds[i]];
+      }
+      const timed = kinds.flatMap((what) => Array.from({ length: TIMED.tries }, () => what)).find((what) => OBSTACLES[what](b));
+      if (timed) {
+        used.add(timed);
+        made++;
+      }
+    }
     const want = kind === "crown" ? Math.min(1, budget) : budget + (lay.extra ?? 0);
     for (let k = 0; k < 90 && made < want; k++) {
       const what = rand.pick(menu);
@@ -707,6 +851,35 @@ function placeBoxes(b: Build, len: number) {
     b.boxes.push(p);
     take(b, p, 1.4);
   }
+}
+
+const SLIVER = 1.5;
+const BENT = 0.82;
+const OVERLAP_STEP = 0.25;
+function bounds(poly: Vec[]) {
+  let x0 = Infinity,
+    y0 = Infinity,
+    x1 = -Infinity,
+    y1 = -Infinity;
+  for (const p of poly) {
+    x0 = Math.min(x0, p.x);
+    y0 = Math.min(y0, p.y);
+    x1 = Math.max(x1, p.x);
+    y1 = Math.max(y1, p.y);
+  }
+  return { x0, y0, x1, y1 };
+}
+function overlap(a: Vec[], b: Vec[]) {
+  const A = bounds(a),
+    B = bounds(b);
+  const x0 = Math.max(A.x0, B.x0),
+    y0 = Math.max(A.y0, B.y0),
+    x1 = Math.min(A.x1, B.x1),
+    y1 = Math.min(A.y1, B.y1);
+  let n = 0;
+  for (let y = y0 + OVERLAP_STEP / 2; y < y1; y += OVERLAP_STEP)
+    for (let x = x0 + OVERLAP_STEP / 2; x < x1; x += OVERLAP_STEP) if (inPoly(v(x, y), a) && inPoly(v(x, y), b)) n++;
+  return n * OVERLAP_STEP * OVERLAP_STEP;
 }
 
 export function polySdf(polys: Vec[][], x: number, y: number) {
@@ -771,6 +944,7 @@ export function framed(c: Course): Course {
 }
 
 const MOAT = { green: 6.4, wide: [3, 4.2], neck: 2.3 };
+const APPROACH = { often: 0.35, from: [10, 14] };
 function fairwayHole(rand: Rand, o: GenOpts, len: number, biome: Biome, budget: number): { c: Course; ramps: boolean; kind: string } {
   const ice = biome === "ice";
   const wet: Ground = PIT[biome];
@@ -840,6 +1014,7 @@ function fairwayHole(rand: Rand, o: GenOpts, len: number, biome: Biome, budget: 
   const water: Vec[][] = [];
   const sand: Vec[][] = [];
   const bridges: { poly: Vec[]; ends: [Vec, Vec] }[] = [];
+  const stacked = (poly: Vec[]) => zones.some((z) => graded(z) && overlap(z.poly, poly) > SLIVER);
   const overlapsAny = (poly: Vec[], others: Vec[][], margin: number) =>
     others.some((o2) => poly.some((p) => inPoly(p, o2) || o2.some((q) => hyp(q.x - p.x, q.y - p.y) < margin)));
   let made = 0;
@@ -954,19 +1129,18 @@ function fairwayHole(rand: Rand, o: GenOpts, len: number, biome: Biome, budget: 
       const s = path[Math.floor(rand.R(0.4, 0.75) * (path.length - 1))];
       if (!clear(s, 3)) continue;
       const radius = rand.R(3, 4.5);
-      zones.push({ kind: "mound", poly: circle(s.x, s.y, radius, 20), center: v(s.x, s.y), radius, strength: rand.R(4, 7) });
+      const poly = circle(s.x, s.y, radius, 20);
+      if (stacked(poly)) continue;
+      zones.push({ kind: "mound", poly, center: v(s.x, s.y), radius, strength: rand.R(4, 7) });
       taken.push({ c: s, r: radius - 1 });
       made++;
     } else if (what === "rise") {
       const s = path[Math.floor(rand.R(0.3, 0.75) * (path.length - 1))];
       if (!clear(s, 2) || zones.some((z) => z.kind === "slope")) continue;
       const up = rand.chance(0.5);
-      zones.push({
-        kind: "slope",
-        poly: across(s, s, rand.R(6, 10), s.hw + f.rough + 1),
-        dir: up ? v(-s.dx, -s.dy) : v(s.dx, s.dy),
-        strength: rand.R(6, 10),
-      });
+      const poly = across(s, s, rand.R(6, 10), s.hw + f.rough + 1);
+      if (stacked(poly)) continue;
+      zones.push({ kind: "slope", poly, dir: up ? v(-s.dx, -s.dy) : v(s.dx, s.dy), strength: rand.R(6, 10) });
       made++;
     } else if (what === "valley") {
       const i0 = Math.floor(rand.R(0.2, 0.5) * (path.length - 1)),
@@ -975,7 +1149,9 @@ function fairwayHole(rand: Rand, o: GenOpts, len: number, biome: Biome, budget: 
         z = path[i1];
       if (!z || i1 <= i0 || zones.some((k) => k.kind === "mound")) continue;
       const radius = Math.min(a.hw, z.hw) + 1.5;
-      zones.push({ kind: "mound", poly: pill(a, z, radius), center: v(a.x, a.y), to: v(z.x, z.y), radius, strength: -rand.R(4, 7) });
+      const poly = pill(a, z, radius);
+      if (stacked(poly)) continue;
+      zones.push({ kind: "mound", poly, center: v(a.x, a.y), to: v(z.x, z.y), radius, strength: -rand.R(4, 7) });
       made++;
     }
   }
@@ -1024,6 +1200,24 @@ function fairwayHole(rand: Rand, o: GenOpts, len: number, biome: Biome, budget: 
     walls.push({ pts: [a, z], w: 0.6, h: 0.6, style: WALL[biome] });
     for (const q of beads(a, z)) taken.push({ c: q, r: 1.6 });
   }
+  const movers: Mover[] = [];
+  if (o.hazards > 0 && rand.chance(APPROACH.often)) {
+    const s = path[Math.max(0, path.length - 1 - Math.round(rand.R(APPROACH.from[0], APPROACH.from[1])))];
+    const reach = s.hw - 0.8;
+    const a = v(s.x + s.dy * reach, s.y - s.dx * reach),
+      z = v(s.x - s.dy * reach, s.y + s.dx * reach);
+    if (clear(s, 2) && [a, s, z].every(dry)) {
+      movers.push({
+        kind: "slider",
+        a,
+        b: z,
+        size: v(Math.abs(s.dx) > 0.5 ? 1.6 : 1.4, Math.abs(s.dx) > 0.5 ? 1.4 : 1.6),
+        period: rand.R(3, 4.5),
+        phase: rand.r(),
+      });
+      for (const q of beads(a, z)) taken.push({ c: q, r: 1.6 });
+    }
+  }
   const boxes: Vec[] = [];
   for (let k = 0; k < 30 && boxes.length < 1 + (rand.chance(0.6) ? 1 : 0) + (len > 0.6 ? 1 : 0); k++) {
     const s = path[Math.floor(rand.R(0.2, 0.85) * (path.length - 1))];
@@ -1054,7 +1248,7 @@ function fairwayHole(rand: Rand, o: GenOpts, len: number, biome: Biome, budget: 
     blocks: [],
     props,
     bumpers: [],
-    movers: [],
+    movers,
     portals: [],
     wells: [],
     lamps: [],
@@ -1104,12 +1298,14 @@ const far = (p: Vec, others: Vec[], d: number) => others.every((q) => hyp(p.x - 
 function shakyRound(c: Course, w: World, hands: number, onShot?: (shot: Shot) => void) {
   const r = rng(hands * 7919 + c.tee.x * 13);
   const open = c.surface === "rough" || c.surface === "snow";
+  const start = rng(hands * 104729 + c.cup.y * 17)() * TIMING.start;
   return playHole(c, w, {
     limit: 9,
     shaky: () => r() * 2 - 1,
     angles: open ? 16 : 24,
     powers: [0.14, 0.24, 0.36, 0.5, 0.66, 0.84, 1],
     onShot,
+    timing: { start, waits: TIMING.waits },
   });
 }
 
@@ -1132,11 +1328,16 @@ function boxesOnLine(c: Course, shots: Shot[]): Vec[] {
     ...c.props.filter((pr) => pr.solid).map((pr) => ({ at: pr.at, r: pr.r + 1.3 })),
     ...(c.mines ?? []).map((at) => ({ at, r: 1.9 })),
     ...c.movers.map((m) =>
-      m.kind === "spinner"
+      m.kind === "spinner" || m.kind === "sweeper"
         ? { at: m.at, r: m.L + 1.2 }
         : m.kind === "windmill"
           ? { at: m.hub, r: m.L + 1.2 }
-          : { at: v((m.a.x + m.b.x) / 2, (m.a.y + m.b.y) / 2), r: hyp(m.b.x - m.a.x, m.b.y - m.a.y) / 2 + hyp(m.size.x, m.size.y) / 2 + 1 },
+          : m.kind === "door"
+            ? { at: v((m.a.x + m.b.x) / 2, (m.a.y + m.b.y) / 2), r: hyp(m.b.x - m.a.x, m.b.y - m.a.y) / 2 + 1.2 }
+            : {
+                at: v((m.a.x + m.b.x) / 2, (m.a.y + m.b.y) / 2),
+                r: hyp(m.b.x - m.a.x, m.b.y - m.a.y) / 2 + hyp(m.size.x, m.size.y) / 2 + 1,
+              },
     ),
   ];
   const fits = (p: Vec) =>
@@ -1223,10 +1424,93 @@ export function problems(c: Course, ramps = false): string | null {
     if (!onBoard(b) || !playable(g) || g === "sand" || (g === "snow" && c.surface !== "snow")) return "box in a hazard";
     if (wallDist(b) < 1) return "box against a wall";
   }
-  for (const m of c.movers) if (m.kind === "spinner" && wallDist(m.at) < m.L + 0.7) return "spinner hits the wall";
+  const why = moverTrouble(c, wallDist) ?? slopeTrouble(c, w, onBoard, wallDist);
+  if (why) return why;
   if ((c.tees?.length ?? 0) < 3) return "no room on the tee";
   if (!ramps) {
     if (!reachable(c, w, c.tee.x, c.tee.y)) return "no way round on the ground";
+  }
+  return null;
+}
+
+const solids = (c: Course) => [...c.bumpers, ...c.props.filter((p) => p.solid)];
+function reachOf(m: Mover): { at: Vec; r: number } {
+  if (m.kind === "spinner" || m.kind === "sweeper") return { at: m.at, r: m.L + m.w / 2 };
+  if (m.kind === "windmill") return { at: m.hub, r: hyp(m.mouth[1].x - m.mouth[0].x, m.mouth[1].y - m.mouth[0].y) / 2 + 0.5 };
+  const half = hyp(m.b.x - m.a.x, m.b.y - m.a.y) / 2;
+  return { at: v((m.a.x + m.b.x) / 2, (m.a.y + m.b.y) / 2), r: half + (m.kind === "slider" ? hyp(m.size.x, m.size.y) / 2 : 0) };
+}
+
+function crateEdges(m: Mover): Vec[] {
+  if (m.kind !== "slider") return [];
+  return [m.a, m.b].flatMap((end) => {
+    const box = sliderRect(end, m.size);
+    return [...box, ...box.map((p, i) => v((p.x + box[(i + 1) % 4].x) / 2, (p.y + box[(i + 1) % 4].y) / 2))];
+  });
+}
+
+function moverTrouble(c: Course, wallDist: (p: Vec) => number): string | null {
+  for (const m of c.movers) {
+    if (m.kind === "spinner") {
+      if (wallDist(m.at) - m.L - m.w / 2 < SWEEP.gap) return "spinner hits the wall";
+      if (solids(c).some((o) => hyp(o.at.x - m.at.x, o.at.y - m.at.y) - o.r - m.L - m.w / 2 < SWEEP.gap)) return "spinner hits a bumper";
+    }
+    if (m.kind === "slider" && c.greens.some((g) => g.rim !== false) && crateEdges(m).some((p) => wallDist(p) < SWEEP.gap))
+      return "a crate pins a ball against the wall";
+    if (m.kind === "sweeper") {
+      const sweep = swept(m.at, m.dir, m.L, m.arc);
+      if (sweep.some((q) => wallDist(q) - m.w / 2 < SWEEP.gap)) return "sweeper hits the wall";
+      if (sweep.some((q) => solids(c).some((o) => hyp(o.at.x - q.x, o.at.y - q.y) - o.r - m.w / 2 < SWEEP.gap)))
+        return "sweeper hits a bumper";
+    }
+  }
+  const reach = c.movers.map(reachOf);
+  for (let i = 0; i < reach.length; i++)
+    for (let j = i + 1; j < reach.length; j++)
+      if (hyp(reach[i].at.x - reach[j].at.x, reach[i].at.y - reach[j].at.y) < reach[i].r + reach[j].r + 0.5)
+        return "movers in each other's way";
+  return null;
+}
+
+const bowl = (z: Zone) => z.kind === "mound" && z.strength < 0 && !z.to;
+function polyDist(p: Vec, poly: Vec[]) {
+  if (inPoly(p, poly)) return 0;
+  let d = Infinity;
+  for (const [a, b] of edges(poly)) {
+    const q = closest(p, a, b);
+    d = Math.min(d, hyp(p.x - q.x, p.y - q.y));
+  }
+  return d;
+}
+const BEND = { window: 3, step: 0.25, far: 20, wall: 0.25 };
+function slopeTrouble(c: Course, w: World, onBoard: (p: Vec) => boolean, wallDist: (p: Vec) => number): string | null {
+  const grades = c.zones.filter(graded);
+  for (let i = 0; i < grades.length; i++)
+    for (let j = i + 1; j < grades.length; j++) if (overlap(grades[i].poly, grades[j].poly) > SLIVER) return "slopes stacked on each other";
+  const lips = grades.filter((z) => !bowl(z));
+  if (!lips.length || c.greens.every((g) => g.rim === false)) return null;
+  const path = walkToCup(c, distanceField(c, w));
+  const unit = (x: number, y: number) => {
+    const d = hyp(x, y) || 1;
+    return v(x / d, y / d);
+  };
+  const rimAlong = (p: Vec, d: Vec) => {
+    for (let t = BEND.step; t < BEND.far; t += BEND.step) {
+      const q = v(p.x + d.x * t, p.y + d.y * t);
+      if (!onBoard(q) || wallDist(q) < BEND.wall) return q;
+    }
+    return null;
+  };
+  const W = BEND.window;
+  for (let i = W; i + W < path.length; i++) {
+    const p = path[i];
+    const din = unit(p.x - path[i - W].x, p.y - path[i - W].y),
+      dout = unit(path[i + W].x - p.x, path[i + W].y - p.y);
+    if (din.x * dout.x + din.y * dout.y > BENT) continue;
+    for (const d of [din, unit(din.x - dout.x, din.y - dout.y), v(-dout.x, -dout.y)]) {
+      const rim = rimAlong(p, d);
+      if (rim && lips.some((z) => polyDist(rim, z.poly) < BEND_ROOM)) return "a slope on the outside of a bend";
+    }
   }
   return null;
 }

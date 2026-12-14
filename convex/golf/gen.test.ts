@@ -1,5 +1,8 @@
 import { describe, expect, test, vi } from "vitest";
-import { botLine, generateHole, problems } from "./gen";
+import { BALL_R, closest, compile, poseOf, v, type Course, type Vec } from "./engine";
+import { botLine, generateHole, problems, SWEEP } from "./gen";
+import { circle } from "./shapes";
+import { withTees } from "./holes";
 
 describe("generated holes", () => {
   const cases = [
@@ -48,4 +51,102 @@ describe("generated holes", () => {
     const fresh = (await import("./gen")).generateHole(b);
     expect(after).toEqual(fresh);
   }, 120_000);
+});
+
+const box = (x0: number, y0: number, x1: number, y1: number) => [v(x0, y0), v(x1, y0), v(x1, y1), v(x0, y1)];
+let boards = 0;
+function board(greens: Vec[][], extra: Partial<Course> = {}): Course {
+  return withTees({
+    id: `board-${boards++}`,
+    name: "Board",
+    course: "Test",
+    theme: "hills",
+    par: 3,
+    w: 40,
+    h: 40,
+    tee: v(10, 35),
+    cup: v(10, 6),
+    off: "oob",
+    greens: greens.map((poly) => ({ poly })),
+    zones: [],
+    walls: [],
+    blocks: [],
+    props: [],
+    bumpers: [],
+    movers: [],
+    portals: [],
+    wells: [],
+    lamps: [],
+    boxes: [],
+    mines: [],
+    ...extra,
+  });
+}
+const TUBE = box(6, 3, 14, 38);
+const ELL = [v(6, 3), v(34, 3), v(34, 11), v(14, 11), v(14, 38), v(6, 38)];
+
+describe("slopes the ball can't read", () => {
+  test("two slopes stacked on one spot are thrown out, one alone is fine", () => {
+    const one = { kind: "slope" as const, poly: box(6, 18, 14, 24), dir: v(1, 0), strength: 6 };
+    expect(problems(board([TUBE], { zones: [one] }))).toBeNull();
+    const two = { kind: "slope" as const, poly: box(6, 20, 14, 26), dir: v(0, 1), strength: 6 };
+    expect(problems(board([TUBE], { zones: [one, two] }))).toBe("slopes stacked on each other");
+    const hill = { kind: "mound" as const, poly: circle(10, 21, 3, 20), center: v(10, 21), radius: 3, strength: 6 };
+    expect(problems(board([TUBE], { zones: [one, hill] }))).toBe("slopes stacked on each other");
+    const apart = { kind: "slope" as const, poly: box(6, 26, 14, 30), dir: v(0, 1), strength: 6 };
+    expect(problems(board([TUBE], { zones: [one, apart] }))).toBeNull();
+  });
+
+  test("a slope by the rim on the outside of a bend is thrown out, the same slope down a straight is not", () => {
+    const bend = { tee: v(10, 35), cup: v(30, 7) };
+    const corner = { kind: "slope" as const, poly: box(6, 3, 12, 9), dir: v(0, 1), strength: 6 };
+    expect(problems(board([ELL], { ...bend, zones: [corner] }))).toBe("a slope on the outside of a bend");
+    const down = { kind: "slope" as const, poly: box(6, 24, 14, 30), dir: v(0, 1), strength: 6 };
+    expect(problems(board([ELL], { ...bend, zones: [down] }))).toBeNull();
+  });
+});
+
+const armsOf = (m: Course["movers"][number], t: number) => {
+  const pose = poseOf(m, t);
+  if (pose.kind === "spinner" && m.kind === "spinner")
+    return Array.from({ length: m.arms }, (_, k) => pose.angle + (k * Math.PI * 2) / m.arms);
+  return pose.kind === "sweeper" ? [pose.angle] : [];
+};
+
+describe("moving obstacles", () => {
+  test("a spinner or sweeper that would pin a ball against the wall is thrown out", () => {
+    const spin = (L: number) => ({ kind: "spinner" as const, at: v(10, 20), L, arms: 2, omega: 1.4, w: SWEEP.w });
+    expect(problems(board([TUBE], { movers: [spin(2.2)] }))).toBeNull();
+    expect(problems(board([TUBE], { movers: [spin(3.2)] }))).toBe("spinner hits the wall");
+    const sweep = (L: number) => ({ kind: "sweeper" as const, at: v(7.6, 20), dir: v(1, 0), L, arc: 1.1, period: 3, w: SWEEP.w });
+    expect(problems(board([TUBE], { movers: [sweep(4.6)] }))).toBeNull();
+    expect(problems(board([TUBE], { movers: [sweep(5.8)] }))).toBe("sweeper hits the wall");
+    expect(problems(board([TUBE], { movers: [spin(2.2), sweep(4.6)] }))).toBe("movers in each other's way");
+  });
+
+  const sample = [1, 2, 3, 4, 5, 6].flatMap((seed) => [0, 1].map((n) => ({ seed, n, terrain: 2, style: 0, hazards: 1 })));
+  test("about a third of mini holes get a timing obstacle, of more than one kind, none touching a wall", () => {
+    const holes = sample.map((o) => generateHole(o));
+    const timed = holes.filter((c) => c.movers.length);
+    expect(timed.length).toBeGreaterThanOrEqual(Math.floor(sample.length / 4));
+    expect(new Set(timed.flatMap((c) => c.movers.map((m) => m.kind))).size).toBeGreaterThanOrEqual(2);
+    for (const c of timed) {
+      const walls = compile(c).segs.filter((s) => s.h < 50);
+      for (const m of c.movers) {
+        if (m.kind !== "spinner" && m.kind !== "sweeper") continue;
+        for (let t = 0; t < 8; t += 0.05)
+          for (const a of armsOf(m, t))
+            for (let d = 0; d <= m.L; d += 0.25) {
+              const p = v(m.at.x + Math.cos(a) * d, m.at.y + Math.sin(a) * d);
+              const gap = Math.min(
+                ...walls.map((s) => {
+                  const q = closest(p, s.a, s.b);
+                  return Math.hypot(p.x - q.x, p.y - q.y) - s.r;
+                }),
+              );
+              expect(gap - m.w / 2, `${c.name} ${m.kind}`).toBeGreaterThan(2 * BALL_R);
+            }
+      }
+    }
+  }, 600_000);
 });

@@ -13,6 +13,7 @@ import {
   CUP_SAFE_R,
   dartPath,
   DT,
+  DOOR,
   fireTargeted,
   FREEZE_S,
   hop,
@@ -671,6 +672,11 @@ function inReach(c: Course, b: Ball) {
       const q = closest(b, m.mouth[0], m.mouth[1]);
       if (hyp(b.x - q.x, b.y - q.y) < 0.22 + b.r + 0.01) return true;
     }
+    if (m.kind === "door") {
+      const q = closest(b, m.a, m.b);
+      if (hyp(b.x - q.x, b.y - q.y) < DOOR.r + b.r - LEANING) return true;
+    }
+    if (m.kind === "sweeper" && sweeps(m, b)) return true;
     if (m.kind === "slider") {
       const hx = m.size.x / 2 + 0.06 + b.r + 0.01,
         hy = m.size.y / 2 + 0.06 + b.r + 0.01;
@@ -684,6 +690,20 @@ function inReach(c: Course, b: Ball) {
     }
   }
   return false;
+}
+const LEANING = 0.005;
+function sweeps(m: Extract<Course["movers"][number], { kind: "sweeper" }>, b: Ball) {
+  const pad = m.w / 2 + b.r + 0.01;
+  const ux = b.x - m.at.x,
+    uy = b.y - m.at.y,
+    d = hyp(ux, uy);
+  if (d >= m.L + pad) return false;
+  if (d < pad || ux * m.dir.x + uy * m.dir.y >= d * dcos(m.arc)) return true;
+  return [m.arc, -m.arc].some((a) => {
+    const tip = { x: m.at.x + (m.dir.x * dcos(a) - m.dir.y * dsin(a)) * m.L, y: m.at.y + (m.dir.x * dsin(a) + m.dir.y * dcos(a)) * m.L };
+    const q = closest(b, m.at, tip);
+    return hyp(b.x - q.x, b.y - q.y) < m.w / 2 + b.r - LEANING;
+  });
 }
 export const quiet = (s: WorldState, c: Course) =>
   s.strikes.length === 0 &&

@@ -22,6 +22,7 @@ import {
 import { BUMPER_PLAINS } from "./plains";
 import { COLD_START } from "./coldstart";
 import { SANDBOX } from "./sandbox";
+import { advance, applyCmd, newWorld, quiet, TPS } from "./world";
 
 const settle = (sim: Sim, world: World, seconds = 40) => {
   for (let i = 0; i < seconds / DT && (sim.mode === "roll" || sim.mode === "out"); i++) step(sim, world);
@@ -392,5 +393,88 @@ describe("wind over the whole hole", () => {
     const sim = newSim(rink);
     shoot(sim, -Math.PI / 2, 0.2);
     expect(settle(sim, compile(rink)).mode).toBe("aim");
+  });
+});
+
+describe("timing obstacles", () => {
+  const tube = (movers: Course["movers"]) => plain({ greens: [{ poly: box(5, 20, 15, 40) }], tee: v(10, 38), cup: v(10, 22), movers });
+  const sweeper = { kind: "sweeper" as const, at: v(6.6, 30), dir: v(1, 0), L: 6, arc: 1.2, period: 3, phase: 0, w: 0.4 };
+  const door = { kind: "door" as const, a: v(5, 30), b: v(15, 30), period: 3.6, shut: 0.45 };
+  const stillAt = (c: Course, p: { x: number; y: number }) => Object.assign(newSim(c), { x: p.x, y: p.y, rest: v(p.x, p.y) });
+
+  test("a sweeper swings back and forth across the tube, never past its arc", () => {
+    const angles: number[] = [];
+    for (let t = 0; t < 6; t += 0.01) {
+      const pose = poseOf(sweeper, t);
+      if (pose.kind !== "sweeper") throw new Error(pose.kind);
+      angles.push(pose.angle);
+      const ahead = poseOf(sweeper, t + 1e-6);
+      if (ahead.kind === "sweeper") expect(pose.omega).toBeCloseTo((ahead.angle - pose.angle) / 1e-6, 3);
+    }
+    expect(Math.max(...angles)).toBeCloseTo(sweeper.arc, 3);
+    expect(Math.min(...angles)).toBeCloseTo(-sweeper.arc, 3);
+  });
+
+  test("a sweeper shoves a ball in its swing and leaves one behind its hinge alone", () => {
+    const c = tube([sweeper]);
+    const w = compile(c);
+    const inTheWay = stillAt(c, v(10, 30));
+    const behind = stillAt(c, v(7, 37));
+    let moved = false;
+    for (let i = 0; i < 3 / DT; i++) {
+      step(inTheWay, w);
+      step(behind, w);
+      if (inTheWay.mode === "roll") moved = true;
+    }
+    expect(moved).toBe(true);
+    expect(behind.mode).toBe("aim");
+    expect([behind.x, behind.y]).toEqual([7, 37]);
+  });
+
+  test("a world goes quiet with a ball outside a sweeper's swing, and not with one in it", () => {
+    const c = tube([sweeper]);
+    const s = newWorld(c);
+    applyCmd(s, c, { tick: 0, by: "a", seq: 0, kind: "join" });
+    Object.assign(s.balls[0], { x: 7, y: 37 });
+    expect(quiet(s, c)).toBe(true);
+    Object.assign(s.balls[0], { x: 10, y: 30, rest: v(10, 30) });
+    expect(quiet(s, c)).toBe(false);
+    advance(s, compile(c), TPS * sweeper.period * 3, []);
+    expect(quiet(s, c)).toBe(true);
+  });
+
+  test("a ball left in a doorway is pushed clear as it shuts, and then the world can sleep", () => {
+    const c = tube([door]);
+    const s = newWorld(c);
+    applyCmd(s, c, { tick: 0, by: "a", seq: 0, kind: "join" });
+    Object.assign(s.balls[0], { x: 10, y: 30.1, rest: v(10, 30.1) });
+    expect(quiet(s, c)).toBe(false);
+    advance(s, compile(c), TPS * door.period * 2, []);
+    expect(Math.abs(s.balls[0].y - 30)).toBeGreaterThan(0.6);
+    expect(quiet(s, c)).toBe(true);
+  });
+
+  test("a door slides shut and open on its cycle, and only stops a ball while it's shut", () => {
+    const shut: boolean[] = [];
+    for (let t = 0; t < door.period; t += 0.05) {
+      const pose = poseOf(door, t);
+      if (pose.kind !== "door") throw new Error(pose.kind);
+      expect(pose.k).toBeGreaterThanOrEqual(0);
+      expect(pose.k).toBeLessThanOrEqual(1);
+      shut.push(pose.closed);
+    }
+    const share = shut.filter(Boolean).length / shut.length;
+    expect(share).toBeGreaterThan(0.3);
+    expect(share).toBeLessThan(0.5);
+    const c = tube([door]);
+    const w = compile(c);
+    const through = (t: number) => {
+      const sim = Object.assign(newSim(c), { t });
+      shoot(sim, -Math.PI / 2, 0.45);
+      settle(sim, w, 8);
+      return sim.y;
+    };
+    expect(through(0.2 * door.period)).toBeGreaterThan(30);
+    expect(through(0.6 * door.period)).toBeLessThan(30);
   });
 });

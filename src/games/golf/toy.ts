@@ -11,11 +11,13 @@ import {
   poseOf,
   rng,
   sliderRect,
+  type Area,
   type Course,
   type Mover,
   type Patch,
   type Prop,
   type Sim,
+  type Theme,
   type Vec,
 } from "../../../convex/golf/engine";
 import type { Missile, Storm } from "../../../convex/golf/world";
@@ -25,6 +27,12 @@ import { DESERT_PALETTE, FX, ICE_PALETTE, PALETTE, VOID_FALLBACK, type CoursePal
 type Ctx = CanvasRenderingContext2D;
 
 let C: CoursePalette = PALETTE;
+let HOME: CoursePalette = PALETTE;
+let AREAS: { poly: Vec[]; c: CoursePalette }[] = [];
+const paletteOf = (theme: Theme) => (theme === "ice" ? ICE_PALETTE : theme === "desert" ? DESERT_PALETTE : PALETTE);
+const paint = (at: Vec) => {
+  C = AREAS.find((a) => inPoly(at, a.poly))?.c ?? HOME;
+};
 const v0: Vec = { x: 0, y: 0 };
 const SHADOW: Vec = { x: 0.1, y: 0.16 };
 const BOARD_SHADOW: Vec = { x: 0.3, y: 0.45 };
@@ -347,6 +355,9 @@ function drawWisp(ctx: Ctx, w: Wisp) {
   ctx.fill();
 }
 
+const moverAt = (m: Mover): Vec =>
+  m.kind === "spinner" || m.kind === "sweeper" ? m.at : m.kind === "windmill" ? m.hub : { x: (m.a.x + m.b.x) / 2, y: (m.a.y + m.b.y) / 2 };
+
 function drawMover(ctx: Ctx, m: Mover, t: number) {
   const pose = poseOf(m, t);
   if (pose.kind === "spinner" && m.kind === "spinner") {
@@ -359,6 +370,22 @@ function drawMover(ctx: Ctx, m: Mover, t: number) {
     circ(ctx, m.at.x, m.at.y, m.w * 0.9);
     ctx.fillStyle = C.wood;
     ctx.fill();
+  } else if (pose.kind === "sweeper" && m.kind === "sweeper") {
+    ctx.lineCap = "round";
+    drawRail(ctx, [m.at, { x: m.at.x + Math.cos(pose.angle) * m.L, y: m.at.y + Math.sin(pose.angle) * m.L }], false, m.w);
+    circ(ctx, m.at.x, m.at.y, m.w * 1.1);
+    ctx.fillStyle = C.wood;
+    ctx.fill();
+    ctx.strokeStyle = C.woodLine;
+    ctx.lineWidth = 0.1;
+    ctx.stroke();
+  } else if (pose.kind === "windmill" && m.kind === "windmill") {
+    drawSails(ctx, m, pose.angle);
+  } else if (pose.kind === "door" && m.kind === "door") {
+    const mid = { x: (m.a.x + m.b.x) / 2, y: (m.a.y + m.b.y) / 2 };
+    if (pose.k > 0)
+      for (const post of [m.a, m.b])
+        drawRail(ctx, [post, { x: post.x + (mid.x - post.x) * pose.k, y: post.y + (mid.y - post.y) * pose.k }], false, 0.6);
   } else if (pose.kind === "slider" && m.kind === "slider") {
     const r = sliderRect(pose.at, m.size);
     path(ctx, r);
@@ -373,6 +400,90 @@ function drawMover(ctx: Ctx, m: Mover, t: number) {
     ctx.moveTo(r[1].x, r[1].y);
     ctx.lineTo(r[3].x, r[3].y);
     ctx.stroke();
+  }
+}
+
+const SAIL = { root: 0.35, width: 0.5 };
+function drawSails(ctx: Ctx, m: Extract<Mover, { kind: "windmill" }>, angle: number) {
+  const across = Math.atan2(m.mouth[1].x - m.mouth[0].x, -(m.mouth[1].y - m.mouth[0].y));
+  ctx.lineJoin = "round";
+  for (let k = 0; k < m.arms; k++) {
+    const a = angle + (k * Math.PI * 2) / m.arms + across - Math.PI;
+    const ux = Math.cos(a),
+      uy = Math.sin(a);
+    const nx = -uy * SAIL.width,
+      ny = ux * SAIL.width;
+    const r0 = SAIL.root,
+      r1 = m.L;
+    path(ctx, [
+      { x: m.hub.x + ux * r0, y: m.hub.y + uy * r0 },
+      { x: m.hub.x + ux * r1, y: m.hub.y + uy * r1 },
+      { x: m.hub.x + ux * r1 + nx, y: m.hub.y + uy * r1 + ny },
+      { x: m.hub.x + ux * r0 + nx * 0.6, y: m.hub.y + uy * r0 + ny * 0.6 },
+    ]);
+    ctx.fillStyle = C.wood;
+    ctx.fill();
+    ctx.strokeStyle = C.woodLine;
+    ctx.lineWidth = 0.08;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(m.hub.x, m.hub.y);
+    ctx.lineTo(m.hub.x + ux * r1, m.hub.y + uy * r1);
+    ctx.strokeStyle = C.woodLine;
+    ctx.lineWidth = 0.18;
+    ctx.stroke();
+  }
+  circ(ctx, m.hub.x, m.hub.y, 0.5);
+  ctx.fillStyle = C.bumper;
+  ctx.fill();
+  ctx.strokeStyle = C.woodLine;
+  ctx.lineWidth = 0.1;
+  ctx.stroke();
+}
+
+const FADE = { bands: 14, wide: 3.2, behind: 0.6 };
+function drawAreas(ctx: Ctx, c: Course, view: { x0: number; y0: number; x1: number; y1: number }) {
+  const boards = c.greens.map((g) => g.poly);
+  const base = ctx.globalAlpha;
+  for (const a of c.areas ?? []) {
+    C = paletteOf(a.theme);
+    const plain = a.surface === "rough" || a.surface === "snow";
+    drawBoard(ctx, [a.poly], null, view, plain);
+    if (a.fade) drawFade(ctx, a, boards, view, plain, base);
+  }
+  ctx.globalAlpha = base;
+  C = HOME;
+}
+
+function drawFade(
+  ctx: Ctx,
+  a: Area,
+  boards: Vec[][],
+  view: { x0: number; y0: number; x1: number; y1: number },
+  plain: boolean,
+  base: number,
+) {
+  if (!a.fade) return;
+  const [p, q] = a.fade;
+  const L = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+  const ux = (q.x - p.x) / L,
+    uy = (q.y - p.y) / L;
+  const nx = -uy * FADE.wide,
+    ny = ux * FADE.wide;
+  for (let k = 0; k < FADE.bands; k++) {
+    const s0 = k ? (L * k) / FADE.bands : -FADE.behind,
+      s1 = (L * (k + 1)) / FADE.bands;
+    ctx.save();
+    path(ctx, [
+      { x: p.x + ux * s0 + nx, y: p.y + uy * s0 + ny },
+      { x: p.x + ux * s1 + nx, y: p.y + uy * s1 + ny },
+      { x: p.x + ux * s1 - nx, y: p.y + uy * s1 - ny },
+      { x: p.x + ux * s0 - nx, y: p.y + uy * s0 - ny },
+    ]);
+    ctx.clip();
+    ctx.globalAlpha = base * (1 - (k + 0.5) / FADE.bands);
+    drawBoard(ctx, boards, null, view, plain);
+    ctx.restore();
   }
 }
 
@@ -1164,9 +1275,12 @@ const nearestCup = (c: Course, p: Vec) =>
   allCups(c).reduce((a, k) => (Math.hypot(k.x - p.x, k.y - p.y) < Math.hypot(a.x - p.x, a.y - p.y) ? k : a));
 
 export function drawFrame(ctx: Ctx, f: Frame) {
-  C = f.c.theme === "ice" ? ICE_PALETTE : f.c.theme === "desert" ? DESERT_PALETTE : PALETTE;
+  HOME = paletteOf(f.c.theme);
+  AREAS = (f.c.areas ?? []).map((a) => ({ poly: a.poly, c: paletteOf(a.theme) }));
+  C = HOME;
   drawScene(ctx, f);
-  C = PALETTE;
+  C = HOME = PALETTE;
+  AREAS = [];
 }
 
 function drawScene(ctx: Ctx, f: Frame) {
@@ -1221,6 +1335,7 @@ function drawScene(ctx: Ctx, f: Frame) {
     view,
     rough,
   );
+  drawAreas(ctx, c, view);
   if (!c.open) {
     ctx.save();
     ctx.beginPath();
@@ -1231,6 +1346,7 @@ function drawScene(ctx: Ctx, f: Frame) {
     ctx.clip("evenodd");
   }
   for (const z of c.zones) {
+    paint(z.poly[0]);
     if (rough && (z.kind === "green" || z.kind === "packed" || z.kind === "fringe")) {
       ctx.save();
       drawBoard(
@@ -1252,6 +1368,7 @@ function drawScene(ctx: Ctx, f: Frame) {
     else if (z.kind === "slope") drawSlope(ctx, z.poly, z.dir, z.strength);
     else if (z.kind === "mound") drawMound(ctx, z.center, z.to, z.radius, z.strength);
   }
+  C = HOME;
   if (!c.open) ctx.restore();
   ctx.globalAlpha = intro;
   for (const p of c.portals) {
@@ -1300,10 +1417,23 @@ function drawScene(ctx: Ctx, f: Frame) {
   }
   ctx.restore();
   for (const g of c.greens) if (g.rim !== false) drawRail(ctx, g.poly, true, 0.6);
-  for (const w of c.walls) drawRail(ctx, w.pts, !!w.closed, Math.max(0.5, w.w));
-  for (const [a, b] of c.gates ?? []) drawGate(ctx, a, b, (t - J.start - GATE.waits) / GATE.opens);
-  for (const pr of c.props) if (pr.solid) drawProp(ctx, pr);
-  for (const m of c.movers) drawMover(ctx, m, sim.t);
+  for (const w of c.walls) {
+    paint(w.pts[0]);
+    drawRail(ctx, w.pts, !!w.closed, Math.max(0.5, w.w));
+  }
+  C = HOME;
+  const timedDoor = c.movers.some((m) => m.kind === "door");
+  for (const [a, b] of c.gates ?? []) drawGate(ctx, a, b, timedDoor ? 1 : (t - J.start - GATE.waits) / GATE.opens);
+  for (const pr of c.props)
+    if (pr.solid) {
+      paint(pr.at);
+      drawProp(ctx, pr);
+    }
+  for (const m of c.movers) {
+    paint(moverAt(m));
+    drawMover(ctx, m, sim.t);
+  }
+  C = HOME;
   for (const z of c.zones) if (z.kind === "wind") drawWind(ctx, z.poly, z.dir, z.strength, t, sim.t);
   const wind = activeWind(sim, c);
   if (wind) {
@@ -1390,7 +1520,9 @@ function drawScene(ctx: Ctx, f: Frame) {
     circ(ctx, b.at.x + SHADOW.x, b.at.y + SHADOW.y, b.r * g);
     ctx.fillStyle = FX.shadow;
     ctx.fill();
+    paint(b.at);
     drawBumper(ctx, b.at, b.r * g, Math.min(1, (t - (f.hits.get(i) ?? -9)) / 0.45));
+    C = HOME;
   });
   c.boxes.forEach((b, i) => {
     if (sim.boxes[i]) return;
