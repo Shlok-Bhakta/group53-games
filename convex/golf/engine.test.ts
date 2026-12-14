@@ -5,6 +5,7 @@ import {
   DECEL,
   DOOR,
   RESTING,
+  reachSlack,
   SLIDER_R,
   WINDMILL_R,
   DT,
@@ -459,6 +460,7 @@ describe("timing obstacles", () => {
     expect(quiet(s, c)).toBe(true);
   });
 
+  const longSweep = { kind: "sweeper" as const, at: v(6.6, 30), dir: v(1, 0), L: 5.5, arc: 1.249, period: 2.6, phase: 0.5 / 624, w: 0.4 };
   const edgeCases: [string, Course["movers"][number], (off: number) => { x: number; y: number }][] = [
     ["door", door, (off) => v(10, 30 + DOOR.r + BALL_R + off)],
     [
@@ -473,15 +475,18 @@ describe("timing obstacles", () => {
       { kind: "slider", a: v(7, 30), b: v(13, 30), size: v(1.4, 1.6), period: 3 },
       (off) => v(10, 30 + 0.8 + SLIDER_R + BALL_R + off),
     ],
+    ["long fast sweeper", longSweep, (off) => v(longSweep.at.x + longSweep.L + longSweep.w / 2 + BALL_R + off, 30)],
   ];
   for (const [name, mover, at] of edgeCases)
-    test(`a ${name} hits a ball just inside its reach and wakes the world, and leaves one at or past it asleep, stepped or fast-forwarded`, () => {
+    test(`a ${name} hits a ball just inside where it wakes the world, and leaves one at or past that line asleep, stepped or fast-forwarded`, () => {
       const c = tube([mover]);
       const w = compile(c);
+      const slack = reachSlack(mover);
       for (const [off, hit] of [
-        [-RESTING * 4, true],
+        [-slack - 0.002, true],
+        [-slack + 0.002, false],
+        [-RESTING, false],
         [0, false],
-        [-RESTING / 2, false],
         [0.01, false],
       ] as const) {
         const s = newWorld(c);
@@ -493,10 +498,24 @@ describe("timing obstacles", () => {
           slow = unpack(pack(s));
         advance(fast, w, TPS * 8, []);
         while (slow.tick < TPS * 8) stepWorld(slow, w);
+        expect(quiet(fast, c), `${name} ${off}`).toBe(true);
         expect([fast.balls[0].x, fast.balls[0].y], `${name} ${off}`).toEqual([slow.balls[0].x, slow.balls[0].y]);
         expect(fast.balls[0].x !== p.x || fast.balls[0].y !== p.y, `${name} ${off}`).toBe(hit);
       }
     });
+
+  test("a ball the long sweeper's tick-by-tick poses never touch leaves the world asleep for good", () => {
+    const c = tube([longSweep]);
+    const s = newWorld(c);
+    applyCmd(s, c, { tick: 0, by: "a", seq: 0, kind: "join" });
+    const p = v(longSweep.at.x + 6.07399, 30);
+    Object.assign(s.balls[0], { x: p.x, y: p.y, rest: p });
+    expect(quiet(s, c)).toBe(true);
+    const slow = unpack(pack(s));
+    while (slow.tick < TPS * 180) stepWorld(slow, compile(c));
+    expect([slow.balls[0].x, slow.balls[0].y]).toEqual([p.x, p.y]);
+    expect(quiet(slow, c)).toBe(true);
+  });
 
   test("a ball left inside a crate's box is put out by its nearest side, not carried, and the world sleeps", () => {
     const crate = { kind: "slider" as const, a: v(7, 30), b: v(13, 30), size: v(1.4, 1.6), period: 3 };

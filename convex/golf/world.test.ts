@@ -6,6 +6,7 @@ import {
   groundAt,
   groundUnder,
   HAZARDS,
+  landable,
   ICE_S,
   poseOf,
   LEGACY_POWERS,
@@ -830,15 +831,40 @@ describe("playing a hole", () => {
     expect([at(fast, "a").x, at(fast, "a").y]).toEqual([at(slow, "a").x, at(slow, "a").y]);
   }, 120_000);
 
-  test("a Ghost shot that stops inside the crate is put out of it, and the world sleeps", () => {
+  test("a Ghost shot that stops in the crate's run goes back like any bad Ghost stop, and the next shot plays from there", () => {
     const s = crowd(["a"]);
     Object.assign(at(s, "a"), { x: 37, y: 39, rest: { x: 37, y: 39 }, bag: ["phase"] });
     advance(s, W, TPS * 14, [
       { tick: 470, by: "a", seq: 1, kind: "use", i: 0 },
       { tick: 480, by: "a", seq: 2, kind: "shot", a: 0, p: 0.28 },
     ]);
-    expect(at(s, "a").mode).toBe("aim");
+    const b = at(s, "a");
+    expect([b.mode, b.x, b.y]).toEqual(["aim", 37, 39]);
+    expect(landable(W, b)).toBe(true);
     expect(quiet(s, SANDBOX)).toBe(true);
+    const from = s.tick;
+    advance(s, W, from + TPS * 10, [{ tick: from, by: "a", seq: 3, kind: "shot", a: Math.PI, p: 0.3 }]);
+    expect(b.mode).toBe("aim");
+    expect(hyp(b.x - 37, b.y - 39)).toBeGreaterThan(3);
+    expect(landable(W, b)).toBe(true);
+    expect(s.events.filter((e) => e.tick >= from && e.ev.type === "splash")).toEqual([]);
+  });
+
+  test("a ball dropped inside the crate is put out on dry ground clear of the bridge rails, and can play on", () => {
+    const crate = SANDBOX.movers.find((m) => m.kind === "slider")!;
+    if (crate.kind !== "slider") throw new Error();
+    const s = crowd(["a"]);
+    const b = at(s, "a");
+    Object.assign(b, { x: crate.a.x + 0.2, y: crate.a.y - 0.9, rest: { x: crate.a.x + 0.2, y: crate.a.y - 0.9 } });
+    advance(s, W, TPS * 10, []);
+    expect(b.mode).toBe("aim");
+    expect(landable(W, b)).toBe(true);
+    expect(quiet(s, SANDBOX)).toBe(true);
+    const from = s.tick;
+    const spot = { x: b.x, y: b.y };
+    advance(s, W, from + TPS * 10, [{ tick: from, by: "a", seq: 1, kind: "shot", a: Math.PI, p: 0.3 }]);
+    expect(hyp(b.x - spot.x, b.y - spot.y)).toBeGreaterThan(1);
+    expect(s.events.filter((e) => e.tick >= from && e.ev.type === "splash")).toEqual([]);
   });
 });
 
