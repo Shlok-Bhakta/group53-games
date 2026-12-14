@@ -3,14 +3,14 @@ import { useMutation, useQuery } from "convex/react";
 import { toast } from "sonner";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
-import type { Course } from "../../../convex/golf/engine";
+import type { Course, Power } from "../../../convex/golf/engine";
 import { TPS, cmdOrder, type Cmd, type Packed, type Pending, type WorldState } from "../../../convex/golf/world";
 import { useServerClock } from "@/lib/serverClock";
 
 type Vec = { x: number; y: number };
 const SEQ_SPAN = 1_000_000_000;
-export type CmdKind = "shot" | "use" | "fire" | "hop" | "brake" | "reset";
-export type CmdArgs = { a?: number; p?: number; i?: number; x?: number; y?: number };
+export type CmdKind = "shot" | "use" | "fire" | "hop" | "brake" | "reset" | "end";
+export type CmdArgs = { a?: number; p?: number; i?: number; x?: number; y?: number; item?: Power };
 
 export type Net = {
   state: WorldState | null;

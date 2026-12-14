@@ -1,9 +1,20 @@
 import { useEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { toast } from "sonner";
-import { canShoot, groundUnder, newSim, type Course, type Power } from "../../../convex/golf/engine";
+import {
+  activeWind,
+  canShoot,
+  dartPath,
+  groundUnder,
+  newSim,
+  rarityOf,
+  usable,
+  type Course,
+  type Power,
+} from "../../../convex/golf/engine";
 import type { worldOf } from "../../../convex/golf/holes";
 import {
   advance,
+  afterPhase,
   newWorld,
   quiet,
   TPS,
@@ -16,7 +27,7 @@ import {
 } from "../../../convex/golf/world";
 import { SEAT_COLORS } from "@/games/seats";
 import * as sound from "./audio";
-import { FX, LAST_BALL_COLOR, PALETTE } from "./palette";
+import { FX, LAST_BALL_COLOR, PALETTE, RARITY_COLORS } from "./palette";
 import { ITEMS } from "./items";
 import { allCups, drawFrame, refreshTheme, type Camera, type Fx, type Juice, type Other } from "./toy";
 import type { Hud } from "./Hud";
@@ -39,12 +50,13 @@ const EASE_FAR_S = 0.28;
 const FAR = 4;
 const SLOW_MS = 1200;
 export type History = { start: Packed; cmds: Cmd[] };
-const ACTS = new Set<Cmd["kind"]>(["shot", "use", "fire", "hop", "brake", "reset"]);
+const ACTS = new Set<Cmd["kind"]>(["shot", "use", "fire", "hop", "brake", "reset", "end"]);
 const LEAD = Math.round(TPS * 0.6);
 type Replay = { s: WorldState; cmds: Cmd[]; acts: Cmd[]; k: number; t: number; by: string | null; endAt: number | null; trail: Vec[] };
 
 function statusOf(b: Ball) {
   if (b.t < b.frozenUntil) return "Frozen";
+  if (b.chill) return "Iced: half carry";
   if (b.t < b.stunUntil) return "Stunned";
   if (b.rattled) return "Rattled";
   if (b.t < b.blindUntil) return "Blinded";
@@ -158,6 +170,13 @@ export function useGolfLoop(props: LoopProps) {
       return placeholder;
     };
 
+    const targetShape = (kind: Power, me: Ball, at: Vec | null) => {
+      const aimAt = ITEMS[kind].aim!;
+      if (aimAt.kind !== "dart" || !at) return { ...aimAt, at };
+      const d = Math.hypot(at.x - me.x, at.y - me.y) || 1;
+      return { ...aimAt, at, path: dartPath(WORLD, me, { x: (at.x - me.x) / d, y: (at.y - me.y) / d }, aimAt.range ?? 14) };
+    };
+
     const play = (s: WorldState, how: "fresh" | "rebuilt" | "arrived") => {
       const fresh = how === "fresh";
       const mine = myBall(s);
@@ -229,10 +248,35 @@ export function useGolfLoop(props: LoopProps) {
               juice.current.flags = undefined;
             }
             break;
-          case "box":
+          case "box": {
+            const tier = rarityOf(ev.item);
+            const color = mine?.era === 2 ? RARITY_COLORS[tier] : undefined;
             if (isMe) sound.pickup();
-            fx.current.push({ kind: "boxpop", x: ev.x, y: ev.y, t, seed }, { kind: "spark", x: ev.x, y: ev.y, t, seed });
-            if (isMe) fx.current.push({ kind: "label", x: ev.x, y: ev.y, t, seed, text: ITEMS[ev.item].name });
+            if (isMe && color && tier === 3) sound.legendary();
+            fx.current.push({ kind: "boxpop", x: ev.x, y: ev.y, t, seed, color }, { kind: "spark", x: ev.x, y: ev.y, t, seed, color });
+            if (color && tier >= 2) fx.current.push({ kind: "ring", x: ev.x, y: ev.y, t, seed, big: tier === 3 ? 2.6 : 1.6, color });
+            if (isMe) fx.current.push({ kind: "label", x: ev.x, y: ev.y, t, seed, text: ITEMS[ev.item].name, color });
+            break;
+          }
+          case "reflect":
+            if (near) sound.shieldUp();
+            fx.current.push({ kind: "ring", x: ev.x, y: ev.y, t, seed, big: 1.4, color: PALETTE.shield });
+            if (isMe) fx.current.push({ kind: "label", x: ev.x, y: ev.y, t, seed, text: "Bounced it back" });
+            break;
+          case "gust":
+            if (near) sound.whoosh();
+            break;
+          case "place":
+            if (near) sound.knock(0.5);
+            fx.current.push({ kind: "puff", x: ev.x, y: ev.y, t, seed });
+            break;
+          case "shove":
+            if (near) sound.knock(0.8);
+            fx.current.push({ kind: "ring", x: ev.x, y: ev.y, t, seed });
+            break;
+          case "chill":
+            if (near) sound.freeze();
+            if (isMe) fx.current.push({ kind: "label", x: ev.x, y: ev.y, t, seed, text: "Iced" });
             break;
           case "steal":
             if (isMe) sound.pickup();
@@ -581,7 +625,7 @@ export function useGolfLoop(props: LoopProps) {
         hits: hits.current,
         aim: rp ? null : aim.current && me.t < me.blindUntil ? { ...aim.current, line: [] } : aim.current,
         air: { missiles: s.missiles, storms: s.storms },
-        target: tg && ITEMS[tg.kind].aim ? { ...ITEMS[tg.kind].aim!, at: targetAt.current } : null,
+        target: tg && ITEMS[tg.kind].aim ? targetShape(tg.kind, me, targetAt.current) : null,
         inset: { top: bx.top, bottom: bx.bottom, left: bx.left, right: bx.right },
         others,
         myColor: lead ? ballColor(lead) : undefined,
@@ -592,10 +636,17 @@ export function useGolfLoop(props: LoopProps) {
         blind.current.style.opacity = String(Math.max(0, Math.min(1, (me.blindUntil - me.t) / 1.2)) * (me.blindUntil > 1e8 ? 0.35 : 0.92));
       const r = round.current;
       const status = mine ? statusOf(mine) : null;
-      const shootable = !rp && !!mine && canShoot(mine) && (!r?.turns || r.turn === mine.id);
+      const onTurn = !r?.turns || r.turn === mine?.id;
+      const shootable = !rp && !!mine && canShoot(mine) && onTurn;
+      const era = mine?.era ?? 0;
+      const can = (mine?.bag ?? []).map(
+        (p) => !rp && !!mine && (era === 2 ? usable(mine, p, !!r?.turns, onTurn) : mine.mode === "aim" && onTurn),
+      );
+      const endTurn = !rp && !!mine && afterPhase(s, mine);
+      const wind = mine ? activeWind(mine, COURSE) : (COURSE.wind ?? null);
       const slow = n.pending.some((p) => !p.acked && nowMs - (p.at ?? nowMs) > SLOW_MS);
       const mode = mine ? mine.mode : null;
-      const h = `${mode}|${mine?.bag.join()}|${mine?.armed}|${mine?.shot}|${mine?.holes}|${mine?.strokes}|${status}|${shootable}|${slow}|${focus?.id}`;
+      const h = `${mode}|${mine?.bag.join()}|${mine?.armed}|${mine?.shot}|${mine?.holes}|${mine?.strokes}|${status}|${shootable}|${slow}|${focus?.id}|${can.join()}|${endTurn}|${wind?.dir.x},${wind?.dir.y},${wind?.strength}|${era}`;
       if (h !== lastHud) {
         lastHud = h;
         setHud({
@@ -609,6 +660,10 @@ export function useGolfLoop(props: LoopProps) {
           status,
           canShoot: shootable,
           slow,
+          can,
+          endTurn,
+          wind,
+          era,
         });
       }
     };

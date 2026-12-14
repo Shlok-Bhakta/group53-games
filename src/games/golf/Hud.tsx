@@ -10,13 +10,15 @@ import {
   ListIcon,
   XIcon,
 } from "@phosphor-icons/react";
-import { BAG_SIZE, type Course, type Power, type Wind } from "../../../convex/golf/engine";
+import { BAG_SIZE, rarityOf, type Course, type Power, type Wind } from "../../../convex/golf/engine";
 import type { Ball } from "../../../convex/golf/world";
 import { Button, IconButton } from "@/components/ui/button";
 import { AvatarStack, type Face } from "@/components/PlayerAvatar";
 import { FloatButton, FloatingTopBar, FloatPill } from "@/components/game/floating";
+import { useHold } from "@/components/game/hold";
 import { cn } from "@/lib/utils";
-import { ITEMS } from "./items";
+import { ITEMS, RARITY_NAMES, whenOf } from "./items";
+import { RARITY_COLORS } from "./palette";
 import type { Target } from "./useGolfLoop";
 import type { Round } from "./GolfWorld";
 
@@ -35,6 +37,10 @@ export type Hud = {
   status: string | null;
   canShoot: boolean;
   slow: boolean;
+  can: boolean[];
+  endTurn: boolean;
+  wind: Wind | null;
+  era: number;
 };
 
 export function TopBar({
@@ -197,35 +203,122 @@ function useFound(bag: Power[]) {
   return found && bag.includes(found.item) ? found.item : null;
 }
 
+function Slot({
+  p,
+  i,
+  on,
+  can,
+  era,
+  onItem,
+  onInfo,
+}: {
+  p: Power | undefined;
+  i: number;
+  on: boolean;
+  can: boolean;
+  era: number;
+  onItem: (i: number) => void;
+  onInfo: (p: Power) => void;
+}) {
+  const hold = useHold(() => p && onInfo(p));
+  const item = p ? ITEMS[p] : null;
+  const Ico = item?.icon;
+  const ring = p && era === 2 ? RARITY_COLORS[rarityOf(p)] : undefined;
+  return (
+    <FloatButton
+      {...hold}
+      disabled={!p}
+      aria-disabled={!can}
+      onClick={() => can && onItem(i)}
+      aria-label={item ? `Use ${item.name}` : "Empty slot"}
+      className={cn(
+        "size-14 rounded-lg disabled:opacity-60",
+        !can && "opacity-60",
+        !p && "bg-card/50 shadow-none",
+        on && "bg-primary text-primary-foreground",
+      )}
+      style={ring ? { boxShadow: `inset 0 0 0 3px ${ring}` } : undefined}
+    >
+      {Ico && (
+        <motion.span
+          initial={{ scale: 0.4, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
+          transition={{ type: "spring", bounce: 0.4, duration: 0.4 }}
+        >
+          <Ico size={26} weight={on ? "fill" : "bold"} />
+        </motion.span>
+      )}
+    </FloatButton>
+  );
+}
+
+function ItemInfo({ p, era, onClose }: { p: Power; era: number; onClose: () => void }) {
+  const item = ITEMS[p];
+  const when = era === 2 ? whenOf(p) : null;
+  const tier = rarityOf(p);
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: 8 }}
+      transition={{ type: "spring", bounce: 0, duration: 0.25 }}
+      role="dialog"
+      aria-label={item.name}
+      onClick={onClose}
+      className="absolute inset-x-3 bottom-full mb-2 rounded-lg bg-card p-3 text-card-foreground shadow-lg"
+    >
+      <p className="flex items-baseline justify-between gap-2">
+        <span className="font-display text-callout">{item.name}</span>
+        {era === 2 && (
+          <span className="font-display text-footnote" style={{ color: RARITY_COLORS[tier] }}>
+            {RARITY_NAMES[tier]}
+          </span>
+        )}
+      </p>
+      <p className="text-footnote">{item.does}</p>
+      {item.catch && era === 2 && <p className="text-footnote text-muted-foreground">{item.catch}</p>}
+      {when && <p className="mt-1 font-display text-caption text-muted-foreground">{when}</p>}
+    </motion.div>
+  );
+}
+
+const INFO_MS = 6000;
+
 export function Dock({
   ref,
   hud,
   target,
   hole,
   game,
-  myTurn,
   big,
   overview,
   onItem,
   onRolling,
   onOverview,
   onReset,
+  onEndTurn,
 }: {
   ref: Ref<HTMLDivElement>;
   hud: Hud;
   target: Target | null;
   hole: boolean;
   game: boolean;
-  myTurn: boolean;
   big: boolean;
   overview: boolean;
   onItem: (i: number) => void;
   onRolling: () => void;
   onOverview: () => void;
   onReset: () => void;
+  onEndTurn: () => void;
 }) {
   const found = useFound(hud.bag);
-  const tip = hud.armed ?? found;
+  const [info, setInfo] = useState<Power | null>(null);
+  useEffect(() => {
+    if (!info) return;
+    const timer = setTimeout(() => setInfo(null), INFO_MS);
+    return () => clearTimeout(timer);
+  }, [info]);
+  const tip = info ? null : (hud.armed ?? found);
   return (
     <div
       ref={ref}
@@ -242,34 +335,13 @@ export function Dock({
           {ITEMS[tip].name}: {ITEMS[tip].does}
         </span>
       )}
+      <AnimatePresence>{info && <ItemInfo key={info} p={info} era={hud.era} onClose={() => setInfo(null)} />}</AnimatePresence>
       <div className="flex gap-2">
         {Array.from({ length: BAG_SIZE }, (_, i) => {
           const p = hud.bag[i];
-          const item = p ? ITEMS[p] : null;
-          const Ico = item?.icon;
-          const on = target?.i === i || (p && hud.armed === p && i === hud.bag.indexOf(p));
+          const on = target?.i === i || (!!p && hud.armed === p && i === hud.bag.indexOf(p));
           return (
-            <FloatButton
-              key={`${i}-${p ?? "empty"}`}
-              disabled={!p || hud.mode !== "aim" || !myTurn}
-              onClick={() => onItem(i)}
-              aria-label={item ? `Use ${item.name}` : "Empty slot"}
-              className={cn(
-                "size-14 rounded-lg disabled:opacity-60",
-                !p && "bg-card/50 shadow-none",
-                on && "bg-primary text-primary-foreground",
-              )}
-            >
-              {Ico && (
-                <motion.span
-                  initial={{ scale: 0.4, opacity: 0 }}
-                  animate={{ scale: 1, opacity: 1 }}
-                  transition={{ type: "spring", bounce: 0.4, duration: 0.4 }}
-                >
-                  <Ico size={26} weight={on ? "fill" : "bold"} />
-                </motion.span>
-              )}
-            </FloatButton>
+            <Slot key={`${i}-${p ?? "empty"}`} p={p} i={i} on={on} can={!!hud.can[i]} era={hud.era} onItem={onItem} onInfo={setInfo} />
           );
         })}
       </div>
@@ -281,7 +353,11 @@ export function Dock({
         {hud.status && <span className="block truncate">{hud.status}</span>}
         {hud.armed && <span className="block truncate">{ITEMS[hud.armed].name} next shot</span>}
       </span>
-      {hud.mode === "roll" && (hud.shot === "brake" || hud.shot === "jump") ? (
+      {hud.endTurn ? (
+        <Button size="xl" onClick={onEndTurn} className="border-0 px-5 font-display text-callout shadow-md">
+          End turn
+        </Button>
+      ) : hud.mode === "roll" && (hud.shot === "brake" || hud.shot === "jump") ? (
         <Button size="xl" onPointerDown={onRolling} className="border-0 px-5 font-display text-callout shadow-md">
           {hud.shot === "jump" ? "Jump" : "Brake"}
         </Button>

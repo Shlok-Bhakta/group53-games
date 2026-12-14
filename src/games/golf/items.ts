@@ -1,5 +1,11 @@
 import {
   ArrowFatLinesUpIcon,
+  FastForwardIcon,
+  HandFistIcon,
+  HandGrabbingIcon,
+  RadioButtonIcon,
+  ShootingStarIcon,
+  WindIcon,
   ArrowsOutIcon,
   BasketballIcon,
   BombIcon,
@@ -27,9 +33,9 @@ import {
   TargetIcon,
   type Icon,
 } from "@phosphor-icons/react";
-import { LASER_R, POWERS, type Power } from "../../../convex/golf/engine";
+import { LASER_R, PAD, PHASES, placedBumperR, PLACED_BUMPER, POWERS, type Phase, type Power } from "../../../convex/golf/engine";
 import { maskOn, type Settings } from "../../../convex/modes";
-import { ELEPHANT, FREEZE_R, PISTOL, STORM } from "../../../convex/golf/world";
+import { ELEPHANT, FREEZE_R, PICKPOCKET, PISTOL, SHOVE, STORM, TELEPORT } from "../../../convex/golf/world";
 
 export function itemsIn(s: Settings): Power[] {
   if (s.boxes === 0) return [];
@@ -43,25 +49,84 @@ export type ItemUI = {
   short: string;
   icon: Icon;
   hint?: string;
-  aim?: { kind: "line" | "area"; range?: number; r?: number };
+  catch?: string;
+  aim?: { kind: "line" | "area" | "dart"; range?: number; r?: number };
+};
+
+export const RARITY_NAMES = ["Common", "Rare", "Epic", "Legendary"] as const;
+
+const WHEN: Record<Phase, string> = {
+  before: "Before your shot",
+  rolling: "While your ball rolls",
+  after: "After your shot",
+  both: "Before or after your shot",
+  any: "Any time, even on someone else's turn",
+};
+export const whenOf = (p: Power) => {
+  const ph = PHASES[p];
+  return ph ? WHEN[ph] : null;
 };
 
 export const ITEMS: Record<Power, ItemUI> = {
-  rocket: { name: "Rocket Driver", does: "Your next shot goes nearly twice as hard.", short: "Rocket", icon: RocketLaunchIcon },
+  rocket: {
+    name: "Rocket Driver",
+    does: "Your next shot hits nearly twice as hard.",
+    catch: "Easy to overcook on a short hole.",
+    short: "Rocket",
+    icon: RocketLaunchIcon,
+  },
+  phase: {
+    name: "Ghost",
+    does: "Your next shot goes through everything: walls, bumpers, balls, water, the void.",
+    catch: "It has to stop on solid ground, or you blow up.",
+    short: "Ghost",
+    icon: GhostIcon,
+  },
   ghost: { name: "Ghost", does: "Your next shot passes through inner walls.", short: "Ghost", icon: GhostIcon },
-  magnet: { name: "Magnet", does: "Your next shot curls into the cup from close by.", short: "Magnet", icon: MagnetIcon },
-  brake: { name: "Brake", does: "Tap Brake while it rolls to stop dead.", short: "Brake", icon: HandPalmIcon },
-  mulligan: { name: "Mulligan", does: "Takes your last shot back, stroke and all.", short: "Mulligan", icon: ClockCounterClockwiseIcon },
+  magnet: {
+    name: "Magnet",
+    does: "Your next shot curls into the cup from close by.",
+    catch: "It only pulls near the cup. A bad line is still a bad line.",
+    short: "Magnet",
+    icon: MagnetIcon,
+  },
+  brake: {
+    name: "Brake",
+    does: "Tap it while your ball rolls and it stops dead.",
+    catch: "Tap too early and you're short.",
+    short: "Brake",
+    icon: HandPalmIcon,
+  },
+  mulligan: {
+    name: "Mulligan",
+    does: "Takes back the shot you just took, stroke and all.",
+    catch: "Only that shot. Boxes you opened stay open.",
+    short: "Mulligan",
+    icon: ClockCounterClockwiseIcon,
+  },
   bigcup: { name: "Big cup", does: "The cup is nearly twice as wide for you this hole.", short: "Big cup", icon: ArrowsOutIcon },
-  jump: { name: "Jump", does: "Tap Jump while it rolls to hop walls and water.", short: "Jump", icon: ArrowFatLinesUpIcon },
+  jump: {
+    name: "Jump",
+    does: "Tap it while your ball rolls to hop a wall or water.",
+    catch: "One hop. Tap just before the edge.",
+    short: "Jump",
+    icon: ArrowFatLinesUpIcon,
+  },
   bouncy: { name: "Bouncy", does: "Your next shot bounces harder off everything.", short: "Bouncy", icon: BasketballIcon },
   spring: { name: "Spring Boots", does: "Your next shot flies: pull harder to carry further.", short: "Spring", icon: SneakerMoveIcon },
   cart: { name: "Golf Cart", does: "Your next shot doesn't slow down for a moment.", short: "Cart", icon: CarProfileIcon },
-  jumbo: { name: "Jumbo Burger", does: "A huge ball for one shot. It flattens bumpers.", short: "Jumbo", icon: HamburgerIcon },
+  jumbo: {
+    name: "Jumbo Burger",
+    does: "Your ball is huge for one shot and flattens bumpers.",
+    catch: "It still has to fit through the gaps.",
+    short: "Jumbo",
+    icon: HamburgerIcon,
+  },
   smoke: { name: "Smoke Bomb", does: "Your next shot slips past bumpers and mines.", short: "Smoke", icon: CloudIcon },
   laser: {
     name: "Orbital Laser",
-    does: "A blast lands where you tap. Balls under it blow up, balls near it fly.",
+    does: "Tap a spot. A beat later it blows up every ball under it and clears bumpers and mines.",
+    catch: "It doesn't check whose ball it is.",
     short: "Laser",
     icon: CrosshairIcon,
     hint: "Tap where to strike",
@@ -70,6 +135,7 @@ export const ITEMS: Record<Power, ItemUI> = {
   mine: {
     name: "Landmine",
     does: "Buried where you tap. The next ball over it blows up.",
+    catch: "Anyone's ball, yours included. It gives up after four of your turns.",
     short: "Mine",
     icon: BombIcon,
     hint: "Tap where to drop it",
@@ -102,10 +168,17 @@ export const ITEMS: Record<Power, ItemUI> = {
     aim: { kind: "line", range: ELEPHANT.range },
   },
   coffee: { name: "Coffee", does: "Putt again while your ball is still rolling.", short: "Coffee", icon: CoffeeIcon },
-  shield: { name: "Electromagnet", does: "Items can't touch you for a while.", short: "Shield", icon: ShieldIcon },
+  shield: {
+    name: "Electromagnet",
+    does: "Anything aimed at you bounces back at whoever sent it.",
+    catch: "Lasts until the end of your next turn.",
+    short: "Shield",
+    icon: ShieldIcon,
+  },
   freeze: {
-    name: "Freeze Bomb",
-    does: "Balls where you tap freeze, and water there turns to ice.",
+    name: "Freeze",
+    does: "Tap a spot. Balls there are iced: their next shot carries about half as far. Water there turns to ice.",
+    catch: "The chill wears off after one shot, and can't reach a ball on a pad.",
     short: "Freeze",
     icon: SnowflakeIcon,
     hint: "Tap where to throw it",
@@ -123,10 +196,65 @@ export const ITEMS: Record<Power, ItemUI> = {
   swap: { name: "Swap", does: "Trade places with whoever's nearest the cup, if they're ahead of you.", short: "Swap", icon: SwapIcon },
   honey: {
     name: "Honey",
-    does: "A sticky puddle where you tap that stops balls dead.",
+    does: "A sticky puddle where you tap. Balls stop dead in it.",
+    catch: "Gone after two of your turns.",
     short: "Honey",
     icon: DropIcon,
     hint: "Tap where to pour it",
     aim: { kind: "area", r: 2.4 },
+  },
+  shove: {
+    name: "Shove",
+    does: "Knocks the first ball on your line about 8 units.",
+    catch: "No effect on a ball on a pad or by the cup.",
+    short: "Shove",
+    icon: HandFistIcon,
+    hint: "Tap who to shove",
+    aim: { kind: "line", range: SHOVE.range },
+  },
+  teleport: {
+    name: "Teleporter",
+    does: "Fire a dart. You trade places with the first ball it hits, even one by the cup.",
+    catch: `${TELEPORT.range} units, one bank. Misses anyone on a pad or behind an Electromagnet.`,
+    short: "Teleport",
+    icon: ShootingStarIcon,
+    hint: "Tap which way to fire",
+    aim: { kind: "dart", range: TELEPORT.range },
+  },
+  pickpocket: {
+    name: "Pickpocket",
+    does: `Takes a random item from the first ball on your line, up to ${PICKPOCKET.range} units away.`,
+    catch: "Not from a ball on a pad or by the cup.",
+    short: "Pickpocket",
+    icon: HandGrabbingIcon,
+    hint: "Tap who to rob",
+    aim: { kind: "line", range: PICKPOCKET.range },
+  },
+  gust: {
+    name: "Gust",
+    does: "A gale blows the way you point until your next turn.",
+    catch: "Everyone after you plays in it too.",
+    short: "Gust",
+    icon: WindIcon,
+    hint: "Tap which way it blows",
+    aim: { kind: "line", range: 6 },
+  },
+  pad: {
+    name: "Boost Pad",
+    does: "Drop a pad that fires any ball crossing it the way you pointed it.",
+    catch: `${PAD.uses} balls or ${PAD.rounds} of your turns, yours included. One at a time.`,
+    short: "Pad",
+    icon: FastForwardIcon,
+    hint: "Tap where to drop it. It points away from you",
+    aim: { kind: "area", r: PAD.r },
+  },
+  bumper: {
+    name: "Bumper",
+    does: "Drop a bumper where you tap. It shrinks with each hit.",
+    catch: `${PLACED_BUMPER.uses} hits or ${PLACED_BUMPER.rounds} of your turns. Not by the cup or on a pad.`,
+    short: "Bumper",
+    icon: RadioButtonIcon,
+    hint: "Tap where to drop it",
+    aim: { kind: "area", r: placedBumperR(PLACED_BUMPER.uses) },
   },
 };

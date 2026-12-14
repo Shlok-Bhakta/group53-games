@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
-import { createPlayer, expect, fillLobby, getMatch, matchIdOf, phone, readyForShot, test } from "./fixtures";
+import { anyApi } from "convex/server";
+import { admin, createPlayer, expect, fillLobby, getMatch, matchIdOf, phone, readyForShot, test } from "./fixtures";
 
 test.skip(!process.env.SCREENS, "Set SCREENS=1 to capture review screenshots");
 
@@ -173,6 +174,17 @@ for (const scheme of ["dark", "light"] as const) {
     await first.getByRole("button", { name: "Menu" }).click();
     await shot("menu", first);
     await first.keyboard.press("Escape");
+    await admin().mutation(anyApi.testing.golfGive, { matchId: id, userId: await meOn(first), bag: ["teleport", "pad", "shield"] });
+    const slot = first.getByRole("button", { name: "Use Teleporter" });
+    await expect(slot).toBeVisible({ timeout: 20_000 });
+    await shot("items", first);
+    await slot.click({ delay: 700 });
+    await expect(first.getByRole("dialog", { name: "Teleporter" })).toBeVisible();
+    await shot("item-info", first);
+    await first.getByRole("dialog", { name: "Teleporter" }).click();
+    await slot.click();
+    await shot("item-aim", first);
+    await first.getByRole("button", { name: "Cancel" }).click();
     const holeCard = a.getByRole("list", { name: /Hole 1 scores/ });
     for (let k = 0; k < 40 && !(await holeCard.isVisible()); k++) {
       const p = await up();
@@ -184,11 +196,18 @@ for (const scheme of ["dark", "light"] as const) {
       await p.evaluate(() =>
         (window as unknown as { __golf: GolfHook }).__golf.shoot(-Math.PI / 2 + (Math.random() - 0.5) * 0.6, 0.35 + Math.random() * 0.3),
       );
+      const end = p.getByRole("button", { name: "End turn" });
       await expect
-        .poll(async () => (await holeCard.isVisible()) || (await getMatch(id))?.moveCount !== before, {
-          timeout: 30_000,
-          message: "the turn moves on",
-        })
+        .poll(
+          async () => {
+            if (await end.isVisible()) await end.click();
+            return (await holeCard.isVisible()) || (await getMatch(id))?.moveCount !== before;
+          },
+          {
+            timeout: 30_000,
+            message: "the turn moves on",
+          },
+        )
         .toBe(true);
     }
     if (await holeCard.isVisible()) await shot("hole-card");

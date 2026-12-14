@@ -51,7 +51,17 @@ export type Zone =
   | { kind: "conveyor"; poly: Vec[]; dir: Vec; speed: number }
   | { kind: "wind"; poly: Vec[]; dir: Vec; strength: number };
 
-export type Patch = { kind: "ice" | "honey"; x: number; y: number; r: number; until: number; by?: string };
+export type Patch = {
+  kind: "ice" | "honey" | "wind" | "pad" | "bumper";
+  x: number;
+  y: number;
+  r: number;
+  until: number;
+  by?: string;
+  rounds?: number;
+  uses?: number;
+  dir?: Vec;
+};
 
 export type WallStyle =
   "rim" | "wood" | "stone" | "hedge" | "adobe" | "ice" | "obsidian" | "neon" | "metal" | "rack" | "timber" | "fence" | "rail";
@@ -159,7 +169,14 @@ export type Power =
   | "flash"
   | "storm"
   | "honey"
-  | "swap";
+  | "swap"
+  | "phase"
+  | "shove"
+  | "teleport"
+  | "pickpocket"
+  | "gust"
+  | "pad"
+  | "bumper";
 export const SOLO_POWERS: Power[] = [
   "rocket",
   "ghost",
@@ -175,7 +192,93 @@ export const SOLO_POWERS: Power[] = [
   "mine",
   "railgun",
 ];
-export const POWERS: Power[] = [...SOLO_POWERS, "missile", "pistol", "shield", "freeze", "storm", "honey", "swap"];
+export const LEGACY_POWERS: Power[] = [...SOLO_POWERS, "missile", "pistol", "shield", "freeze", "storm", "honey", "swap"];
+export const POWERS: Power[] = [
+  "rocket",
+  "phase",
+  "magnet",
+  "brake",
+  "jump",
+  "mulligan",
+  "jumbo",
+  "laser",
+  "mine",
+  "shove",
+  "teleport",
+  "pickpocket",
+  "gust",
+  "honey",
+  "freeze",
+  "shield",
+  "pad",
+  "bumper",
+];
+export type Rarity = 0 | 1 | 2 | 3;
+export const RARITY: Partial<Record<Power, Rarity>> = {
+  brake: 0,
+  jump: 0,
+  rocket: 0,
+  honey: 0,
+  shove: 0,
+  bumper: 0,
+  magnet: 1,
+  jumbo: 1,
+  pad: 1,
+  mine: 1,
+  freeze: 1,
+  pickpocket: 1,
+  mulligan: 2,
+  laser: 2,
+  shield: 2,
+  gust: 2,
+  phase: 3,
+  teleport: 3,
+};
+export const rarityOf = (p: Power): Rarity => RARITY[p] ?? 0;
+const TIER_ODDS = [50, 30, 15, 5];
+const BEHIND_ODDS = [25, 35, 25, 15];
+const SELF_HELP: Power[] = ["rocket", "phase", "magnet", "jumbo", "brake", "jump", "mulligan", "shield"];
+const LEANING = 0.7;
+export type Phase = "before" | "rolling" | "after" | "both" | "any";
+export const PHASES: Partial<Record<Power, Phase>> = {
+  rocket: "before",
+  phase: "before",
+  jumbo: "before",
+  magnet: "before",
+  brake: "rolling",
+  jump: "rolling",
+  mulligan: "after",
+  laser: "both",
+  mine: "both",
+  shove: "both",
+  teleport: "both",
+  pickpocket: "both",
+  gust: "both",
+  honey: "both",
+  freeze: "both",
+  pad: "both",
+  bumper: "both",
+  shield: "any",
+};
+const SUCCESSOR: Partial<Record<Power, Power>> = {
+  ghost: "phase",
+  bigcup: "magnet",
+  spring: "jump",
+  bouncy: "rocket",
+  pistol: "shove",
+  elephant: "shove",
+  swap: "teleport",
+  railgun: "laser",
+  missile: "laser",
+  storm: "laser",
+  cart: "rocket",
+  smoke: "phase",
+  coffee: "brake",
+  horn: "gust",
+  flash: "freeze",
+};
+export const currentItems = (bag: Power[]) => bag.map((p) => (POWERS.includes(p) ? p : (SUCCESSOR[p] ?? "rocket")));
+export const AFTER: Power[] = POWERS.filter((p) => PHASES[p] === "after" || PHASES[p] === "both");
 const CATCH_UP: Power[] = [
   "rocket",
   "jump",
@@ -194,7 +297,22 @@ const LUCKY = 0.7;
 export const BAG_SIZE = 3;
 export const INSTANT: Power[] = ["mulligan", "bigcup", "coffee", "shield", "missile", "horn", "flash", "swap"];
 const WORLD_ONLY_TARGETED: Power[] = ["storm", "pistol", "elephant"];
-export const TARGETED: Power[] = ["laser", "mine", "railgun", "freeze", "storm", "pistol", "elephant", "honey"];
+export const TARGETED: Power[] = [
+  "laser",
+  "mine",
+  "railgun",
+  "freeze",
+  "storm",
+  "pistol",
+  "elephant",
+  "honey",
+  "shove",
+  "teleport",
+  "pickpocket",
+  "gust",
+  "pad",
+  "bumper",
+];
 export const SHIELD_S = 7;
 export const COFFEE_S = 12;
 export const FREEZE_S = 4;
@@ -202,6 +320,12 @@ export const ICE_S = 15;
 export const HONEY_S = 40;
 export const BLIND_S = 3.5;
 export const JUMBO = 2.2;
+export const CHILL = 0.7;
+export const PAD = { r: 1.1, speed: 24, uses: 3, rounds: 3 };
+export const PLACED_BUMPER = { uses: 3, rounds: 3, kick: 6 };
+export const placedBumperR = (uses: number) => 0.5 + 0.2 * uses;
+export const GUST = 6;
+export const PAD_SAFE_R = 2.5;
 
 export type Ev =
   | {
@@ -229,7 +353,12 @@ export type Ev =
         | "stun"
         | "fizzle"
         | "checkpoint"
-        | "pop";
+        | "pop"
+        | "reflect"
+        | "gust"
+        | "place"
+        | "shove"
+        | "chill";
       x: number;
       y: number;
       power: number;
@@ -300,6 +429,9 @@ export type Sim = {
   cp?: number;
   through?: boolean;
   pops?: number;
+  era?: number;
+  chill?: boolean;
+  last?: boolean;
 };
 
 export const v = (x: number, y: number): Vec => ({ x, y });
@@ -525,7 +657,8 @@ export function shoot(sim: Sim, angle: number, power: number) {
     k = Math.min(1.45, k * 1.4 + 0.08);
     a += (rng(sim.seed + Math.round(sim.t * 240))() - 0.5) * 0.36;
   }
-  const speed = maxSpeed(sim) * k;
+  const speed = maxSpeed(sim) * k * (sim.chill ? CHILL : 1);
+  if (sim.chill) sim.chill = false;
   sim.vx = dcos(a) * speed;
   sim.vy = dsin(a) * speed;
   sim.shot = sim.armed;
@@ -577,7 +710,8 @@ export const OUT_S = 1.1;
 
 export const byTheCup = (c: Course, sim: Sim) =>
   !!sim.home && [c.cup, ...(c.cups ?? [])].some((k) => hyp(k.x - sim.x, k.y - sim.y) < CUP_SAFE_R);
-export const untouchable = (c: Course, sim: Sim) => sim.t < sim.shieldUntil || byTheCup(c, sim);
+export const onPad = (sim: Sim) => sim.era === 2 && !!sim.home && hyp(sim.home.x - sim.x, sim.home.y - sim.y) < PAD_SAFE_R;
+export const untouchable = (c: Course, sim: Sim) => sim.t < sim.shieldUntil || byTheCup(c, sim) || onPad(sim);
 
 export function explode(sim: Sim) {
   const home = sim.home!;
@@ -601,7 +735,7 @@ export function boom(c: Course, sim: Sim, x: number, y: number, speed: number) {
 }
 
 export function blast(sim: Sim, x: number, y: number, speed: number, c?: Course) {
-  if (sim.t < sim.shieldUntil || (c && byTheCup(c, sim))) return;
+  if (sim.t < sim.shieldUntil || (c && byTheCup(c, sim)) || onPad(sim)) return;
   sim.frozenUntil = 0;
   const dx = sim.x - x,
     dy = sim.y - y,
@@ -726,10 +860,10 @@ function collide(sim: Sim, a: Vec, b: Vec, r: number, bounce: number, vs?: Vec):
 
 const CONTACT = 0.02;
 
-function unheld(world: World, sim: Sim, ax: number, ay: number, ghost: boolean) {
+function unheld(world: World, sim: Sim, ax: number, ay: number, ghost: boolean, through = false) {
   const normals: Vec[] = [];
   for (const s of nearSegs(world, sim.x, sim.y)) {
-    if (s.h <= sim.z || (ghost && !s.rim)) continue;
+    if (s.h <= sim.z || through || (ghost && !s.rim)) continue;
     const q = closest(sim, s.a, s.b);
     const d = hyp(sim.x - q.x, sim.y - q.y);
     if (d > 1e-6 && d < s.r + sim.r + CONTACT) normals.push({ x: (sim.x - q.x) / d, y: (sim.y - q.y) / d });
@@ -874,9 +1008,10 @@ export function stepBall(sim: Sim, world: World, dt = DT) {
     return;
   }
 
-  const ghost = sim.shot === "ghost";
+  const through = sim.shot === "phase";
+  const ghost = sim.shot === "ghost" || through;
   let shoved = 0;
-  for (const m of c.movers) {
+  for (const m of through ? [] : c.movers) {
     const pose = poseOf(m, sim.t);
     if (pose.kind === "windmill" && m.kind === "windmill") {
       if (pose.closed && sim.z < 1) shoved += collide(sim, m.mouth[0], m.mouth[1], 0.22, 0.6);
@@ -933,18 +1068,21 @@ export function stepBall(sim: Sim, world: World, dt = DT) {
   const hx = hill.x,
     hy = hill.y;
   const tilt = (sim.tilt ??= v(hx, hy));
-  if (c.wind) {
-    const gust = gustOf(c.wind, sim.t) * (grounded ? WIND_ON_GROUND : 1);
-    ax += c.wind.dir.x * gust;
-    ay += c.wind.dir.y * gust;
+  const wind = windOf(sim) ?? c.wind;
+  if (wind) {
+    const gust = gustOf(wind, sim.t) * (grounded ? WIND_ON_GROUND : 1);
+    ax += wind.dir.x * gust;
+    ay += wind.dir.y * gust;
   }
 
   if (grounded) {
-    const g = groundUnder(world, sim, p);
+    const under = groundUnder(world, sim, p);
+    const g = through && HAZARDS.includes(under) ? (c.surface ?? "green") : under;
     const climb = climbing(hx, hy, sim);
     const free = climbing(tilt.x, tilt.y, sim) - GRAVITY * dt;
     const lifts = sim.rollT > dt && free > climb && crests(c, p, tilt, hx, hy);
     if (HAZARDS.includes(g) && !lifts) return hazard(sim, g);
+    if (!through) launchPads(sim);
     let inRamp = false;
     ax += hx;
     ay += hy;
@@ -994,8 +1132,9 @@ export function stepBall(sim: Sim, world: World, dt = DT) {
     }
     const slow = rs < 0.12 && svx === 0 && svy === 0 && sim.rollT > 0.05;
     const push = hyp(ax, ay);
-    if (slow && (push < decel * 0.85 || unheld(world, sim, ax, ay, ghost) < decel * 0.85)) {
+    if (slow && (push < decel * 0.85 || unheld(world, sim, ax, ay, ghost, through) < decel * 0.85)) {
       sim.vx = sim.vy = 0;
+      if (through && !(landable(world, sim) && clearOfBumpers(sim, c))) return unghost(sim);
       sim.rest = { x: sim.x, y: sim.y };
       sim.shot = null;
       sim.r = BALL_R;
@@ -1030,16 +1169,18 @@ export function stepBall(sim: Sim, world: World, dt = DT) {
 
   sim.x += sim.vx * dt;
   sim.y += sim.vy * dt;
+  if (through && (sim.x < 0 || sim.y < 0 || sim.x > c.w || sim.y > c.h)) return unghost(sim);
 
   let hit = 0;
   for (const s of nearSegs(world, sim.x, sim.y)) {
-    if (s.h <= sim.z) continue;
+    if (s.h <= sim.z || through) continue;
     if (ghost && !s.rim) continue;
     hit = Math.max(hit, collide(sim, s.a, s.b, s.r, sim.shot === "bouncy" && !s.rim ? 1.35 : sim.shot === "bouncy" ? 1.15 : s.bounce));
   }
   if (hit > 1) sim.events.push({ type: "bounce", x: sim.x, y: sim.y, power: Math.min(1, hit / MAX_SPEED) });
+  if (!through && sim.z <= 0.8) bumpPlaced(sim);
   c.bumpers.forEach((b, i) => {
-    if (sim.z > 0.8 || sim.gone[i] || sim.shot === "smoke") return;
+    if (sim.z > 0.8 || sim.gone[i] || sim.shot === "smoke" || through) return;
     const dx = sim.x - b.at.x,
       dy = sim.y - b.at.y;
     const d = hyp(dx, dy);
@@ -1067,7 +1208,7 @@ export function stepBall(sim: Sim, world: World, dt = DT) {
   });
 
   for (const m of sim.mines) {
-    if (!m.live || sim.z > TOUCHING || sim.shot === "smoke" || hyp(sim.x - m.x, sim.y - m.y) > sim.r + 0.55) continue;
+    if (!m.live || sim.z > TOUCHING || sim.shot === "smoke" || through || hyp(sim.x - m.x, sim.y - m.y) > sim.r + 0.55) continue;
     m.live = false;
     sim.events.push({ type: "mine", x: m.x, y: m.y, power: 1 });
     if (!m.laid) blast(sim, m.x, m.y, 20);
@@ -1109,9 +1250,15 @@ export function stepBall(sim: Sim, world: World, dt = DT) {
     if (sim.bag.length >= BAG_SIZE) return;
     sim.boxes[i] = true;
     const draw = rng(sim.seed * 977 + i * 131 + sim.strokes * 7 + Math.round(sim.t * 240));
+    if (sim.era === 2) {
+      const item = drawItem(sim, c, draw);
+      sim.bag.push(item);
+      sim.events.push({ type: "box", x: b.x, y: b.y, power: 1, item });
+      return;
+    }
     const r = draw();
-    const listed = (c.powers ?? []).filter((p) => POWERS.includes(p));
-    const all = listed.length ? listed : sim.multi ? POWERS : SOLO_POWERS;
+    const listed = (c.powers ?? []).filter((p) => LEGACY_POWERS.includes(p));
+    const all = listed.length ? listed : sim.multi ? LEGACY_POWERS : SOLO_POWERS;
     const kind = sim.lucky ? all.filter((p) => CATCH_UP.includes(p)) : [];
     const pool = kind.length && draw() < LUCKY ? kind : all;
     const item = pool[Math.floor(r * pool.length)];
@@ -1149,8 +1296,9 @@ export function stepBall(sim: Sim, world: World, dt = DT) {
     dy = cup.y - sim.y;
   const d = hyp(dx, dy);
   const speed = hyp(sim.vx, sim.vy);
-  if (sim.shot === "magnet" && d < 4.5 && d > 0.01 && sim.z < 0.2) {
-    const f = 16 * (1 - d / 4.5) + 3;
+  const pullR = sim.era === 2 ? 6 : 4.5;
+  if (sim.shot === "magnet" && d < pullR && d > 0.01 && sim.z < 0.2) {
+    const f = 16 * (1 - d / pullR) + 3;
     sim.vx += (dx / d) * f * dt;
     sim.vy += (dy / d) * f * dt;
   }
@@ -1184,9 +1332,160 @@ export function stepBall(sim: Sim, world: World, dt = DT) {
 
   if (sim.rollT > 30) {
     sim.vx = sim.vy = 0;
+    if (through && !(landable(world, sim) && clearOfBumpers(sim, c))) return unghost(sim);
+    if (through) sim.shot = null;
     sim.rest = { x: sim.x, y: sim.y };
     setMode(sim, "aim");
   }
+}
+
+function windOf(sim: Sim): Wind | null {
+  for (const pt of sim.patches) if (pt.kind === "wind" && pt.dir && sim.t < pt.until) return { dir: pt.dir, strength: GUST };
+  return null;
+}
+export const activeWind = (sim: Sim, c: Course) => windOf(sim) ?? c.wind ?? null;
+
+function launchPads(sim: Sim) {
+  for (const pt of sim.patches) {
+    if (pt.kind !== "pad" || !pt.dir || sim.t >= pt.until || !pt.uses || hyp(sim.x - pt.x, sim.y - pt.y) >= pt.r) continue;
+    const along = sim.vx * pt.dir.x + sim.vy * pt.dir.y;
+    if (along >= PAD.speed * 0.9) continue;
+    sim.vx += pt.dir.x * (PAD.speed - along);
+    sim.vy += pt.dir.y * (PAD.speed - along);
+    if (--pt.uses <= 0) pt.until = -1;
+    sim.events.push({ type: "launch", x: pt.x, y: pt.y, power: 0.7 });
+  }
+}
+
+function bumpPlaced(sim: Sim) {
+  for (const pt of sim.patches) {
+    if (pt.kind !== "bumper" || sim.t >= pt.until || !pt.uses) continue;
+    const dx = sim.x - pt.x,
+      dy = sim.y - pt.y;
+    const d = hyp(dx, dy);
+    const R = pt.r + sim.r;
+    if (d >= R || d <= 0) continue;
+    if (sim.shot === "jumbo") {
+      pt.uses = 0;
+      pt.until = -1;
+      sim.events.push({ type: "smash", x: pt.x, y: pt.y, power: 1 });
+      continue;
+    }
+    const nx = dx / d,
+      ny = dy / d;
+    sim.x = pt.x + nx * R;
+    sim.y = pt.y + ny * R;
+    const vn = sim.vx * nx + sim.vy * ny;
+    if (vn < 0) {
+      sim.vx -= 2 * vn * nx;
+      sim.vy -= 2 * vn * ny;
+    }
+    sim.vx += nx * PLACED_BUMPER.kick;
+    sim.vy += ny * PLACED_BUMPER.kick;
+    pt.uses--;
+    if (pt.uses <= 0) pt.until = -1;
+    else pt.r = placedBumperR(pt.uses);
+    sim.events.push({ type: "bump", x: pt.x, y: pt.y, power: 1 });
+  }
+}
+
+export function landable(world: World, p: Vec) {
+  const c = world.course;
+  if (p.x < 0 || p.y < 0 || p.x > c.w || p.y > c.h || HAZARDS.includes(groundAt(world, p))) return false;
+  let inside = false;
+  for (const g of c.greens) if (inPoly(p, g.poly)) inside = !inside;
+  if (!inside && HAZARDS.includes(c.off)) return false;
+  for (const s of nearSegs(world, p.x, p.y)) {
+    const q = closest(p, s.a, s.b);
+    if (hyp(p.x - q.x, p.y - q.y) < s.r + BALL_R * 0.6) return false;
+  }
+  for (const bl of c.blocks) if (!bl.roof && inPoly(p, bl.poly)) return false;
+  for (const pr of c.props) if (pr.solid && hyp(p.x - pr.at.x, p.y - pr.at.y) < pr.r + BALL_R * 0.6) return false;
+  return true;
+}
+
+function clearOfBumpers(sim: Sim, c: Course) {
+  for (let i = 0; i < c.bumpers.length; i++)
+    if (!sim.gone[i] && hyp(sim.x - c.bumpers[i].at.x, sim.y - c.bumpers[i].at.y) < c.bumpers[i].r + sim.r) return false;
+  for (const pt of sim.patches)
+    if (pt.kind === "bumper" && sim.t < pt.until && hyp(sim.x - pt.x, sim.y - pt.y) < pt.r + sim.r) return false;
+  return true;
+}
+
+function unghost(sim: Sim) {
+  sim.shot = null;
+  sim.vx = sim.vy = sim.vz = 0;
+  sim.z = 0;
+  if (!sim.home) return hazard(sim, "void");
+  sim.strokes++;
+  explode(sim);
+}
+
+function drawItem(sim: Sim, c: Course, draw: () => number): Power {
+  const listed = (c.powers ?? []).filter((p) => POWERS.includes(p));
+  const all = listed.length ? listed : POWERS;
+  const odds = (sim.lucky ? BEHIND_ODDS : TIER_ODDS).map((w, tier) => (all.some((p) => rarityOf(p) === tier) ? w : 0));
+  let roll = draw() * odds.reduce((a, b) => a + b, 0),
+    tier = 0;
+  while (tier < odds.length - 1 && roll >= odds[tier]) roll -= odds[tier++];
+  const inTier = all.filter((p) => rarityOf(p) === tier);
+  const leaning = sim.lucky ? inTier.filter((p) => SELF_HELP.includes(p) === !!sim.last) : [];
+  const lean = draw() < LEANING;
+  const pool = leaning.length && lean ? leaning : inTier.length ? inTier : all;
+  return pool[Math.floor(draw() * pool.length)];
+}
+
+export function dartPath(world: World, from: Vec, dir: Vec, range: number): Vec[] {
+  const pts: Vec[] = [{ x: from.x, y: from.y }];
+  let dx = dir.x,
+    dy = dir.y;
+  let p = { x: from.x, y: from.y };
+  let left = range,
+    banks = 0;
+  const stepLen = 0.05;
+  while (left > 0) {
+    const nx = p.x + dx * stepLen,
+      ny = p.y + dy * stepLen;
+    let hitN: Vec | null = null;
+    for (const s of nearSegs(world, nx, ny)) {
+      if (s.h < 0.3) continue;
+      const q = closest({ x: nx, y: ny }, s.a, s.b);
+      const ex = nx - q.x,
+        ey = ny - q.y;
+      const d = hyp(ex, ey);
+      if (d < s.r + 0.08) {
+        hitN = d > 0 ? { x: ex / d, y: ey / d } : { x: -dy, y: dx };
+        break;
+      }
+    }
+    if (hitN) {
+      pts.push({ x: p.x, y: p.y });
+      if (++banks > 1) return pts;
+      const dot = dx * hitN.x + dy * hitN.y;
+      dx -= 2 * dot * hitN.x;
+      dy -= 2 * dot * hitN.y;
+      continue;
+    }
+    p = { x: nx, y: ny };
+    left -= stepLen;
+  }
+  pts.push(p);
+  return pts;
+}
+
+export function usable(b: Sim & { turnShots?: number; ended?: boolean }, p: Power, turns: boolean, onTurn: boolean) {
+  const ph = PHASES[p];
+  if (!ph) return false;
+  if (ph === "any") return b.mode === "aim" || b.mode === "roll";
+  if ((turns && !onTurn) || b.ended) return false;
+  const shot = (b.turnShots ?? 0) > 0;
+  if (b.mode === "roll") return ph === "rolling" && b.z <= 0;
+  if (b.mode === "sunk") return turns && ph === "both" && p !== "teleport" && p !== "pickpocket";
+  if (b.mode !== "aim" || ph === "rolling") return false;
+  if (!turns) return ph !== "after" || b.history.length > 0;
+  if (ph === "before") return !shot;
+  if (ph === "after") return shot && b.history.length > 0;
+  return true;
 }
 
 export function portalPoint(c: Course, i: number): Vec {
@@ -1194,7 +1493,7 @@ export function portalPoint(c: Course, i: number): Vec {
   return i & 1 ? p.b : p.a;
 }
 
-export function preview(world: World, from: Vec, angle: number, power: number, ghost = false): Vec[] {
+export function preview(world: World, from: Vec, angle: number, power: number, ghost = false, through = false): Vec[] {
   const pts: Vec[] = [{ ...from }];
   let dx = dcos(angle),
     dy = dsin(angle);
@@ -1206,7 +1505,7 @@ export function preview(world: World, from: Vec, angle: number, power: number, g
     const nx = p.x + dx * stepLen,
       ny = p.y + dy * stepLen;
     let hitN: Vec | null = null;
-    for (const s of nearSegs(world, nx, ny)) {
+    for (const s of through ? [] : nearSegs(world, nx, ny)) {
       if (ghost && !s.rim) continue;
       const q = closest({ x: nx, y: ny }, s.a, s.b);
       const ex = nx - q.x,

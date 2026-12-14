@@ -54,6 +54,8 @@ export function play(
   return out;
 }
 
+const V2: Rules = { cap: 99, turns: false, knockFree: true, markR: 0, respawn: true, v: 2 };
+
 export function allFingerprints() {
   return {
     chaos1: play(chaos(1)),
@@ -65,6 +67,10 @@ export function allFingerprints() {
     chaos7: play(chaos(7), ["flash", "missile", "freeze"]),
     rules8: play(chaos(8), ["missile", "railgun", "laser"], { cap: 6, turns: false, knockFree: true, markR: 3.2 }),
     rules9: play(turned(chaos(9)), ["freeze", "honey", "shield"], { cap: 99, turns: true, knockFree: true, markR: 0 }),
+    items11: play(turned(chaos(11)), ["teleport", "shove", "pad"], { ...V2, turns: true }),
+    items12: play(turned(chaos(12)), ["phase", "bumper", "freeze"], { ...V2, turns: true }),
+    items13: play(chaos(13), ["gust", "pickpocket", "honey"], V2),
+    items14: play(turned(chaos(14)), ["shield", "laser", "mulligan"], { ...V2, turns: true }),
     respawn10: play(
       chaos(10),
       ["missile", "railgun", "mine"],

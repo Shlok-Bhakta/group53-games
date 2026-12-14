@@ -13,6 +13,7 @@ export type GolfState = {
   out: number[];
   bags: Power[][];
   turnTick: number;
+  graceAt?: number;
   spots: Record<string, [number, number, number?, number?]>;
   idle: number[];
   order: number[];

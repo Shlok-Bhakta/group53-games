@@ -9,7 +9,7 @@ import { Button, IconButton } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { ReactNode } from "react";
 import { Glyph } from "./Board";
-import { useHold } from "./hold";
+import { useHold } from "@/components/game/hold";
 import { TERRAIN } from "./palette";
 
 export function useHexMove(id: Id<"matches">, seq: number) {

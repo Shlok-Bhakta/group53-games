@@ -101,6 +101,10 @@ export default function GolfWorld({ course: COURSE, hole, round }: { course: Cou
     status: null,
     canShoot: false,
     slow: false,
+    can: [],
+    endTurn: false,
+    wind: null,
+    era: 0,
   });
 
   useEffect(() => {
@@ -223,7 +227,7 @@ export default function GolfWorld({ course: COURSE, hole, round }: { course: Cou
     }
     if (m.mode === "roll" && m.shot === "brake") return send("brake");
     if (m.mode === "roll" && m.shot === "jump") return send("hop");
-    if (targetRef.current && m.mode === "aim") {
+    if (targetRef.current && (m.mode === "aim" || m.mode === "sunk")) {
       gesture.current = { kind: "target", id: e.pointerId };
       targetAt.current = toWorld(p);
       return;
@@ -250,7 +254,7 @@ export default function GolfWorld({ course: COURSE, hole, round }: { course: Cou
       }
       const power = Math.min(1, pull / maxPull()) ** 1.35;
       const angle = Math.atan2(dy, dx);
-      aim.current = { angle, power, line: preview(WORLD, m, angle, power, m.armed === "ghost"), from: g.start, to: p };
+      aim.current = { angle, power, line: preview(WORLD, m, angle, power, m.armed === "ghost", m.armed === "phase"), from: g.start, to: p };
     } else if (g.kind === "pan" && box.current.big) {
       cam.current.x -= (p.x - prev.x) / cam.current.s;
       cam.current.y -= (p.y - prev.y) / cam.current.s;
@@ -292,7 +296,8 @@ export default function GolfWorld({ course: COURSE, hole, round }: { course: Cou
       aim.current = null;
     }
     if (g?.kind === "target" && g.id === e.pointerId && targetRef.current && targetAt.current) {
-      send("fire", { i: targetRef.current.i, ...targetAt.current });
+      if (mine()?.bag[targetRef.current.i] === targetRef.current.kind)
+        send("fire", { i: targetRef.current.i, item: targetRef.current.kind, ...targetAt.current });
       if (targetRef.current.kind === "mine") sound.knock(0.5);
       targetAt.current = null;
       setTarget(null);
@@ -331,15 +336,32 @@ export default function GolfWorld({ course: COURSE, hole, round }: { course: Cou
     };
   }, []);
 
+  const aimingWith = target && hud.bag[target.i] === target.kind && hud.can[target.i] ? target : null;
+  if (target && !aimingWith) setTarget(null);
+  targetRef.current = aimingWith;
+  const ending = useRef(false);
+  ending.current = hud.endTurn;
+  const endOnLeave = useEffectEvent(() => {
+    if (ending.current) send("end");
+  });
+  useEffect(() => {
+    const hidden = () => document.visibilityState === "hidden" && endOnLeave();
+    document.addEventListener("visibilitychange", hidden);
+    return () => {
+      document.removeEventListener("visibilitychange", hidden);
+      endOnLeave();
+    };
+  }, []);
+
   const tapItem = (i: number) => {
     const p = hud.bag[i];
-    if (!p || hud.mode !== "aim" || !myTurn) return;
+    if (!p || !hud.can[i]) return;
     if (TARGETED.includes(p)) {
       setTarget(target?.i === i ? null : { i, kind: p });
       return;
     }
     if (INSTANT.includes(p)) sound.pickup();
-    send("use", { i });
+    send("use", { i, item: p });
   };
   const others = playing.filter((p) => p._id !== meId);
 
@@ -367,8 +389,10 @@ export default function GolfWorld({ course: COURSE, hole, round }: { course: Cou
       ) : (
         <TopBar ref={top} course={COURSE} hole={hole} others={others} hud={hud} onBack={goBack} />
       )}
-      {COURSE.wind && <WindVane wind={COURSE.wind} lowered={!!target || !!round?.banner} />}
-      <TargetHint target={target} onCancel={() => setTarget(null)} />
+      {(hud.ready ? hud.wind : COURSE.wind) && (
+        <WindVane wind={(hud.ready ? hud.wind : COURSE.wind)!} lowered={!!aimingWith || !!round?.banner} />
+      )}
+      <TargetHint target={aimingWith} onCancel={() => setTarget(null)} />
       {round?.banner && (
         <div className={cn("absolute inset-x-0 top-[calc(var(--safe-top)+92px)] z-20 flex justify-center", BESIDE_RAIL)}>
           {round.banner}
@@ -377,16 +401,16 @@ export default function GolfWorld({ course: COURSE, hole, round }: { course: Cou
       <Dock
         ref={dock}
         hud={hud}
-        target={target}
+        target={aimingWith}
         hole={!!hole}
         game={!!round}
-        myTurn={myTurn}
         big={big}
         overview={overview}
         onItem={tapItem}
         onRolling={() => send(hud.shot === "jump" ? "hop" : "brake")}
         onOverview={() => setOverview((o) => !o)}
         onReset={() => send("reset")}
+        onEndTurn={() => send("end")}
       />
 
       <div

@@ -13,6 +13,8 @@ import { isItem, type WordleState } from "./wordle/engine";
 import { moveAs as unoMove } from "./uno";
 import type { UnoState } from "./uno/engine";
 import type { PokerState } from "./poker/engine";
+import { pack as golfPack, unpack as golfUnpack, type Packed as GolfPacked } from "./golf/world";
+import type { Power } from "./golf/engine";
 import { readSecret, writeSecret } from "./lib/secrets";
 import { actAs as crunchAct } from "./crunch";
 import { STYLES as CRUNCH_STYLES, plan as crunchPlan } from "./crunch/bot";
@@ -125,6 +127,30 @@ export const golfWorld = internalQuery({
       .withIndex("by_world", (q) => q.eq("worldId", w._id))
       .unique();
     return { awake: w.awake, snapshotTick: snap?.tick ?? null };
+  },
+});
+
+export const golfGive = internalMutation({
+  args: { matchId: v.id("matches"), userId: v.id("users"), bag: v.array(v.string()) },
+  handler: async (ctx, { matchId, userId, bag }) => {
+    assertTestDeployment();
+    const w = await ctx.db
+      .query("golfWorlds")
+      .withIndex("by_match", (q) => q.eq("matchId", matchId))
+      .order("desc")
+      .first();
+    const snap =
+      w &&
+      (await ctx.db
+        .query("golfSnapshots")
+        .withIndex("by_world", (q) => q.eq("worldId", w._id))
+        .unique());
+    if (!snap) throw new Error("No golf world for that match.");
+    const s = golfUnpack(snap.state as GolfPacked);
+    const b = s.balls.find((x) => x.id === userId);
+    if (!b) throw new Error("That player has no ball.");
+    b.bag = bag as Power[];
+    await ctx.db.patch(snap._id, { state: golfPack(s) });
   },
 });
 
