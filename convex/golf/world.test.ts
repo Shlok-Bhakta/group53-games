@@ -15,6 +15,7 @@ import {
   type Power,
 } from "./engine";
 import { datan, datan2, dcos, dexp, dlog, dpow, dsin, hyp } from "./dmath";
+import { buildHole } from "./build";
 import { courseOf, worldOf } from "./holes";
 import { SANDBOX } from "./sandbox";
 import {
@@ -791,6 +792,28 @@ describe("playing a hole", () => {
     Object.assign(at(s, "a"), { x: spin.at.x + 2 });
     expect(quiet(s, SANDBOX)).toBe(false);
   });
+
+  const settles = (seed: number, n: number, a: number, p: number) => {
+    const c = buildHole({ course: 0, terrain: 2, style: 0, hazards: 1, seed }, n, "k");
+    const s = newWorld(c);
+    applyCmd(s, c, { tick: 0, by: "a", seq: 0, kind: "join" });
+    advance(s, compile(c), TPS * 12, [{ tick: 0, by: "a", seq: 1, kind: "shot", a, p }]);
+    return { c, s };
+  };
+
+  test("a ball that stops just past the tip of a sweeper's swing lets the world sleep", () => {
+    const { c, s } = settles(3, 4, Math.PI / 2, 0.96);
+    expect(c.movers.map((m) => m.kind)).toEqual(["sweeper"]);
+    expect(at(s, "a").mode).toBe("aim");
+    expect(quiet(s, c)).toBe(true);
+  }, 120_000);
+
+  test("a ball that stops just short of a windmill's mouth lets the world sleep", () => {
+    const { c, s } = settles(2, 1, (15 * Math.PI) / 16, 0.89);
+    expect(c.movers.map((m) => m.kind)).toEqual(["windmill"]);
+    expect(at(s, "a").mode).toBe("aim");
+    expect(quiet(s, c)).toBe(true);
+  }, 120_000);
 });
 
 test("a second of ticks is a second of world time, stepping or quiet", () => {

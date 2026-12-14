@@ -14,6 +14,9 @@ import {
   dartPath,
   DT,
   DOOR,
+  SLIDER_R,
+  sliderGap,
+  WINDMILL_R,
   fireTargeted,
   FREEZE_S,
   hop,
@@ -667,42 +670,29 @@ function drain(s: WorldState, b: Ball) {
 const moving = (b: Ball) => b.mode === "roll";
 function inReach(c: Course, b: Ball) {
   for (const m of c.movers) {
-    if (m.kind === "spinner" && hyp(b.x - m.at.x, b.y - m.at.y) < m.L + m.w / 2 + b.r + 0.01) return true;
-    if (m.kind === "windmill") {
-      const q = closest(b, m.mouth[0], m.mouth[1]);
-      if (hyp(b.x - q.x, b.y - q.y) < 0.22 + b.r + 0.01) return true;
-    }
-    if (m.kind === "door") {
-      const q = closest(b, m.a, m.b);
-      if (hyp(b.x - q.x, b.y - q.y) < DOOR.r + b.r - LEANING) return true;
-    }
+    if (m.kind === "spinner" && touches(hyp(b.x - m.at.x, b.y - m.at.y), m.L + m.w / 2, b)) return true;
+    if (m.kind === "windmill" && touches(gap(b, m.mouth[0], m.mouth[1]), WINDMILL_R, b)) return true;
+    if (m.kind === "door" && touches(gap(b, m.a, m.b), DOOR.r, b)) return true;
     if (m.kind === "sweeper" && sweeps(m, b)) return true;
-    if (m.kind === "slider") {
-      const hx = m.size.x / 2 + 0.06 + b.r + 0.01,
-        hy = m.size.y / 2 + 0.06 + b.r + 0.01;
-      if (
-        b.x > Math.min(m.a.x, m.b.x) - hx &&
-        b.x < Math.max(m.a.x, m.b.x) + hx &&
-        b.y > Math.min(m.a.y, m.b.y) - hy &&
-        b.y < Math.max(m.a.y, m.b.y) + hy
-      )
-        return true;
-    }
+    if (m.kind === "slider" && touches(sliderGap(b, m), SLIDER_R, b)) return true;
   }
   return false;
 }
 const LEANING = 0.005;
+const touches = (d: number, r: number, b: Ball) => d < r + b.r - LEANING;
+const gap = (p: Vec, a: Vec, b: Vec) => {
+  const q = closest(p, a, b);
+  return hyp(p.x - q.x, p.y - q.y);
+};
 function sweeps(m: Extract<Course["movers"][number], { kind: "sweeper" }>, b: Ball) {
-  const pad = m.w / 2 + b.r + 0.01;
   const ux = b.x - m.at.x,
     uy = b.y - m.at.y,
     d = hyp(ux, uy);
-  if (d >= m.L + pad) return false;
-  if (d < pad || ux * m.dir.x + uy * m.dir.y >= d * dcos(m.arc)) return true;
+  if (!touches(d, m.L + m.w / 2, b)) return false;
+  if (touches(d, m.w / 2, b) || ux * m.dir.x + uy * m.dir.y >= d * dcos(m.arc)) return true;
   return [m.arc, -m.arc].some((a) => {
     const tip = { x: m.at.x + (m.dir.x * dcos(a) - m.dir.y * dsin(a)) * m.L, y: m.at.y + (m.dir.x * dsin(a) + m.dir.y * dcos(a)) * m.L };
-    const q = closest(b, m.at, tip);
-    return hyp(b.x - q.x, b.y - q.y) < m.w / 2 + b.r - LEANING;
+    return touches(gap(b, m.at, tip), m.w / 2, b);
   });
 }
 export const quiet = (s: WorldState, c: Course) =>

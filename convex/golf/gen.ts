@@ -7,6 +7,7 @@ import {
   HAZARDS,
   inPoly,
   rng,
+  sliderGap,
   sliderRect,
   v,
   type Bumper,
@@ -459,8 +460,8 @@ function windFor(rand: Rand, hazards: number, open: boolean): Wind | null {
 }
 
 const BEAD = 1.2;
-function beads(a: Vec, z: Vec): Vec[] {
-  const n = Math.max(1, Math.ceil(hyp(z.x - a.x, z.y - a.y) / BEAD));
+function beads(a: Vec, z: Vec, step = BEAD): Vec[] {
+  const n = Math.max(1, Math.ceil(hyp(z.x - a.x, z.y - a.y) / step));
   return Array.from({ length: n + 1 }, (_, k) => v(a.x + ((z.x - a.x) * k) / n, a.y + ((z.y - a.y) * k) / n));
 }
 
@@ -476,7 +477,7 @@ function across(p: Vec, s: { dx: number; dy: number }, len: number, hw: number):
 }
 const BEND_ROOM = 3;
 const graded = (z: Zone) => z.kind === "slope" || z.kind === "mound";
-const stacks = (b: Build, poly: Vec[]) => b.zones.some((z) => graded(z) && overlap(z.poly, poly) > SLIVER);
+const stacks = (b: Build, poly: Vec[]) => b.zones.some((z) => graded(z) && overlaps(z.poly, poly));
 const unbent = (b: Build, t: number, reach: number) => straight(b, t, Math.ceil(reach + BEND_ROOM), BENT);
 function tilted(b: Build, t: number, len: number, downhill: (s: Sample) => Vec, strength: number) {
   const { p, s } = onPath(b, t, 0);
@@ -853,33 +854,23 @@ function placeBoxes(b: Build, len: number) {
   }
 }
 
-const SLIVER = 1.5;
 const BENT = 0.82;
-const OVERLAP_STEP = 0.25;
-function bounds(poly: Vec[]) {
-  let x0 = Infinity,
-    y0 = Infinity,
-    x1 = -Infinity,
-    y1 = -Infinity;
-  for (const p of poly) {
-    x0 = Math.min(x0, p.x);
-    y0 = Math.min(y0, p.y);
-    x1 = Math.max(x1, p.x);
-    y1 = Math.max(y1, p.y);
-  }
-  return { x0, y0, x1, y1 };
-}
-function overlap(a: Vec[], b: Vec[]) {
-  const A = bounds(a),
-    B = bounds(b);
-  const x0 = Math.max(A.x0, B.x0),
-    y0 = Math.max(A.y0, B.y0),
-    x1 = Math.min(A.x1, B.x1),
-    y1 = Math.min(A.y1, B.y1);
-  let n = 0;
-  for (let y = y0 + OVERLAP_STEP / 2; y < y1; y += OVERLAP_STEP)
-    for (let x = x0 + OVERLAP_STEP / 2; x < x1; x += OVERLAP_STEP) if (inPoly(v(x, y), a) && inPoly(v(x, y), b)) n++;
-  return n * OVERLAP_STEP * OVERLAP_STEP;
+const TOUCH = 1e-6;
+function overlaps(a: Vec[], b: Vec[]) {
+  for (const poly of [a, b])
+    for (const [p, q] of edges(poly)) {
+      const nx = q.y - p.y,
+        ny = p.x - q.x,
+        l = hyp(nx, ny) || 1;
+      const span = (pts: Vec[]) => {
+        const d = pts.map((r) => (r.x * nx + r.y * ny) / l);
+        return [Math.min(...d), Math.max(...d)];
+      };
+      const [a0, a1] = span(a),
+        [b0, b1] = span(b);
+      if (Math.min(a1, b1) - Math.max(a0, b0) <= TOUCH) return false;
+    }
+  return true;
 }
 
 export function polySdf(polys: Vec[][], x: number, y: number) {
@@ -1014,7 +1005,13 @@ function fairwayHole(rand: Rand, o: GenOpts, len: number, biome: Biome, budget: 
   const water: Vec[][] = [];
   const sand: Vec[][] = [];
   const bridges: { poly: Vec[]; ends: [Vec, Vec] }[] = [];
-  const stacked = (poly: Vec[]) => zones.some((z) => graded(z) && overlap(z.poly, poly) > SLIVER);
+  const stacked = (poly: Vec[]) => zones.some((z) => graded(z) && overlaps(z.poly, poly));
+  const level = (i0: number, i1: number, reach: number) => {
+    const k = Math.ceil(reach + f.rough + BEND_ROOM + path[i0].hw);
+    for (let j = Math.max(0, i0 - k); j <= Math.min(path.length - 1, i1 + k); j++)
+      if (path[j].dx * path[i0].dx + path[j].dy * path[i0].dy < STRAIGHT) return false;
+    return true;
+  };
   const overlapsAny = (poly: Vec[], others: Vec[][], margin: number) =>
     others.some((o2) => poly.some((p) => inPoly(p, o2) || o2.some((q) => hyp(q.x - p.x, q.y - p.y) < margin)));
   let made = 0;
@@ -1126,20 +1123,23 @@ function fairwayHole(rand: Rand, o: GenOpts, len: number, biome: Biome, budget: 
       taken.push({ c, r: Math.max(rx, ry) + 0.3 });
       made++;
     } else if (what === "mound") {
-      const s = path[Math.floor(rand.R(0.4, 0.75) * (path.length - 1))];
+      const i = Math.floor(rand.R(0.4, 0.75) * (path.length - 1)),
+        s = path[i];
       if (!clear(s, 3)) continue;
       const radius = rand.R(3, 4.5);
       const poly = circle(s.x, s.y, radius, 20);
-      if (stacked(poly)) continue;
+      if (stacked(poly) || !level(i, i, radius)) continue;
       zones.push({ kind: "mound", poly, center: v(s.x, s.y), radius, strength: rand.R(4, 7) });
       taken.push({ c: s, r: radius - 1 });
       made++;
     } else if (what === "rise") {
-      const s = path[Math.floor(rand.R(0.3, 0.75) * (path.length - 1))];
+      const i = Math.floor(rand.R(0.3, 0.75) * (path.length - 1)),
+        s = path[i];
       if (!clear(s, 2) || zones.some((z) => z.kind === "slope")) continue;
       const up = rand.chance(0.5);
-      const poly = across(s, s, rand.R(6, 10), s.hw + f.rough + 1);
-      if (stacked(poly)) continue;
+      const long = rand.R(6, 10);
+      const poly = across(s, s, long, s.hw + f.rough + 1);
+      if (stacked(poly) || !level(i, i, long / 2)) continue;
       zones.push({ kind: "slope", poly, dir: up ? v(-s.dx, -s.dy) : v(s.dx, s.dy), strength: rand.R(6, 10) });
       made++;
     } else if (what === "valley") {
@@ -1150,7 +1150,7 @@ function fairwayHole(rand: Rand, o: GenOpts, len: number, biome: Biome, budget: 
       if (!z || i1 <= i0 || zones.some((k) => k.kind === "mound")) continue;
       const radius = Math.min(a.hw, z.hw) + 1.5;
       const poly = pill(a, z, radius);
-      if (stacked(poly)) continue;
+      if (stacked(poly) || !level(i0, i1, radius)) continue;
       zones.push({ kind: "mound", poly, center: v(a.x, a.y), to: v(z.x, z.y), radius, strength: -rand.R(4, 7) });
       made++;
     }
@@ -1332,12 +1332,7 @@ function boxesOnLine(c: Course, shots: Shot[]): Vec[] {
         ? { at: m.at, r: m.L + 1.2 }
         : m.kind === "windmill"
           ? { at: m.hub, r: m.L + 1.2 }
-          : m.kind === "door"
-            ? { at: v((m.a.x + m.b.x) / 2, (m.a.y + m.b.y) / 2), r: hyp(m.b.x - m.a.x, m.b.y - m.a.y) / 2 + 1.2 }
-            : {
-                at: v((m.a.x + m.b.x) / 2, (m.a.y + m.b.y) / 2),
-                r: hyp(m.b.x - m.a.x, m.b.y - m.a.y) / 2 + hyp(m.size.x, m.size.y) / 2 + 1,
-              },
+          : { ...reachOf(m), r: reachOf(m).r + 1 },
     ),
   ];
   const fits = (p: Vec) =>
@@ -1380,7 +1375,8 @@ function boxesOnLine(c: Course, shots: Shot[]): Vec[] {
 
 export function problems(c: Course, ramps = false): string | null {
   const w = compile(c);
-  const { ground, onBoard, wallDist } = survey(c, w);
+  const land = survey(c, w);
+  const { ground, onBoard, wallDist } = land;
   if (!onBoard(c.tee) || !playable(ground(c.tee))) return "tee off the board";
   if (!onBoard(c.cup) || !playable(ground(c.cup))) return "cup off the board";
   if (["sand", "snow", "ice", "water"].includes(ground(c.cup))) return "cup in a hazard";
@@ -1424,7 +1420,7 @@ export function problems(c: Course, ramps = false): string | null {
     if (!onBoard(b) || !playable(g) || g === "sand" || (g === "snow" && c.surface !== "snow")) return "box in a hazard";
     if (wallDist(b) < 1) return "box against a wall";
   }
-  const why = moverTrouble(c, wallDist) ?? slopeTrouble(c, w, onBoard, wallDist);
+  const why = moverTrouble(c, w, wallDist) ?? slopeTrouble(c, w, land);
   if (why) return why;
   if ((c.tees?.length ?? 0) < 3) return "no room on the tee";
   if (!ramps) {
@@ -1441,6 +1437,7 @@ function reachOf(m: Mover): { at: Vec; r: number } {
   return { at: v((m.a.x + m.b.x) / 2, (m.a.y + m.b.y) / 2), r: half + (m.kind === "slider" ? hyp(m.size.x, m.size.y) / 2 : 0) };
 }
 
+const FINE = 0.1;
 function crateEdges(m: Mover): Vec[] {
   if (m.kind !== "slider") return [];
   return [m.a, m.b].flatMap((end) => {
@@ -1449,14 +1446,17 @@ function crateEdges(m: Mover): Vec[] {
   });
 }
 
-function moverTrouble(c: Course, wallDist: (p: Vec) => number): string | null {
+function moverTrouble(c: Course, w: World, wallDist: (p: Vec) => number): string | null {
   for (const m of c.movers) {
     if (m.kind === "spinner") {
       if (wallDist(m.at) - m.L - m.w / 2 < SWEEP.gap) return "spinner hits the wall";
       if (solids(c).some((o) => hyp(o.at.x - m.at.x, o.at.y - m.at.y) - o.r - m.L - m.w / 2 < SWEEP.gap)) return "spinner hits a bumper";
     }
-    if (m.kind === "slider" && c.greens.some((g) => g.rim !== false) && crateEdges(m).some((p) => wallDist(p) < SWEEP.gap))
-      return "a crate pins a ball against the wall";
+    if (m.kind === "slider") {
+      const near = (p: Vec, r: number) => sliderGap(p, m) - r < SWEEP.gap;
+      if (w.segs.some((s) => s.h <= 50 && beads(s.a, s.b, FINE).some((p) => near(p, s.r)))) return "a crate pins a ball against the wall";
+      if (solids(c).some((o) => near(o.at, o.r))) return "a crate pins a ball against a bumper";
+    }
     if (m.kind === "sweeper") {
       const sweep = swept(m.at, m.dir, m.L, m.arc);
       if (sweep.some((q) => wallDist(q) - m.w / 2 < SWEEP.gap)) return "sweeper hits the wall";
@@ -1483,12 +1483,12 @@ function polyDist(p: Vec, poly: Vec[]) {
   return d;
 }
 const BEND = { window: 3, step: 0.25, far: 20, wall: 0.25 };
-function slopeTrouble(c: Course, w: World, onBoard: (p: Vec) => boolean, wallDist: (p: Vec) => number): string | null {
+function slopeTrouble(c: Course, w: World, { ground, onBoard, wallDist }: ReturnType<typeof survey>): string | null {
   const grades = c.zones.filter(graded);
   for (let i = 0; i < grades.length; i++)
-    for (let j = i + 1; j < grades.length; j++) if (overlap(grades[i].poly, grades[j].poly) > SLIVER) return "slopes stacked on each other";
+    for (let j = i + 1; j < grades.length; j++) if (overlaps(grades[i].poly, grades[j].poly)) return "slopes stacked on each other";
   const lips = grades.filter((z) => !bowl(z));
-  if (!lips.length || c.greens.every((g) => g.rim === false)) return null;
+  if (!lips.length) return null;
   const path = walkToCup(c, distanceField(c, w));
   const unit = (x: number, y: number) => {
     const d = hyp(x, y) || 1;
@@ -1497,7 +1497,7 @@ function slopeTrouble(c: Course, w: World, onBoard: (p: Vec) => boolean, wallDis
   const rimAlong = (p: Vec, d: Vec) => {
     for (let t = BEND.step; t < BEND.far; t += BEND.step) {
       const q = v(p.x + d.x * t, p.y + d.y * t);
-      if (!onBoard(q) || wallDist(q) < BEND.wall) return q;
+      if (!onBoard(q) || !playable(ground(q)) || wallDist(q) < BEND.wall) return q;
     }
     return null;
   };

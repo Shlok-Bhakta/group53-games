@@ -570,6 +570,8 @@ export type MoverPose =
   | { kind: "sweeper"; angle: number; omega: number }
   | { kind: "door"; k: number; closed: boolean };
 
+export const WINDMILL_R = 0.22;
+export const SLIDER_R = 0.06;
 export const DOOR = { slide: 0.4, r: 0.3, closedFrom: 0.8 };
 function doorShut(m: { period: number; shut: number; phase?: number }, t: number) {
   const u = t / m.period + (m.phase ?? 0);
@@ -615,6 +617,39 @@ export function poseOf(m: Mover, t: number): MoverPose {
     vel: { x: (m.b.x - m.a.x) * dk, y: (m.b.y - m.a.y) * dk },
   };
 }
+
+export function sliderGap(p: Vec, m: Extract<Mover, { kind: "slider" }>) {
+  const hx = m.size.x / 2,
+    hy = m.size.y / 2;
+  const from = { x: p.x - m.a.x, y: p.y - m.a.y },
+    to = { x: p.x - m.b.x, y: p.y - m.b.y };
+  if (crosses(from, to, hx, hy)) return 0;
+  const toBox = (q: Vec) => hyp(Math.max(Math.abs(q.x) - hx, 0), Math.max(Math.abs(q.y) - hy, 0));
+  const corners = [-1, 1].flatMap((sx) => [-1, 1].map((sy) => lineGap({ x: sx * hx, y: sy * hy }, from, to)));
+  return Math.min(toBox(from), toBox(to), ...corners);
+}
+function crosses(a: Vec, b: Vec, hx: number, hy: number) {
+  let lo = 0,
+    hi = 1;
+  for (const [p, d, h] of [
+    [a.x, b.x - a.x, hx],
+    [a.y, b.y - a.y, hy],
+  ]) {
+    if (d === 0) {
+      if (Math.abs(p) > h) return false;
+      continue;
+    }
+    const t0 = (-h - p) / d,
+      t1 = (h - p) / d;
+    lo = Math.max(lo, Math.min(t0, t1));
+    hi = Math.min(hi, Math.max(t0, t1));
+  }
+  return lo <= hi;
+}
+const lineGap = (p: Vec, a: Vec, b: Vec) => {
+  const q = closest(p, a, b);
+  return hyp(p.x - q.x, p.y - q.y);
+};
 
 export function sliderRect(at: Vec, size: Vec): Vec[] {
   const hx = size.x / 2,
@@ -1052,13 +1087,13 @@ export function stepBall(sim: Sim, world: World, dt = DT) {
   for (const m of through ? [] : c.movers) {
     const pose = poseOf(m, sim.t);
     if (pose.kind === "windmill" && m.kind === "windmill") {
-      if (pose.closed && sim.z < 1) shoved += collide(sim, m.mouth[0], m.mouth[1], 0.22, 0.6);
+      if (pose.closed && sim.z < 1) shoved += collide(sim, m.mouth[0], m.mouth[1], WINDMILL_R, 0.6);
     } else if (pose.kind === "spinner" && m.kind === "spinner") {
       if (sim.z > 1) continue;
       for (let k = 0; k < m.arms; k++) shoved += bar(sim, m.at, pose.angle + (k * Math.PI * 2) / m.arms, m.L, m.w, m.omega);
     } else if (pose.kind === "slider" && m.kind === "slider") {
       if (sim.z > 1.2) continue;
-      for (const [a, b] of edges(sliderRect(pose.at, m.size))) shoved += collide(sim, a, b, 0.06, 0.6, pose.vel);
+      for (const [a, b] of edges(sliderRect(pose.at, m.size))) shoved += collide(sim, a, b, SLIDER_R, 0.6, pose.vel);
     } else if (pose.kind === "sweeper" && m.kind === "sweeper") {
       if (sim.z > 1) continue;
       shoved += bar(sim, m.at, pose.angle, m.L, m.w, pose.omega);
