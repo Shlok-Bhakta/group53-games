@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { compile, groundAt, HAZARDS, standable, v, type Course, type Vec } from "./engine";
+import { compile, groundAt, HAZARDS, inPoly, poseOf, standable, v, type Course, type Vec } from "./engine";
 import { reachable } from "./distance";
 import { asPlayed, joinRooms } from "./chain";
 import { buildHole, roomOf } from "./build";
@@ -114,6 +114,69 @@ describe("joining rooms into a marathon", () => {
     }
     expect(buildHole(s, 1, "m:test:1", rooms[1])).toEqual(holes[1]);
   }, 240_000);
+
+  test("a room of another terrain keeps its own look and its own ground", () => {
+    const a = room({ theme: "ice", surface: "packed", zones: [{ kind: "ice", poly: box(5, 16, 15, 20) }] });
+    const b = room({ name: "Next" });
+    const c = joinRooms(a, b);
+    const w = compile(c);
+    expect(c.gates).toHaveLength(1);
+    expect(c.theme).toBe("hills");
+    expect(c.areas).toHaveLength(1);
+    const [area] = c.areas!;
+    expect(area.theme).toBe("ice");
+    expect(area.surface).toBe("packed");
+    expect(inPoly(c.tee, area.poly)).toBe(true);
+    expect(inPoly(c.cup, area.poly)).toBe(false);
+    expect(c.zones[0]).toEqual({ kind: "packed", poly: area.poly });
+    expect(groundAt(w, v(c.tee.x, c.tee.y + 4))).toBe("packed");
+    expect(groundAt(w, c.cup)).toBe("green");
+    const ice = c.zones.find((z) => z.kind === "ice")!;
+    const mid = ice.poly.reduce((m, p) => v(m.x + p.x / ice.poly.length, m.y + p.y / ice.poly.length), v(0, 0));
+    expect(groundAt(w, mid)).toBe("ice");
+    const [from, to] = area.fade!;
+    const [p, q] = c.gates![0];
+    expect(far(from, v((p.x + q.x) / 2, (p.y + q.y) / 2))).toBeLessThan(1e-6);
+    const tee = c.checkpoints![0];
+    expect(far(from, to) + far(to, tee)).toBeCloseTo(far(from, tee), 6);
+    expect(far(to, tee)).toBeLessThan(far(from, tee));
+  });
+
+  test("rooms of the same terrain join with no areas and no extra ground", () => {
+    const c = joinRooms(room({}), room({ name: "Next" }));
+    expect(c.areas).toBeUndefined();
+    expect(c.zones).toEqual([]);
+  });
+
+  test("the same ground under another look is only an area, not a new zone", () => {
+    const c = joinRooms(room({ theme: "desert" }), room({ name: "Next" }));
+    expect(c.areas?.map((x) => x.theme)).toEqual(["desert"]);
+    expect(c.zones).toEqual([]);
+  });
+
+  test("only the room just played is an area: an earlier join never leaks into the next hole", () => {
+    const a = room({ theme: "ice", surface: "packed" });
+    const b = room({ name: "Second", theme: "desert", cup: v(14.5, 15) });
+    const third = room({ name: "Third" });
+    const first = joinRooms(a, b);
+    expect(first.areas?.map((x) => x.theme)).toEqual(["ice"]);
+    const second = joinRooms(asPlayed(b, first), third);
+    expect(second.areas?.map((x) => x.theme)).toEqual(["desert"]);
+    expect(second.zones.filter((z) => z.kind === "packed")).toEqual([]);
+  });
+
+  test("the doorway into the next room slides open and shut, so the shot through has to be timed", () => {
+    const c = joinRooms(room({}), room({ name: "Next" }));
+    const door = c.movers.find((m) => m.kind === "door");
+    if (door?.kind !== "door") throw new Error("no door");
+    expect([door.a, door.b]).toEqual(c.gates![0]);
+    const states = new Set<boolean>();
+    for (let t = 0; t < door.period; t += 0.05) {
+      const pose = poseOf(door, t);
+      if (pose.kind === "door") states.add(pose.closed);
+    }
+    expect(states).toEqual(new Set([true, false]));
+  });
 
   test("the room you just finished is the same way round when the next hole opens from it", () => {
     const a = room({ cup: v(14.5, 15), bumpers: [{ at: v(6, 9), r: 0.8, kick: 5 }] });

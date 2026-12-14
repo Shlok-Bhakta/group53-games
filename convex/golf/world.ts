@@ -13,6 +13,7 @@ import {
   CUP_SAFE_R,
   dartPath,
   DT,
+  reaches,
   fireTargeted,
   FREEZE_S,
   hop,
@@ -664,27 +665,7 @@ function drain(s: WorldState, b: Ball) {
 }
 
 const moving = (b: Ball) => b.mode === "roll";
-function inReach(c: Course, b: Ball) {
-  for (const m of c.movers) {
-    if (m.kind === "spinner" && hyp(b.x - m.at.x, b.y - m.at.y) < m.L + m.w / 2 + b.r + 0.01) return true;
-    if (m.kind === "windmill") {
-      const q = closest(b, m.mouth[0], m.mouth[1]);
-      if (hyp(b.x - q.x, b.y - q.y) < 0.22 + b.r + 0.01) return true;
-    }
-    if (m.kind === "slider") {
-      const hx = m.size.x / 2 + 0.06 + b.r + 0.01,
-        hy = m.size.y / 2 + 0.06 + b.r + 0.01;
-      if (
-        b.x > Math.min(m.a.x, m.b.x) - hx &&
-        b.x < Math.max(m.a.x, m.b.x) + hx &&
-        b.y > Math.min(m.a.y, m.b.y) - hy &&
-        b.y < Math.max(m.a.y, m.b.y) + hy
-      )
-        return true;
-    }
-  }
-  return false;
-}
+const inReach = (c: Course, b: Ball) => c.movers.some((m) => reaches(m, b, b.r));
 export const quiet = (s: WorldState, c: Course) =>
   s.strikes.length === 0 &&
   s.missiles.length === 0 &&

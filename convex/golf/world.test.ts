@@ -6,6 +6,7 @@ import {
   groundAt,
   groundUnder,
   HAZARDS,
+  landable,
   ICE_S,
   poseOf,
   LEGACY_POWERS,
@@ -15,6 +16,7 @@ import {
   type Power,
 } from "./engine";
 import { datan, datan2, dcos, dexp, dlog, dpow, dsin, hyp } from "./dmath";
+import { buildHole } from "./build";
 import { courseOf, worldOf } from "./holes";
 import { SANDBOX } from "./sandbox";
 import {
@@ -790,6 +792,79 @@ describe("playing a hole", () => {
     expect(quiet(s, SANDBOX)).toBe(true);
     Object.assign(at(s, "a"), { x: spin.at.x + 2 });
     expect(quiet(s, SANDBOX)).toBe(false);
+  });
+
+  const settles = (seed: number, n: number, a: number, p: number) => {
+    const c = buildHole({ course: 0, terrain: 2, style: 0, hazards: 1, seed }, n, "k");
+    const s = newWorld(c);
+    applyCmd(s, c, { tick: 0, by: "a", seq: 0, kind: "join" });
+    advance(s, compile(c), TPS * 12, [{ tick: 0, by: "a", seq: 1, kind: "shot", a, p }]);
+    return { c, s };
+  };
+
+  test("a ball that stops just past the tip of a sweeper's swing lets the world sleep", () => {
+    const { c, s } = settles(3, 4, Math.PI / 2, 0.96);
+    expect(c.movers.map((m) => m.kind)).toEqual(["sweeper"]);
+    expect(at(s, "a").mode).toBe("aim");
+    expect(quiet(s, c)).toBe(true);
+  }, 120_000);
+
+  test("a ball that stops just short of a windmill's mouth lets the world sleep", () => {
+    const { c, s } = settles(2, 1, (15 * Math.PI) / 16, 0.89);
+    expect(c.movers.map((m) => m.kind)).toEqual(["windmill"]);
+    expect(at(s, "a").mode).toBe("aim");
+    expect(quiet(s, c)).toBe(true);
+  }, 120_000);
+
+  test("a ball resting by a marathon door plays the same stepped as fast-forwarded", () => {
+    const c = buildHole({ course: 0, chain: 1, terrain: 0, style: 0, hazards: 1, seed: 3 }, 1, "k");
+    expect(c.movers.map((m) => m.kind)).toEqual(["door"]);
+    const w = compile(c);
+    const s = newWorld(c);
+    applyCmd(s, c, { tick: 0, by: "a", seq: 0, kind: "join" });
+    advance(s, w, TPS * 12, [{ tick: 0, by: "a", seq: 1, kind: "shot", a: -1.780235837, p: 0.676 }]);
+    expect(quiet(s, c)).toBe(true);
+    const fast = unpack(pack(s)),
+      slow = unpack(pack(s));
+    advance(fast, w, TPS * 32, []);
+    while (slow.tick < TPS * 32) stepWorld(slow, w);
+    expect([at(fast, "a").x, at(fast, "a").y]).toEqual([at(slow, "a").x, at(slow, "a").y]);
+  }, 120_000);
+
+  test("a Ghost shot that stops in the crate's run goes back like any bad Ghost stop, and the next shot plays from there", () => {
+    const s = crowd(["a"]);
+    Object.assign(at(s, "a"), { x: 37, y: 39, rest: { x: 37, y: 39 }, bag: ["phase"] });
+    advance(s, W, TPS * 14, [
+      { tick: 470, by: "a", seq: 1, kind: "use", i: 0 },
+      { tick: 480, by: "a", seq: 2, kind: "shot", a: 0, p: 0.28 },
+    ]);
+    const b = at(s, "a");
+    expect([b.mode, b.x, b.y]).toEqual(["aim", 37, 39]);
+    expect(landable(W, b)).toBe(true);
+    expect(quiet(s, SANDBOX)).toBe(true);
+    const from = s.tick;
+    advance(s, W, from + TPS * 10, [{ tick: from, by: "a", seq: 3, kind: "shot", a: Math.PI, p: 0.3 }]);
+    expect(b.mode).toBe("aim");
+    expect(hyp(b.x - 37, b.y - 39)).toBeGreaterThan(3);
+    expect(landable(W, b)).toBe(true);
+    expect(s.events.filter((e) => e.tick >= from && e.ev.type === "splash")).toEqual([]);
+  });
+
+  test("a ball dropped inside the crate is put out on dry ground clear of the bridge rails, and can play on", () => {
+    const crate = SANDBOX.movers.find((m) => m.kind === "slider")!;
+    if (crate.kind !== "slider") throw new Error();
+    const s = crowd(["a"]);
+    const b = at(s, "a");
+    Object.assign(b, { x: crate.a.x + 0.2, y: crate.a.y - 0.9, rest: { x: crate.a.x + 0.2, y: crate.a.y - 0.9 } });
+    advance(s, W, TPS * 10, []);
+    expect(b.mode).toBe("aim");
+    expect(landable(W, b)).toBe(true);
+    expect(quiet(s, SANDBOX)).toBe(true);
+    const from = s.tick;
+    const spot = { x: b.x, y: b.y };
+    advance(s, W, from + TPS * 10, [{ tick: from, by: "a", seq: 1, kind: "shot", a: Math.PI, p: 0.3 }]);
+    expect(hyp(b.x - spot.x, b.y - spot.y)).toBeGreaterThan(1);
+    expect(s.events.filter((e) => e.tick >= from && e.ev.type === "splash")).toEqual([]);
   });
 });
 

@@ -82,7 +82,7 @@ describe("set pieces", () => {
   }, 120_000);
 
   test("a long hill keeps both its ends on the board when the hole is framed", () => {
-    const { c } = made(1, 8);
+    const { c } = made(1, 0);
     const long = c.zones.flatMap((z) => (z.kind === "mound" && z.to ? [z] : []));
     expect(long.length).toBe(1);
     const onBoard = (p: { x: number; y: number }) => p.x > 0 && p.x < c.w && p.y > 0 && p.y < c.h;
@@ -91,7 +91,7 @@ describe("set pieces", () => {
   }, 120_000);
 
   test("rocks and bushes are solid, on dry ground, and something to bank off", () => {
-    const { c } = made(1, 2);
+    const { c } = made(2, 4);
     expect(c.props.length).toBeGreaterThan(2);
     const w = compile(c);
     for (const p of c.props) {

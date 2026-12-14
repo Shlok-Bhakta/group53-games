@@ -13,14 +13,24 @@ function level(c: Course, p: Vec) {
   const busy = [...c.boxes, ...(c.mines ?? []), ...c.portals.flatMap((pt) => [pt.a, pt.b]), ...c.wells.map((wl) => wl.at)];
   if (busy.some((q) => hyp(q.x - p.x, q.y - p.y) < 1.6)) return false;
   return c.movers.every((m) => {
-    const at = m.kind === "spinner" ? m.at : m.kind === "slider" ? v2((m.a.x + m.b.x) / 2, (m.a.y + m.b.y) / 2) : m.hub;
-    const reach = m.kind === "spinner" ? m.L + 1.5 : m.kind === "slider" ? hyp(m.a.x - m.b.x, m.a.y - m.b.y) / 2 + 2.5 : 4;
+    const at =
+      m.kind === "spinner" || m.kind === "sweeper"
+        ? m.at
+        : m.kind === "slider" || m.kind === "door"
+          ? v2((m.a.x + m.b.x) / 2, (m.a.y + m.b.y) / 2)
+          : m.hub;
+    const reach =
+      m.kind === "spinner" || m.kind === "sweeper"
+        ? m.L + 1.5
+        : m.kind === "slider" || m.kind === "door"
+          ? hyp(m.a.x - m.b.x, m.a.y - m.b.y) / 2 + 2.5
+          : 4;
     return hyp(at.x - p.x, at.y - p.y) > reach;
   });
 }
 const v2 = (x: number, y: number): Vec => ({ x, y });
 
-function walkToCup(c: Course, field: (x: number, y: number) => number): Vec[] {
+export function walkToCup(c: Course, field: (x: number, y: number) => number): Vec[] {
   const path: Vec[] = [c.tee];
   let p = c.tee,
     here = field(p.x, p.y);

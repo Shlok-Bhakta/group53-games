@@ -1,15 +1,16 @@
-import { compile, groundAt, HAZARDS, inPoly, v, type Course, type Mover, type Vec, type Zone } from "./engine";
+import { compile, groundAt, HAZARDS, inPoly, v, type Area, type Course, type Ground, type Mover, type Vec, type Zone } from "./engine";
 import { hyp } from "./dmath";
 import { Field, G, capsule, trace } from "./field";
 import { framed, polySdf, problems } from "./gen";
 import { withTees } from "./holes";
-import { playHole } from "./bot";
+import { playHole, TIMING } from "./bot";
 
 const UP = v(0, -1);
 const CORRIDOR = { hw: 2.2, gap: 3, from: 1.2, step: 1, far: 60, reach: 90 };
 const PROBE = 0.25;
 const SPAN = 1;
 const TRIP = 1;
+const DOOR_CYCLE = { period: 3.6, shut: 0.45 };
 
 const turned = (p: Vec, k: number): Vec => (k === 0 ? v(p.x, p.y) : k === 1 ? v(-p.y, p.x) : k === 2 ? v(-p.x, -p.y) : v(p.y, -p.x));
 
@@ -30,7 +31,12 @@ function placed(c: Course, k: number, by: Vec): Course {
       ? { ...m, at: at(m.at) }
       : m.kind === "slider"
         ? { ...m, a: at(m.a), b: at(m.b), size: k % 2 ? v(m.size.y, m.size.x) : m.size }
-        : { ...m, hub: at(m.hub), mouth: [at(m.mouth[0]), at(m.mouth[1])] };
+        : m.kind === "sweeper"
+          ? { ...m, at: at(m.at), dir: turned(m.dir, k) }
+          : m.kind === "door"
+            ? { ...m, a: at(m.a), b: at(m.b) }
+            : { ...m, hub: at(m.hub), mouth: [at(m.mouth[0]), at(m.mouth[1])] };
+  const area = (a: Area): Area => ({ ...a, poly: poly(a.poly), ...(a.fade ? { fade: [at(a.fade[0]), at(a.fade[1])] } : {}) });
   return {
     ...c,
     tee: at(c.tee),
@@ -50,6 +56,7 @@ function placed(c: Course, k: number, by: Vec): Course {
     boxes: poly(c.boxes),
     mines: poly(c.mines ?? []),
     ...(c.checkpoints ? { checkpoints: poly(c.checkpoints) } : {}),
+    ...(c.areas ? { areas: c.areas.map(area) } : {}),
   };
 }
 
@@ -57,9 +64,26 @@ export const asPlayed = (room: Course, hole: Course) => placed(room, hole.turned
 
 const boardsOf = (c: Course) => c.greens.map((g) => g.poly);
 const TEE_ROOM = 2.6;
+const graded = (z: Zone) => z.kind === "mound" || z.kind === "slope";
 const tilts = (z: Zone, at: Vec) =>
-  (z.kind === "mound" || z.kind === "slope") &&
+  graded(z) &&
   [v(0, 0), v(TEE_ROOM, 0), v(-TEE_ROOM, 0), v(0, TEE_ROOM), v(0, -TEE_ROOM)].some((o) => inPoly(v(at.x + o.x, at.y + o.y), z.poly));
+const groundOf = (c: Course): Ground => c.surface ?? "green";
+
+const depths = (boards: Vec[][]) =>
+  boards.map((poly) => ({ poly, depth: boards.filter((o) => o !== poly && inPoly(poly[0], o)).length })).sort((x, y) => x.depth - y.depth);
+
+function ownGround(a: Course, b: Course): Zone[] {
+  if (groundOf(a) === groundOf(b)) return [];
+  return depths(boardsOf(a)).map(({ poly, depth }) => ({ kind: depth % 2 ? b.off : groundOf(a), poly }));
+}
+
+function ownLook(a: Course, b: Course, fade: [Vec, Vec]): Area[] | null {
+  if (a.theme === b.theme && groundOf(a) === groundOf(b)) return null;
+  return depths(boardsOf(a))
+    .filter(({ depth }) => depth === 0)
+    .map(({ poly }) => ({ poly, theme: a.theme, ...(a.surface ? { surface: a.surface } : {}), fade }));
+}
 
 function along(polys: Vec[][]): Vec[] {
   const out: Vec[] = [];
@@ -72,19 +96,31 @@ function along(polys: Vec[][]): Vec[] {
   return out;
 }
 
-function wayOut(a: Course, d: Vec): { out: number; dry: boolean } | null {
+function arrival(from: Vec, to: Vec, boards: Vec[][]): Vec {
+  const L = hyp(to.x - from.x, to.y - from.y);
+  for (let t = 0; t < L; t += PROBE) {
+    const p = v(from.x + ((to.x - from.x) * t) / L, from.y + ((to.y - from.y) * t) / L);
+    if (polySdf(boards, p.x, p.y) > 0) return p;
+  }
+  return v(to.x, to.y);
+}
+
+function wayOut(a: Course, d: Vec): { out: number; dry: boolean; flat: boolean } | null {
   const boards = boardsOf(a);
   const w = compile(a);
+  const grades = a.zones.filter((z) => graded(z) && !tilts(z, a.cup));
   let out = -1,
-    dry = true;
+    dry = true,
+    flat = true;
   for (let t = PROBE; t < CORRIDOR.reach; t += PROBE) {
     const p = v(a.cup.x + d.x * t, a.cup.y + d.y * t);
     const inside = polySdf(boards, p.x, p.y) > 0;
     if (out < 0 && inside && HAZARDS.includes(groundAt(w, p))) dry = false;
+    if (out < 0 && inside && grades.some((z) => inPoly(p, z.poly))) flat = false;
     if (out < 0 && !inside) out = t;
     else if (out >= 0 && inside) return null;
   }
-  return out < 0 ? null : { out, dry };
+  return out < 0 ? null : { out, dry, flat };
 }
 
 function joinedAlong(a: Course, b: Course, k: number, d: Vec, out: number): Course | string {
@@ -122,29 +158,38 @@ function joinedAlong(a: Course, b: Course, k: number, d: Vec, out: number): Cour
     return [v(m.x - side.x, m.y - side.y), v(m.x + side.x, m.y + side.y)];
   };
   const mid = v((a.cup.x + d.x * out + room.tee.x) / 2, (a.cup.y + d.y * out + room.tee.y) / 2);
+  const gate = door(out);
+  const doorway = v(a.cup.x + d.x * out, a.cup.y + d.y * out);
+  const look = ownLook(a, room, [doorway, arrival(doorway, room.tee, bBoards)]);
   const joined: Course = {
     ...room,
     par: b.par + TRIP,
     tee: v(a.cup.x, a.cup.y),
     greens: trace(F).map((poly) => ({ poly })),
-    zones: [...a.zones.filter((z) => !tilts(z, a.cup)), ...room.zones],
+    zones: [...ownGround(a, room), ...a.zones.filter((z) => !tilts(z, a.cup)), ...room.zones],
     walls: [...a.walls, ...room.walls],
     blocks: [...a.blocks, ...room.blocks],
     props: [...a.props, ...room.props],
     bumpers: [...a.bumpers, ...room.bumpers],
-    movers: [...a.movers, ...room.movers],
+    movers: [...a.movers, ...room.movers, { kind: "door", a: gate[0], b: gate[1], ...DOOR_CYCLE }],
     portals: [...a.portals, ...room.portals],
     wells: [...a.wells, ...room.wells],
     mines: [...(a.mines ?? []), ...(room.mines ?? [])],
     boxes: [...room.boxes, mid],
-    gates: [door(out)],
+    gates: [gate],
     checkpoints: [v(room.tee.x, room.tee.y)],
+    ...(look ? { areas: look } : {}),
   };
   const made = withTees(framed(joined));
   const ramps = made.zones.some((z) => z.kind === "ramp");
   const why = problems(made, ramps);
   if (why) return why;
-  const strokes = playHole(made, compile(made), { limit: made.par + 4, angles: 16, powers: [0.14, 0.24, 0.36, 0.5, 0.66, 0.84, 1] });
+  const strokes = playHole(made, compile(made), {
+    limit: made.par + 4,
+    angles: 16,
+    powers: [0.14, 0.24, 0.36, 0.5, 0.66, 0.84, 1],
+    timing: { start: 0, waits: TIMING.waits },
+  });
   return strokes === null ? "the bot couldn't get there" : made;
 }
 
@@ -155,7 +200,7 @@ export function joinRooms(a: Course, b: Course, debug?: (msg: string) => void): 
       const way = wayOut(a, d);
       return way ? [{ k, d, ...way }] : [];
     })
-    .sort((x, y) => Number(y.dry) - Number(x.dry) || x.out - y.out || x.k - y.k);
+    .sort((x, y) => Number(y.dry) - Number(x.dry) || Number(y.flat) - Number(x.flat) || x.out - y.out || x.k - y.k);
   for (const { k, d, out } of ways) {
     const made = joinedAlong(a, b, k, d, out);
     if (typeof made !== "string") return { ...made, id: b.id, turned: k };

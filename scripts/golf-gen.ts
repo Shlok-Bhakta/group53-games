@@ -77,6 +77,26 @@ function svgOf(c: Course, label: string[]) {
         `<circle cx="${m.at.x}" cy="${m.at.y}" r="${m.L}" fill="none" stroke="${P.mover}" stroke-width="0.25" stroke-dasharray="0.6 0.4"/>`,
         `<line x1="${m.at.x - m.L}" y1="${m.at.y}" x2="${m.at.x + m.L}" y2="${m.at.y}" stroke="${P.mover}" stroke-width="${m.w}"/>`,
       );
+    if (m.kind === "sweeper") {
+      const tip = (a: number) => {
+        const x = m.dir.x * Math.cos(a) - m.dir.y * Math.sin(a),
+          y = m.dir.x * Math.sin(a) + m.dir.y * Math.cos(a);
+        return `${m.at.x + x * m.L},${m.at.y + y * m.L}`;
+      };
+      parts.push(
+        `<path d="M${m.at.x},${m.at.y}L${tip(-m.arc)}A${m.L},${m.L} 0 0 1 ${tip(m.arc)}Z" fill="none" stroke="${P.mover}" stroke-width="0.2" stroke-dasharray="0.6 0.4"/>`,
+        `<line x1="${m.at.x}" y1="${m.at.y}" x2="${tip(0).split(",")[0]}" y2="${tip(0).split(",")[1]}" stroke="${P.mover}" stroke-width="${m.w}"/>`,
+      );
+    }
+    if (m.kind === "windmill")
+      parts.push(
+        `<line x1="${m.mouth[0].x}" y1="${m.mouth[0].y}" x2="${m.mouth[1].x}" y2="${m.mouth[1].y}" stroke="${P.mover}" stroke-width="0.3" stroke-dasharray="0.4 0.3"/>`,
+        `<circle cx="${m.hub.x}" cy="${m.hub.y}" r="${m.L}" fill="none" stroke="${P.mover}" stroke-width="0.25" stroke-dasharray="0.6 0.4"/>`,
+      );
+    if (m.kind === "door")
+      parts.push(
+        `<line x1="${m.a.x}" y1="${m.a.y}" x2="${m.b.x}" y2="${m.b.y}" stroke="${P.mover}" stroke-width="0.3" stroke-dasharray="0.4 0.3"/>`,
+      );
     if (m.kind === "slider")
       parts.push(
         `<line x1="${m.a.x}" y1="${m.a.y}" x2="${m.b.x}" y2="${m.b.y}" stroke="${P.mover}" stroke-width="0.2" stroke-dasharray="0.5 0.4"/>`,
