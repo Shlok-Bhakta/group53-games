@@ -943,20 +943,20 @@ function crate(sim: Sim, world: World, at: Vec, size: Vec, vel: Vec): number | n
     dx = sim.x - at.x,
     dy = sim.y - at.y;
   if (Math.abs(dx) < hx && Math.abs(dy) < hy) {
-    const out = SLIDER_R + sim.r - RESTING * 2;
+    const out = SLIDER_R + sim.r;
     const exits = [
-      { cost: hx + dx, p: v(at.x - hx - out, sim.y) },
-      { cost: hx - dx, p: v(at.x + hx + out, sim.y) },
-      { cost: hy + dy, p: v(sim.x, at.y - hy - out) },
-      { cost: hy - dy, p: v(sim.x, at.y + hy + out) },
+      { cost: hx + dx, p: v(at.x - hx - out, sim.y), n: v(-1, 0) },
+      { cost: hx - dx, p: v(at.x + hx + out, sim.y), n: v(1, 0) },
+      { cost: hy + dy, p: v(sim.x, at.y - hy - out), n: v(0, -1) },
+      { cost: hy - dy, p: v(sim.x, at.y + hy + out), n: v(0, 1) },
     ].sort((a, b) => a.cost - b.cost);
     const exit = exits.find((e) => landable(world, e.p));
     if (!exit) {
       backHome(sim);
       return null;
     }
-    sim.x = exit.p.x;
-    sim.y = exit.p.y;
+    sim.x = exit.p.x - exit.n.x * RESTING * 2;
+    sim.y = exit.p.y - exit.n.y * RESTING * 2;
   }
   let shoved = 0;
   for (const [a, b] of edges(sliderRect(at, size))) shoved += collide(sim, a, b, SLIDER_R, 0.6, vel, true);
@@ -969,7 +969,7 @@ function collide(sim: Sim, a: Vec, b: Vec, r: number, bounce: number, vs?: Vec, 
     dy = sim.y - q.y;
   const d = hyp(dx, dy);
   const R = r + sim.r;
-  if (mover ? !touches(d, r, sim.r) : d >= R) return 0;
+  if (mover && sim.mode === "aim" ? !touches(d, r, sim.r) : d >= R) return 0;
   if (d < 1e-6) {
     dx = -(b.y - a.y);
     dy = b.x - a.x;

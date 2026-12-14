@@ -517,6 +517,38 @@ describe("timing obstacles", () => {
     expect(quiet(slow, c)).toBe(true);
   });
 
+  test("a rolling ball meets a crate at its full radius, so a shot on Absolute Zero settles instead of rattling forever", () => {
+    const c = COLD_START.find((h) => h.name === "Absolute Zero")!;
+    expect(c.movers.some((m) => m.kind === "slider")).toBe(true);
+    const s = newWorld(c);
+    applyCmd(s, c, { tick: 0, by: "a", seq: 0, kind: "join" });
+    advance(s, compile(c), TPS * 30, [{ tick: 0, by: "a", seq: 1, kind: "shot", a: -1.5987963267948966, p: 0.32 }]);
+    expect(s.balls[0].mode).toBe("aim");
+  });
+
+  test("a ball put out of a crate lands where it ends up, not short of it: a side that would leave it in the water is skipped", () => {
+    const crate = { kind: "slider" as const, a: v(10, 10), b: v(9, 10), size: v(1, 1), period: 3 };
+    const c = plain({
+      greens: [{ poly: box(5, 5, 15, 15) }],
+      tee: v(7, 13),
+      cup: v(7, 7),
+      movers: [crate],
+      zones: [{ kind: "water", poly: box(10.935, 5, 15, 15) }],
+    });
+    const w = compile(c);
+    const s = newWorld(c);
+    applyCmd(s, c, { tick: 0, by: "a", seq: 0, kind: "join" });
+    Object.assign(s.balls[0], { x: 10.49, y: 10, rest: v(10.49, 10) });
+    advance(s, w, TPS * 10, []);
+    const b = s.balls[0];
+    expect(b.mode).toBe("aim");
+    expect(groundAt(w, b)).not.toBe("water");
+    expect(quiet(s, c)).toBe(true);
+    const from = s.tick;
+    advance(s, w, from + TPS * 10, [{ tick: from, by: "a", seq: 1, kind: "shot", a: Math.PI, p: 0.2 }]);
+    expect(s.events.filter((e) => e.ev.type === "splash")).toEqual([]);
+  });
+
   test("a ball left inside a crate's box is put out by its nearest side, not carried, and the world sleeps", () => {
     const crate = { kind: "slider" as const, a: v(7, 30), b: v(13, 30), size: v(1.4, 1.6), period: 3 };
     const c = tube([crate]);
