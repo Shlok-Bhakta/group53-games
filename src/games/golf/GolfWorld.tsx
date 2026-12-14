@@ -337,6 +337,7 @@ export default function GolfWorld({ course: COURSE, hole, round }: { course: Cou
   }, []);
 
   const aimingWith = target && hud.bag[target.i] === target.kind && hud.can[target.i] ? target : null;
+  if (target && !aimingWith) setTarget(null);
   targetRef.current = aimingWith;
   const ending = useRef(false);
   ending.current = hud.endTurn;

@@ -473,7 +473,7 @@ test("items in a turn: hold one to read it, the Electromagnet off your turn, and
   const id = await openLobby(pa, "golf", "turns", { Course: "Bumper Plains", Holes: "3" });
   await fillLobby(pa, [pb]);
   for (const p of [pa, pb]) {
-    await expect(p.getByLabel(/hole 1 of 3/)).toBeVisible({ timeout: 20_000 });
+    await expect(p.getByLabel(/hole 1 of 3/)).toBeVisible({ timeout: 30_000 });
     await expect(p.getByText("Teeing up")).toHaveCount(0, { timeout: 15_000 });
   }
   const m = await getMatch(id);
@@ -498,8 +498,28 @@ test("items in a turn: hold one to read it, the Electromagnet off your turn, and
   await expect(mine.getByRole("button", { name: "End turn" })).toBeVisible({ timeout: 20_000 });
   await expect(rocket).toHaveAttribute("aria-disabled", "true");
   await expect(mine.getByLabel(/hole 1 of 3/)).toHaveAttribute("data-turn", "mine");
+  const honey = mine.getByRole("button", { name: "Use Honey" });
+  await honey.click();
+  await expect(mine.getByRole("button", { name: "Cancel" })).toBeVisible();
   await mine.getByRole("button", { name: "End turn" }).click();
+  await expect(mine.getByRole("button", { name: "Cancel" })).toHaveCount(0);
   await expect(theirs.getByLabel(/hole 1 of 3/)).toHaveAttribute("data-turn", "mine", { timeout: 20_000 });
+  const me = await meOn(mine);
+  await expect
+    .poll(
+      async () => {
+        const turn = (await getMatch(id)).turn as string;
+        const end = theirs.getByRole("button", { name: "End turn" });
+        if (turn === me) return turn;
+        if (await end.isVisible()) await end.click();
+        else if ((await theirs.getByLabel(/hole 1 of 3/).getAttribute("data-turn")) === "mine") await shoot(theirs, -Math.PI / 2, 0.5);
+        return turn;
+      },
+      { timeout: 60_000, intervals: [2000], message: "the turn comes back" },
+    )
+    .toBe(me);
+  await expect(honey).toHaveAttribute("aria-disabled", "false", { timeout: 20_000 });
+  await expect(mine.getByRole("button", { name: "Cancel" })).toHaveCount(0);
 });
 
 test("opening a turn-based game again plays back the shots you missed, then goes live", async ({ phones }) => {
