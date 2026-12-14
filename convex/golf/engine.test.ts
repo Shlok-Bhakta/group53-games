@@ -549,6 +549,30 @@ describe("timing obstacles", () => {
     expect(s.events.filter((e) => e.ev.type === "splash")).toEqual([]);
   });
 
+  test("a ball put out of a crate by a corner lands on the checked spot, not nudged into the water by the next edge", () => {
+    const crate = { kind: "slider" as const, a: v(10, 10), b: v(9, 10), size: v(1, 1), period: 6 };
+    const c = plain({
+      greens: [{ poly: box(5, 5, 15, 15) }],
+      tee: v(7, 13),
+      cup: v(7, 7),
+      movers: [crate],
+      zones: [{ kind: "water", poly: box(10.9, 9.5202, 15, 15) }],
+    });
+    const w = compile(c);
+    const s = newWorld(c);
+    applyCmd(s, c, { tick: 0, by: "a", seq: 0, kind: "join" });
+    Object.assign(s.balls[0], { x: 10.49, y: 9.52, rest: v(10.49, 9.52) });
+    advance(s, w, TPS * 10, []);
+    const b = s.balls[0];
+    expect(b.mode).toBe("aim");
+    expect(groundAt(w, b)).not.toBe("water");
+    expect(quiet(s, c)).toBe(true);
+    const from = s.tick;
+    advance(s, w, from + TPS * 10, [{ tick: from, by: "a", seq: 1, kind: "shot", a: -Math.PI / 2, p: 0.2 }]);
+    expect(s.events.filter((e) => e.ev.type === "splash")).toEqual([]);
+    expect(b.y).toBeLessThan(8);
+  });
+
   test("a ball left inside a crate's box is put out by its nearest side, not carried, and the world sleeps", () => {
     const crate = { kind: "slider" as const, a: v(7, 30), b: v(13, 30), size: v(1.4, 1.6), period: 3 };
     const c = tube([crate]);

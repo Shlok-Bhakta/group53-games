@@ -944,11 +944,12 @@ function crate(sim: Sim, world: World, at: Vec, size: Vec, vel: Vec): number | n
     dy = sim.y - at.y;
   if (Math.abs(dx) < hx && Math.abs(dy) < hy) {
     const out = SLIDER_R + sim.r;
+    const [x0, x1, y0, y1] = [at.x - hx, at.x + hx, at.y - hy, at.y + hy];
     const exits = [
-      { cost: hx + dx, p: v(at.x - hx - out, sim.y), n: v(-1, 0) },
-      { cost: hx - dx, p: v(at.x + hx + out, sim.y), n: v(1, 0) },
-      { cost: hy + dy, p: v(sim.x, at.y - hy - out), n: v(0, -1) },
-      { cost: hy - dy, p: v(sim.x, at.y + hy + out), n: v(0, 1) },
+      { cost: hx + dx, p: v(x0 - out, sim.y), n: v(-1, 0), side: [v(x0, y0), v(x0, y1)] },
+      { cost: hx - dx, p: v(x1 + out, sim.y), n: v(1, 0), side: [v(x1, y0), v(x1, y1)] },
+      { cost: hy + dy, p: v(sim.x, y0 - out), n: v(0, -1), side: [v(x0, y0), v(x1, y0)] },
+      { cost: hy - dy, p: v(sim.x, y1 + out), n: v(0, 1), side: [v(x0, y1), v(x1, y1)] },
     ].sort((a, b) => a.cost - b.cost);
     const exit = exits.find((e) => landable(world, e.p));
     if (!exit) {
@@ -957,6 +958,10 @@ function crate(sim: Sim, world: World, at: Vec, size: Vec, vel: Vec): number | n
     }
     sim.x = exit.p.x - exit.n.x * RESTING * 2;
     sim.y = exit.p.y - exit.n.y * RESTING * 2;
+    const shoved = collide(sim, exit.side[0], exit.side[1], SLIDER_R, 0.6, vel, true);
+    sim.x = exit.p.x;
+    sim.y = exit.p.y;
+    return shoved;
   }
   let shoved = 0;
   for (const [a, b] of edges(sliderRect(at, size))) shoved += collide(sim, a, b, SLIDER_R, 0.6, vel, true);
