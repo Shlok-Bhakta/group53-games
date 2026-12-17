@@ -30,6 +30,17 @@ function moves(frames: ReturnType<typeof play>) {
 }
 
 describe("golf wind", () => {
+  it("thins wind zoomed out by dropping whole rows, so the wisps it keeps don't move", () => {
+    const row = (w: { id: string }) => Number(w.id.split(":")[0]);
+    const all = wisps(VIEW, 4, 3.3, 0.6);
+    const kept = new Map(wisps(VIEW, 4, 3.3, 0.6, 0, 4).map((w) => [w.id, w]));
+    expect(kept.size).toBeLessThan(all.length / 2);
+    expect([...kept.values()].every((w) => row(w) % 4 === 0)).toBe(true);
+    const rowsKept = all.filter((w) => row(w) % 4 === 0);
+    expect(rowsKept.length).toBeGreaterThan(0);
+    for (const w of rowsKept) expect(kept.get(w.id)).toEqual(w);
+  });
+
   it.each([2, 4, 6])("never blows a wisp back upwind, strength %i", (strength) => {
     const { slowest, tailJump } = moves(play(12, strength, (t) => 500 + t));
     expect(slowest).toBeGreaterThan(0);

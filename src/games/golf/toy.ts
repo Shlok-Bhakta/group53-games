@@ -21,7 +21,7 @@ import {
   type Vec,
 } from "../../../convex/golf/engine";
 import type { Missile, Storm } from "../../../convex/golf/world";
-import { drifter, gustAt, WISPS, wisps, type Wisp } from "./wind";
+import { drifter, gustAt, WISPS, wispGap, wisps, type Wisp } from "./wind";
 import { DESERT_PALETTE, FX, ICE_PALETTE, PALETTE, VOID_FALLBACK, type CoursePalette } from "./palette";
 
 type Ctx = CanvasRenderingContext2D;
@@ -29,6 +29,13 @@ type Ctx = CanvasRenderingContext2D;
 let C: CoursePalette = PALETTE;
 let HOME: CoursePalette = PALETTE;
 let AREAS: { poly: Vec[]; c: CoursePalette }[] = [];
+let PX = 16;
+const strideFor = (gap: number, px: number) => {
+  let k = 1;
+  while (gap * k * PX < px) k *= 2;
+  return k;
+};
+type View = { x0: number; y0: number; x1: number; y1: number };
 const paletteOf = (theme: Theme) => (theme === "ice" ? ICE_PALETTE : theme === "desert" ? DESERT_PALETTE : PALETTE);
 const paint = (at: Vec) => {
   C = AREAS.find((a) => inPoly(at, a.poly))?.c ?? HOME;
@@ -110,13 +117,7 @@ function worldText(ctx: Ctx, text: string, x: number, y: number, size: number, f
 export const popIn = (k: number) => (k >= 1 ? 1 : k <= 0 ? 0 : 1 + 2.4 * (k - 1) ** 3 + 1.4 * (k - 1) ** 2);
 const ease = (k: number) => 1 - (1 - Math.max(0, Math.min(1, k))) ** 3;
 
-export function drawBoard(
-  ctx: Ctx,
-  boards: Vec[][],
-  cup: Vec | Vec[] | null,
-  view: { x0: number; y0: number; x1: number; y1: number },
-  plain = false,
-) {
+export function drawBoard(ctx: Ctx, boards: Vec[][], cup: Vec | Vec[] | null, view: View, plain = false) {
   const cups = cup === null ? [] : Array.isArray(cup) ? cup : [cup];
   if (plain) {
     ctx.beginPath();
@@ -137,15 +138,15 @@ export function drawBoard(
     ctx.fillStyle = C.mow;
     const band = 2.4;
     const { x0, y0, x1, y1 } = view;
+    ctx.beginPath();
     for (let k = Math.floor((x0 + y0) / (band * 2)) * band * 2; k < x1 + y1 + band * 2; k += band * 2) {
-      ctx.beginPath();
       ctx.moveTo(k - y1, y1);
       ctx.lineTo(k + band - y1, y1);
       ctx.lineTo(k + band - y0, y0);
       ctx.lineTo(k - y0, y0);
       ctx.closePath();
-      ctx.fill();
     }
+    ctx.fill();
     for (const k of cups) {
       circ(ctx, k.x, k.y, 3.2);
       ctx.fillStyle = C.putting;
@@ -177,14 +178,24 @@ function bands(ctx: Ctx, poly: Vec[], list: readonly (readonly ["water" | "water
   ctx.globalAlpha = base;
 }
 
-function ripples(ctx: Ctx, t: number, view: { x0: number; y0: number; x1: number; y1: number }) {
+const RIPPLE_GAP = 3.2;
+const RIPPLE_PX = 40;
+const boundsOf = (poly: Vec[]): View => ({
+  x0: Math.min(...poly.map((p) => p.x)),
+  y0: Math.min(...poly.map((p) => p.y)),
+  x1: Math.max(...poly.map((p) => p.x)),
+  y1: Math.max(...poly.map((p) => p.y)),
+});
+function ripples(ctx: Ctx, t: number, view: View) {
   const base = ctx.globalAlpha;
   ctx.strokeStyle = C.waterLight;
   ctx.lineWidth = 0.16;
   ctx.lineCap = "round";
-  const gap = 3.2;
-  for (let gx = Math.floor(view.x0 / gap) - 1; gx * gap < view.x1 + gap; gx++)
-    for (let gy = Math.floor(view.y0 / gap) - 1; gy * gap < view.y1 + gap; gy++) {
+  const gap = RIPPLE_GAP;
+  const k = strideFor(gap, RIPPLE_PX);
+  const from = (a: number) => Math.floor((Math.floor(a / gap) - 1) / k) * k;
+  for (let gx = from(view.x0); gx * gap < view.x1 + gap; gx += k)
+    for (let gy = from(view.y0); gy * gap < view.y1 + gap; gy += k) {
       const r = rng(gx * 7919 + gy * 104729);
       const px = gx * gap + r() * gap,
         py = gy * gap + r() * gap,
@@ -199,7 +210,7 @@ function ripples(ctx: Ctx, t: number, view: { x0: number; y0: number; x1: number
   ctx.globalAlpha = base;
 }
 
-function drawPond(ctx: Ctx, poly: Vec[], t: number, view: { x0: number; y0: number; x1: number; y1: number }) {
+function drawPond(ctx: Ctx, poly: Vec[], t: number, view: View) {
   const base = ctx.globalAlpha;
   path(ctx, poly);
   ctx.fillStyle = C.waterDeep;
@@ -207,7 +218,9 @@ function drawPond(ctx: Ctx, poly: Vec[], t: number, view: { x0: number; y0: numb
   ctx.save();
   ctx.clip();
   bands(ctx, poly, POND_BANDS);
-  ripples(ctx, t, view);
+  const b = boundsOf(poly);
+  if (b.x1 > view.x0 && b.x0 < view.x1 && b.y1 > view.y0 && b.y0 < view.y1)
+    ripples(ctx, t, { x0: Math.max(view.x0, b.x0), y0: Math.max(view.y0, b.y0), x1: Math.min(view.x1, b.x1), y1: Math.min(view.y1, b.y1) });
   ctx.restore();
   path(ctx, poly);
   ctx.lineJoin = "round";
@@ -218,7 +231,7 @@ function drawPond(ctx: Ctx, poly: Vec[], t: number, view: { x0: number; y0: numb
   ctx.globalAlpha = base;
 }
 
-function drawSea(ctx: Ctx, lands: Vec[][], t: number, view: { x0: number; y0: number; x1: number; y1: number }) {
+function drawSea(ctx: Ctx, lands: Vec[][], t: number, view: View) {
   ctx.fillStyle = C.waterDeep;
   ctx.fillRect(view.x0, view.y0, view.x1 - view.x0, view.y1 - view.y0);
   for (const land of lands) bands(ctx, land, SEA_BANDS);
@@ -332,7 +345,7 @@ function drawWind(ctx: Ctx, poly: Vec[], dir: Vec, strength: number, t: number, 
   ctx.rotate(turn);
   ctx.fillStyle = C.ink;
   const base = ctx.globalAlpha * (everywhere || 1);
-  for (const w of wisps(at, strength, phase, level, everywhere ? 0 : R)) {
+  for (const w of wisps(at, strength, phase, level, everywhere ? 0 : R, everywhere ? strideFor(wispGap(strength, false), WISP_PX) : 1)) {
     ctx.globalAlpha = base * w.alpha;
     drawWisp(ctx, w);
   }
@@ -340,6 +353,7 @@ function drawWind(ctx: Ctx, poly: Vec[], dir: Vec, strength: number, t: number, 
 }
 
 const WISP_STEPS = 8;
+const WISP_PX = 20;
 function drawWisp(ctx: Ctx, w: Wisp) {
   const top: Vec[] = [],
     bottom: Vec[] = [];
@@ -442,7 +456,7 @@ function drawSails(ctx: Ctx, m: Extract<Mover, { kind: "windmill" }>, angle: num
 }
 
 const FADE = { bands: 14, wide: 3.2, behind: 0.6 };
-function drawAreas(ctx: Ctx, c: Course, view: { x0: number; y0: number; x1: number; y1: number }) {
+function drawAreas(ctx: Ctx, c: Course, view: View) {
   const boards = c.greens.map((g) => g.poly);
   const base = ctx.globalAlpha;
   for (const a of c.areas ?? []) {
@@ -455,14 +469,7 @@ function drawAreas(ctx: Ctx, c: Course, view: { x0: number; y0: number; x1: numb
   C = HOME;
 }
 
-function drawFade(
-  ctx: Ctx,
-  a: Area,
-  boards: Vec[][],
-  view: { x0: number; y0: number; x1: number; y1: number },
-  plain: boolean,
-  base: number,
-) {
+function drawFade(ctx: Ctx, a: Area, boards: Vec[][], view: View, plain: boolean, base: number) {
   if (!a.fade) return;
   const [p, q] = a.fade;
   const L = Math.hypot(q.x - p.x, q.y - p.y) || 1;
@@ -1283,8 +1290,11 @@ export function drawFrame(ctx: Ctx, f: Frame) {
   AREAS = [];
 }
 
+const DOT_GAP = 1.6;
+const DOT_PX = 20;
 function drawScene(ctx: Ctx, f: Frame) {
   const { c, sim, cam, dpr, t } = f;
+  PX = cam.s;
   const J = f.juice ?? { start: -9, spawn: -9, impact: null };
   const W = ctx.canvas.width,
     H = ctx.canvas.height;
@@ -1301,9 +1311,11 @@ function drawScene(ctx: Ctx, f: Frame) {
   ctx.fillRect(0, 0, W, H);
   T();
   ctx.fillStyle = th.dot;
-  const gap = 1.6;
+  const gap = DOT_GAP * strideFor(DOT_GAP, DOT_PX);
+  ctx.beginPath();
   for (let x = Math.floor(view.x0 / gap) * gap; x < view.x1; x += gap)
-    for (let y = Math.floor(view.y0 / gap) * gap; y < view.y1; y += gap) ctx.fillRect(x - 0.06, y - 0.06, 0.12, 0.12);
+    for (let y = Math.floor(view.y0 / gap) * gap; y < view.y1; y += gap) ctx.rect(x - 0.06, y - 0.06, 0.12, 0.12);
+  ctx.fill();
 
   const intro = ease((t - J.start) / 0.4);
   ctx.globalAlpha = intro;

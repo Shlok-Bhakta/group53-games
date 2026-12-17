@@ -23,12 +23,14 @@ export const travelOf = (phase: number, strength: number) => phase * (2.5 + stre
 
 export type Span = { u0: number; u1: number; v0: number; v1: number };
 export type Wisp = { id: string; head: number; y: number; len: number; alpha: number; wave: number };
-export function wisps(at: Span, strength: number, phase: number, level: number, fadeFrom = 0): Wisp[] {
+export const wispGap = (strength: number, zone: boolean) => (zone ? WISPS.gap : WISPS.gap * WISPS.sparse * (1.15 - strength * 0.05));
+export function wisps(at: Span, strength: number, phase: number, level: number, fadeFrom = 0, every = 1): Wisp[] {
   const { span } = WISPS;
-  const gap = fadeFrom ? WISPS.gap : WISPS.gap * WISPS.sparse * (1.15 - strength * 0.05);
+  const gap = wispGap(strength, fadeFrom > 0);
   const travel = travelOf(phase, strength);
   const out: Wisp[] = [];
-  for (let i = Math.floor(at.v0 / gap) - 1; i * gap <= at.v1 + gap; i++) {
+  const first = (n: number) => Math.floor(n / every) * every;
+  for (let i = first(Math.floor(at.v0 / gap) - 1); i * gap <= at.v1 + gap; i += every) {
     const k0 = Math.floor((at.u0 - travel) / span) - 2;
     const k1 = Math.ceil((at.u1 - travel) / span) + 1;
     for (let k = k0; k <= k1; k++) {
