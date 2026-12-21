@@ -135,6 +135,8 @@ async function tell(ctx: MutationCtx, match: Doc<"matches">, g: Game, by: Id<"us
       put(e.offer.from, 3, `${names[e.by]} took your trade`, `Your ${handText(e.offer.give)} for their ${handText(e.offer.get)}.`);
     if (e.t === "untrade" && e.why === "reject" && e.offer.to >= 0)
       put(e.offer.from, 3, `${names[e.by]} turned your trade down`, `Your ${handText(e.offer.give)} for their ${handText(e.offer.get)}.`);
+    if (e.t === "untrade" && e.why === "reject" && e.all)
+      put(e.offer.from, 3, "Everyone turned your trade down", `Your ${handText(e.offer.give)} for ${handText(e.offer.get)} is off.`);
   }
   if (fresh && s.phase.k !== "discard") {
     const up = actor(s);

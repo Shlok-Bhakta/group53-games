@@ -72,7 +72,7 @@ export type EvBody =
   | { t: "bank"; seat: number; give: number; n: number; get: number }
   | { t: "offer"; offer: Offer }
   | { t: "traded"; offer: Offer; by: number }
-  | { t: "untrade"; offer: Offer; by: number; why: "reject" | "withdraw" }
+  | { t: "untrade"; offer: Offer; by: number; why: "reject" | "withdraw" | "lapse"; all?: boolean }
   | { t: "award"; kind: "road" | "army"; seat: number; from: number }
   | { t: "turn"; seat: number }
   | { t: "out"; seat: number }
@@ -98,7 +98,7 @@ const LOG_KEPT = 80;
 export const LONGEST_MIN = 5;
 export const ARMY_MIN = 3;
 export const AWARD_POINTS = 2;
-const MAX_OFFERS = 12;
+export const MAX_OFFERS = 6;
 const PLACE_TRIES = 400;
 
 const sum = (h: readonly number[]) => h.reduce((a, b) => a + b, 0);
@@ -371,8 +371,18 @@ export function cantDev(g: Game, seat: number, card: Dev): string | null {
   return null;
 }
 
+export const everyoneDeclined = (s: HexState, o: Offer) => s.players.every((p, i) => i === o.from || p.out || o.no.includes(i));
+
+export function cantTrade(s: HexState): string | null {
+  if (s.phase.k === "setup") return "Trading opens once everyone's settled.";
+  if (s.phase.k === "discard") return "Trading waits while cards go back for the 7.";
+  if (s.phase.k === "over") return "The game's over.";
+  return null;
+}
+
 export function cantOffer(s: HexState, seat: number, to: number, give: Hand, get: Hand): string | null {
-  if (s.phase.k !== "main") return "Trades happen after the roll.";
+  const closed = cantTrade(s);
+  if (closed) return closed;
   if (s.players[seat].out) return "You're out.";
   if (!isHand(give) || !isHand(get)) return "That's not a trade.";
   if (!sum(give) || !sum(get)) return "Both sides have to give something.";
@@ -380,16 +390,15 @@ export function cantOffer(s: HexState, seat: number, to: number, give: Hand, get
   if (!covers(s.players[seat].res, give)) return "You don't have all that.";
   if (to === seat) return "That's you.";
   if (to >= 0 && (!s.players[to] || s.players[to].out)) return "They're not playing.";
-  if (seat !== s.current && to !== s.current) return "Trade with whoever's turn it is.";
-  if (s.offers.length >= MAX_OFFERS) return "Too many offers are open.";
+  if (s.offers.filter((o) => o.from === seat).length >= MAX_OFFERS) return `You have ${MAX_OFFERS} offers out. Withdraw one first.`;
   return null;
 }
 
 export function cantAccept(s: HexState, seat: number, o: Offer): string | null {
-  if (s.phase.k !== "main") return "Trades happen after the roll.";
+  const closed = cantTrade(s);
+  if (closed) return closed;
   if (o.from === seat) return "That's your own offer.";
   if (o.to >= 0 && o.to !== seat) return "That offer isn't for you.";
-  if (o.to < 0 && o.from !== s.current && seat !== s.current) return "Trade with whoever's turn it is.";
   if (s.players[seat].out) return "You're out.";
   if (s.players[o.from].n === undefined && !covers(s.players[o.from].res, o.give)) return "They don't have all that any more.";
   if (!covers(s.players[seat].res, o.get)) return "You don't have what they want.";
@@ -487,9 +496,16 @@ class Turn {
     got.forEach((h, i) => h.forEach((n, r) => (s.players[i].res[r] += n)));
     if (got.some((h) => sum(h))) this.emit({ t: "gain", got });
   }
+  lapse() {
+    const s = this.s;
+    for (const o of s.offers) {
+      if (covers(s.players[o.from].res, o.give)) continue;
+      s.offers = s.offers.filter((x) => x.id !== o.id);
+      this.emit({ t: "untrade", offer: o, by: o.from, why: "lapse" });
+    }
+  }
   nextTurn() {
     const s = this.s;
-    s.offers = [];
     const n = s.players.length;
     let seat = s.current;
     for (let k = 0; k < n; k++) {
@@ -538,6 +554,10 @@ class Turn {
     p.res = noHand();
     s.offers = s.offers.filter((o) => o.from !== seat && o.to !== seat);
     this.emit({ t: "out", seat });
+    for (const o of s.offers.filter((x) => x.to < 0 && everyoneDeclined(s, x))) {
+      s.offers = s.offers.filter((x) => x.id !== o.id);
+      this.emit({ t: "untrade", offer: o, by: seat, why: "reject", all: true });
+    }
     const left = alive(s);
     if (left.length === 1) {
       this.awards();
@@ -566,6 +586,12 @@ function need(why: string | null) {
 }
 
 export function act(game: Game, seat: number, a: Action, rng: Rng = Math.random): Game {
+  const g = apply(game, seat, a, rng);
+  if (g.s.phase.k !== "over") new Turn(g, rng).lapse();
+  return g;
+}
+
+function apply(game: Game, seat: number, a: Action, rng: Rng): Game {
   const g: Game = { s: clone(game.s), deck: [...game.deck], held: clone(game.held), events: [] };
   const t = new Turn(g, rng);
   const s = g.s;
@@ -621,13 +647,16 @@ export function act(game: Game, seat: number, a: Action, rng: Rng = Math.random)
         return g;
       }
       if (o.from === seat || (o.to >= 0 && o.to !== seat)) throw new Error("That offer isn't for you.");
-      if (o.to >= 0) s.offers = s.offers.filter((x) => x.id !== o.id);
-      else {
-        if (!o.no.includes(seat)) o.no.push(seat);
-        const could = alive(s).filter((i) => i !== o.from && (o.from === s.current || i === s.current));
-        if (could.every((i) => o.no.includes(i))) s.offers = s.offers.filter((x) => x.id !== o.id);
+      if (o.to >= 0) {
+        s.offers = s.offers.filter((x) => x.id !== o.id);
+        t.emit({ t: "untrade", offer: o, by: seat, why: "reject" });
+        return g;
       }
-      t.emit({ t: "untrade", offer: o, by: seat, why: "reject" });
+      if (o.no.includes(seat)) throw new Error("You've already turned that down.");
+      o.no.push(seat);
+      const all = everyoneDeclined(s, o);
+      if (all) s.offers = s.offers.filter((x) => x.id !== o.id);
+      t.emit({ t: "untrade", offer: o, by: seat, why: "reject", ...(all ? { all } : {}) });
       return g;
     }
   }

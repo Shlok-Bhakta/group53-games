@@ -67,6 +67,9 @@ export function say(e: Ev, name: Name): string | null {
     case "traded":
       return cap(`${who(e.by)} took ${who(e.offer.from)}'s ${handText(e.offer.give)} for ${handText(e.offer.get)}.`);
     case "untrade":
+      if (e.why === "lapse")
+        return cap(`${who(e.offer.from)} no longer ${verb(e.offer.from, "hold", "holds")} ${handText(e.offer.give)}, so that offer's off.`);
+      if (e.why === "reject" && e.all) return cap(`everyone turned down ${who(e.offer.from)}'s trade.`);
       return e.why === "reject" ? cap(`${who(e.by)} turned down ${who(e.offer.from)}'s trade.`) : null;
     case "award":
       if (e.seat < 0) return `Nobody has the ${e.kind === "road" ? "longest road" : "largest army"} now.`;

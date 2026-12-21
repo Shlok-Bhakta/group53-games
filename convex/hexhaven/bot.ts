@@ -117,7 +117,7 @@ export function botMove(g: Game, seat: number, rng: Rng): Action | null {
     const get = p.res.indexOf(Math.min(...p.res));
     if (give !== get && p.res[give] > 0) {
       const others = s.players.flatMap((o, i) => (i !== seat && !o.out ? [i] : []));
-      const to = seat === s.current ? (rng() < 0.5 ? -1 : pick(others, rng)) : s.current;
+      const to = rng() < 0.5 ? -1 : pick(others, rng);
       const giveHand = noHand();
       giveHand[give] = 1;
       const getHand = noHand();
