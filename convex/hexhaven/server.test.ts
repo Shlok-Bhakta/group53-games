@@ -229,6 +229,30 @@ describe("a game of Catan", () => {
     expect(after.players[other].res).toEqual([1, 0, 0, 0, 0]);
   });
 
+  test("an open offer everyone turns down goes, and its maker hears about it", async () => {
+    const t = setup();
+    const { id, seats } = await game(t, 3);
+    await botsUntil(t, id, seats, (s) => s.phase.k === "main");
+    const up = (await stateOf(t, id)).current;
+    const others = [0, 1, 2].filter((i) => i !== up);
+    await patchState(t, id, (x) => {
+      x.players[up].res = [1, 0, 0, 0, 0];
+    });
+    await seats[up].as.mutation(api.hexhaven.move, {
+      id,
+      hands: true,
+      action: { k: "offer", to: -1, give: [1, 0, 0, 0, 0], get: [0, 0, 0, 0, 1] },
+    });
+    const offer = (await stateOf(t, id)).offers[0];
+    await clearPushes(t);
+    await seats[others[0]].as.mutation(api.hexhaven.move, { id, hands: true, action: { k: "reject", id: offer.id } });
+    expect(await pushes(t)).toEqual([]);
+    expect((await stateOf(t, id)).offers[0].no).toEqual([others[0]]);
+    await seats[others[1]].as.mutation(api.hexhaven.move, { id, hands: true, action: { k: "reject", id: offer.id } });
+    expect(await pushes(t)).toEqual([expect.objectContaining({ userId: seats[up].userId, title: "Everyone turned your trade down" })]);
+    expect((await stateOf(t, id)).offers).toEqual([]);
+  });
+
   test("whoever it's waiting on is nudged every few hours, until they move", async () => {
     const t = setup();
     const { id, seats } = await game(t, 2);

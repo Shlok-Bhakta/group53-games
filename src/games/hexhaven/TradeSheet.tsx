@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { noHand } from "../../../convex/hexhaven/board";
-import { bankOf, cantAccept, cantOffer, rateFor, type HexState, type Offer } from "../../../convex/hexhaven/engine";
+import { bankOf, cantAccept, cantOffer, cantTrade, rateFor, type HexState, type Offer } from "../../../convex/hexhaven/engine";
 import { handText, resName } from "../../../convex/hexhaven/text";
 import type { MatchView } from "../../../convex/matches";
 import { AsyncButton } from "@/components/AsyncButton";
@@ -30,10 +30,10 @@ export function TradeSheet({
   seat: number;
   partner?: number;
 }) {
-  const mine = state.current === seat;
   const toMe = offersFor(state, seat);
   const fromMe = state.offers.filter((o) => o.from === seat);
-  const main = state.phase.k === "main";
+  const closed = cantTrade(state);
+  const bank = state.current === seat && state.phase.k === "main";
   return (
     <Sheet open={open} onClose={onClose} title="Trade" closable>
       {toMe.map((o) => (
@@ -42,11 +42,11 @@ export function TradeSheet({
       {fromMe.map((o) => (
         <OfferCard key={o.id} o={o} state={state} match={match} seat={seat} />
       ))}
-      {!main ? (
-        <p className="py-2 text-center text-callout text-muted-foreground">Trading opens once {mine ? "you've" : "they've"} rolled.</p>
+      {closed ? (
+        <p className="py-2 text-center text-callout text-muted-foreground">{closed}</p>
       ) : (
         <>
-          {mine && <BankTrade match={match} state={state} seat={seat} />}
+          {bank && <BankTrade match={match} state={state} seat={seat} />}
           <NewOffer key={partner ?? -1} match={match} state={state} seat={seat} partner={partner} />
         </>
       )}
@@ -76,6 +76,19 @@ function OfferCard({ o, state, match, seat }: { o: Offer; state: HexState; match
         <dd>{handText(o.give)}</dd>
         <dt className="text-muted-foreground">{mine ? "You get" : "You give"}</dt>
         <dd>{handText(o.get)}</dd>
+        {o.no.length > 0 && (
+          <>
+            <dt className="text-muted-foreground">Declined</dt>
+            <dd className="flex flex-wrap gap-x-3 gap-y-1" data-declined={o.no.join(",")}>
+              {o.no.map((i) => (
+                <span key={i} className="flex items-center gap-1">
+                  <PlayerAvatar player={match.players[i]} size={20} seat={seatColor(match.players[i])} />
+                  {match.players[i].name}
+                </span>
+              ))}
+            </dd>
+          </>
+        )}
       </dl>
       {mine ? (
         <AsyncButton variant="secondary" className="h-11 w-full" onClick={() => act({ k: "withdraw", id: o.id })}>
@@ -136,18 +149,16 @@ function BankTrade({ match, state, seat }: { match: MatchView; state: HexState; 
 
 function NewOffer({ match, state, seat, partner: chosen }: { match: MatchView; state: HexState; seat: number; partner?: number }) {
   const act = useHexMove(match._id, state.seq);
-  const mine = state.current === seat;
   const others = state.players.flatMap((p, i) => (i !== seat && !p.out ? [i] : []));
-  const [to, setTo] = useState(mine ? (chosen ?? -1) : state.current);
+  const [partner, setPartner] = useState(chosen ?? -1);
   const [give, setGive] = useState(noHand);
   const [get, setGet] = useState(noHand);
-  const partner = mine ? to : state.current;
   const why = cantOffer(state, seat, partner, give, get);
   const name = (i: number) => match.players[i]?.name ?? "Someone";
   return (
     <section className="flex flex-col gap-2" aria-label="New offer">
-      <SectionTitle>{mine ? "With the others" : `With ${name(state.current)}`}</SectionTitle>
-      {mine && (
+      <SectionTitle>With the others</SectionTitle>
+      {others.length > 0 && (
         <div className="-mx-1 flex gap-2 overflow-x-auto p-1" role="radiogroup" aria-label="Offer to">
           {[-1, ...others].map((i) => (
             <Button
@@ -155,12 +166,12 @@ function NewOffer({ match, state, seat, partner: chosen }: { match: MatchView; s
               variant="bare"
               size="chip"
               role="radio"
-              aria-checked={to === i}
-              onClick={() => setTo(i)}
+              aria-checked={partner === i}
+              onClick={() => setPartner(i)}
               className={cn(
                 "shrink-0 gap-2 rounded-full py-1 pr-3 transition-colors duration-150",
                 i < 0 ? "pl-3" : "pl-1",
-                to === i ? "bg-primary text-primary-foreground" : "bg-muted",
+                partner === i ? "bg-primary text-primary-foreground" : "bg-muted",
               )}
             >
               {i >= 0 && <PlayerAvatar player={match.players[i]} size={32} seat={seatColor(match.players[i])} />}

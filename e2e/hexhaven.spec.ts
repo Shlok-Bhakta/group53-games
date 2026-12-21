@@ -9,7 +9,7 @@ type Hex = {
   turn: number;
   phase: { k: string; at?: number };
   players: { res: number[] }[];
-  offers: { id: number }[];
+  offers: { id: number; from: number; no: number[] }[];
   spots: unknown[];
   roads: number[];
 };
@@ -181,6 +181,50 @@ test("a trade: offered on one phone, accepted on the other", async ({ phones }) 
   await expect.poll(async () => (await stateOf(id)).players[seat].res).toEqual([1, 0, 0, 0, 1]);
   await up.keyboard.press("Escape");
   await expect(up.locator('[data-res="4"]')).toHaveAttribute("data-count", "1");
+});
+
+test("an offer made off-turn outlasts the turn, lists who declined, and goes once everyone has", async ({ phones }) => {
+  test.setTimeout(150_000);
+  const [a, b, c] = await Promise.all([createPlayer("Shlok"), createPlayer("Chris"), createPlayer("Sam")]);
+  const pages = await Promise.all([a, b, c].map((player) => phones.open({ player, push: "on" })));
+  const id = await openLobby(pages[0], "hexhaven", "classic");
+  await fillLobby(pages[0], pages.slice(1));
+  for (const p of pages) await expect(p.getByRole("group", { name: "The island" })).toBeVisible({ timeout: 20_000 });
+  await admin().mutation(anyApi.testing.hexhavenBots, { id, steps: 12 });
+  const m = await getMatch(id);
+  const seatOf = (userId: string) => m.players.findIndex((p: { userId: string }) => p.userId === userId);
+  const seats = [a, b, c].map((p) => seatOf(p.userId));
+  const page = (seat: number) => pages[seats.indexOf(seat)];
+  const s = m.state as Hex;
+  const up = s.current;
+  const [maker, first] = [1, 2].map((k) => (up + k) % 3);
+  const players = s.players.map((p, i) => ({ ...p, res: i === maker ? [0, 0, 0, 0, 2] : [1, 0, 0, 0, 0] }));
+  await admin().mutation(anyApi.testing.hexhavenPatch, { id, state: { phase: { k: "main" }, current: up, players } });
+
+  await page(maker).getByRole("button", { name: "Trade" }).click();
+  const offer = page(maker).getByRole("region", { name: "New offer" });
+  await offer.getByRole("group", { name: "You give" }).getByRole("button", { name: "More ore" }).click();
+  await offer.getByRole("group", { name: "You get" }).getByRole("button", { name: "More lumber" }).click();
+  await offer.getByRole("button", { name: "Offer to everyone" }).click();
+  await expect.poll(async () => (await stateOf(id)).offers.length).toBe(1);
+
+  await page(first).getByRole("button", { name: "Trade" }).click();
+  await page(first).getByRole("button", { name: "Decline" }).click();
+  await expect.poll(async () => (await stateOf(id)).offers[0]?.no).toEqual([first]);
+  const mine = page(maker).getByRole("region", { name: "Your offer" });
+  await expect(mine.locator("[data-declined]")).toHaveAttribute("data-declined", String(first));
+  await expect(mine).toContainText(["Shlok", "Chris", "Sam"][seats.indexOf(first)]);
+  await mine.scrollIntoViewIfNeeded();
+  await shot(page(maker), "trade-declined");
+
+  await page(up).getByRole("button", { name: "End turn" }).click();
+  await expect.poll(async () => (await stateOf(id)).current).toBe(maker);
+  expect((await stateOf(id)).offers).toHaveLength(1);
+
+  await page(up).getByRole("button", { name: "Trade" }).click();
+  await page(up).getByRole("button", { name: "Decline" }).click();
+  await expect.poll(async () => (await stateOf(id)).offers).toEqual([]);
+  await expect(mine).toHaveCount(0);
 });
 
 test("a 7: the other phone gives back half, and the roller moves the bandit", async ({ phones }) => {

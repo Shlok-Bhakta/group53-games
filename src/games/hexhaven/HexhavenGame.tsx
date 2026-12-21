@@ -13,6 +13,7 @@ import {
   actor,
   banditHexes,
   canSeeHand,
+  cantTrade,
   cardsIn,
   publicPoints,
   roadSpots,
@@ -388,13 +389,7 @@ function PlayerSheet({
   const p = seat === null ? null : state.players[seat];
   const pl = seat === null ? null : match.players[seat];
   const canTrade =
-    seat !== null &&
-    seat !== mySeat &&
-    mySeat >= 0 &&
-    !state.players[seat].out &&
-    match.status === "active" &&
-    state.phase.k === "main" &&
-    (state.current === mySeat || state.current === seat);
+    seat !== null && seat !== mySeat && mySeat >= 0 && !state.players[seat].out && match.status === "active" && !cantTrade(state);
   const mine = seat === mySeat;
   const revealed = seat !== null && state.players[seat].points !== undefined;
   const secret =

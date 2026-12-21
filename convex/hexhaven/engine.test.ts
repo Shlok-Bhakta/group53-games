@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { ANY_PORT, COSTS, DESERT, LAYOUTS, geometryOf, noHand } from "./board";
 import {
   DEFAULT_RULES,
+  MAX_OFFERS,
   act,
   actor,
   bankOf,
@@ -13,6 +14,7 @@ import {
   publicPoints,
   rateFor,
   roadLength,
+  roadSpots,
   standings,
   totalPoints,
   victimsAt,
@@ -22,6 +24,7 @@ import {
   type Game,
   type Rules,
 } from "./engine";
+import { say } from "./text";
 
 const fixed = (...xs: number[]) => {
   const q = [...xs];
@@ -383,26 +386,99 @@ describe("trading", () => {
     expect(bankOf(after.s)[4]).toBe(LAYOUTS.standard.supply - 1 - g.s.players[1].res[4]);
   });
 
-  test("offers go to or from whoever's turn it is, and accepting swaps the cards", () => {
+  test("anyone trades with anyone, and accepting swaps the cards", () => {
     let g = mainPhase(setupDone(3), 0);
     g.s.players[0].res = [2, 0, 0, 0, 0];
     g.s.players[1].res = [0, 0, 1, 0, 0];
     g.s.players[2].res = [0, 0, 1, 0, 0];
-    expect(() => play(g, 1, { k: "offer", to: 2, give: [0, 0, 1, 0, 0], get: [1, 0, 0, 0, 0] })).toThrow("whoever's turn");
-    g = play(g, 0, { k: "offer", to: -1, give: [1, 0, 0, 0, 0], get: [0, 0, 1, 0, 0] });
-    const id = g.s.offers[0].id;
-    g = play(g, 1, { k: "reject", id });
+    g = play(g, 1, { k: "offer", to: 2, give: [0, 0, 1, 0, 0], get: [0, 0, 0, 0, 1] });
     expect(g.s.offers).toHaveLength(1);
+    g = play(g, 0, { k: "offer", to: -1, give: [1, 0, 0, 0, 0], get: [0, 0, 1, 0, 0] });
+    const id = g.s.offers[1].id;
+    g = play(g, 1, { k: "reject", id });
+    expect(g.s.offers).toHaveLength(2);
     g = play(g, 2, { k: "accept", id });
     expect(g.s.players[0].res).toEqual([1, 0, 1, 0, 0]);
     expect(g.s.players[2].res).toEqual([1, 0, 0, 0, 0]);
-    expect(g.s.offers).toHaveLength(0);
-    g = play(g, 1, { k: "offer", to: 0, give: [0, 0, 1, 0, 0], get: [1, 0, 0, 0, 0] });
-    g.s.players[1].res = noHand();
-    expect(cantAccept(g.s, 0, g.s.offers[0])).toBe("They don't have all that any more.");
+    expect(g.s.offers.map((o) => o.from)).toEqual([1]);
+  });
+
+  test("offers outlast the turn and can be taken on anyone's", () => {
+    let g = mainPhase(setupDone(3), 0);
+    g.s.players[1].res = [0, 0, 1, 0, 0];
+    g.s.players[2].res = [0, 0, 0, 0, 1];
+    g = play(g, 1, { k: "offer", to: 2, give: [0, 0, 1, 0, 0], get: [0, 0, 0, 0, 1] });
     g = play(g, 0, { k: "end" });
-    expect(g.s.offers).toHaveLength(0);
+    expect(g.s.phase.k).toBe("roll");
     expect(g.s.current).toBe(1);
+    expect(g.s.offers).toHaveLength(1);
+    g = play(g, 2, { k: "accept", id: g.s.offers[0].id });
+    expect(g.s.players[1].res).toEqual([0, 0, 0, 0, 1]);
+    expect(g.s.players[2].res).toEqual([0, 0, 1, 0, 0]);
+  });
+
+  test("no trading while settling or while cards go back for a 7", () => {
+    const fresh = game(3);
+    fresh.s.players[0].res = [1, 0, 0, 0, 0];
+    expect(() => play(fresh, 0, { k: "offer", to: 1, give: [1, 0, 0, 0, 0], get: [0, 1, 0, 0, 0] })).toThrow("settled");
+    let g = mainPhase(setupDone(3), 0);
+    g.s.players[0].res = [1, 0, 0, 0, 0];
+    g.s.players[1].res = [0, 1, 0, 0, 0];
+    g = play(g, 0, { k: "offer", to: 1, give: [1, 0, 0, 0, 0], get: [0, 1, 0, 0, 0] });
+    g.s.phase = { k: "discard", owe: [0, 0, 4] };
+    expect(() => play(g, 1, { k: "accept", id: g.s.offers[0].id })).toThrow("7");
+  });
+
+  test("an offer goes by itself once its maker no longer holds what they offered", () => {
+    let g = mainPhase(setupDone(3), 0);
+    g.s.players[0].res = [1, 1, 0, 0, 0];
+    g.s.players[1].res = [0, 0, 0, 0, 0];
+    g = play(g, 0, { k: "offer", to: 1, give: [1, 0, 0, 0, 0], get: [0, 0, 1, 0, 0] });
+    expect(g.s.offers).toHaveLength(1);
+    g = play(g, 0, { k: "end" });
+    expect(g.s.offers).toHaveLength(1);
+    g = mainPhase(g, 0);
+    g = play(g, 0, { k: "road", at: roadSpots(g.s, 0)[0] });
+    expect(g.s.offers).toHaveLength(0);
+    expect(g.events.at(-1)).toMatchObject({ t: "untrade", why: "lapse", by: 0 });
+    expect(say(g.events.at(-1)!, (i) => ["you", "Sam", "Kit"][i])).toBe("You no longer hold 1 lumber, so that offer's off.");
+  });
+
+  test("everyone declining an open offer takes it down, and each decline is listed", () => {
+    let g = mainPhase(setupDone(4), 0);
+    g.s.players[0].res = [1, 0, 0, 0, 0];
+    g = play(g, 0, { k: "offer", to: -1, give: [1, 0, 0, 0, 0], get: [0, 0, 1, 0, 0] });
+    const id = g.s.offers[0].id;
+    g = play(g, 2, { k: "reject", id });
+    expect(() => play(g, 2, { k: "reject", id })).toThrow("already");
+    g = play(g, 1, { k: "reject", id });
+    expect(g.s.offers[0].no).toEqual([2, 1]);
+    g.s.players[1].res = [0, 0, 1, 0, 0];
+    expect(() => play(g, 1, { k: "accept", id })).toThrow("turned that down");
+    expect(g.events.at(-1)).not.toHaveProperty("all");
+    g = play(g, 3, { k: "reject", id });
+    expect(g.s.offers).toHaveLength(0);
+    expect(g.events.at(-1)).toMatchObject({ t: "untrade", why: "reject", all: true });
+    expect(say(g.events.at(-1)!, (i) => ["Ana", "Sam", "Kit", "you"][i])).toBe("Everyone turned down Ana's trade.");
+  });
+
+  test("the last one yet to decline leaving takes an open offer down", () => {
+    let g = mainPhase(setupDone(3), 0);
+    g.s.players[0].res = [1, 0, 0, 0, 0];
+    g = play(g, 0, { k: "offer", to: -1, give: [1, 0, 0, 0, 0], get: [0, 0, 1, 0, 0] });
+    g = play(g, 1, { k: "reject", id: g.s.offers[0].id });
+    g = play(g, 2, { k: "resign" });
+    expect(g.s.offers).toHaveLength(0);
+    expect(g.events.some((e) => e.t === "untrade" && e.all)).toBe(true);
+  });
+
+  test("each player keeps a few offers out at most", () => {
+    let g = mainPhase(setupDone(3), 0);
+    g.s.players[1].res = [9, 0, 0, 0, 0];
+    for (let k = 0; k < MAX_OFFERS; k++) g = play(g, 1, { k: "offer", to: -1, give: [1, 0, 0, 0, 0], get: [0, 0, 1, 0, 0] });
+    expect(() => play(g, 1, { k: "offer", to: -1, give: [1, 0, 0, 0, 0], get: [0, 0, 1, 0, 0] })).toThrow("Withdraw one");
+    g.s.players[0].res = [1, 0, 0, 0, 0];
+    expect(cantAccept(g.s, 0, g.s.offers[0])).toBe("You don't have what they want.");
   });
 });
 
