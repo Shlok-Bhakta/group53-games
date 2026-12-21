@@ -16,6 +16,7 @@ import { Rules } from "@/components/Rules";
 import { SettingsSection, useModeSettings } from "@/components/SettingsPicker";
 import { Chip, Group, Leaderboard, MatchRow, ResultChip, Section, TurnChip } from "@/components/parts";
 import type { GameUI } from "@/games";
+import type { MatchView } from "../../convex/matches";
 import { OnlineDot, usePresence } from "@/presence";
 import { cn } from "@/lib/utils";
 
@@ -34,9 +35,9 @@ function ModeScreen({ game, mode }: { game: GameUI; mode: ModeKey }) {
   const navigate = useNavigate();
   const [settings, setSettings] = useModeSettings(mode);
   const info = MODES[mode];
-  const seats = info.players;
   const flexible = flexibleSeats(mode);
-  const mine = lobby?.waiting[0];
+  const waiting = lobby?.waiting ?? [];
+  const openLobby = waiting.find((m) => m.invited.length === 0 || m.openSeats);
   const retired = isRetired(game.key);
 
   return (
@@ -45,50 +46,42 @@ function ModeScreen({ game, mode }: { game: GameUI; mode: ModeKey }) {
 
       {lobby === undefined || lobby === null ? (
         <Skeleton className="h-14 rounded-lg" />
-      ) : mine ? (
-        <Link
-          to={matchPath(mine)}
-          className="flex min-h-16 items-center gap-3 rounded-lg bg-primary/10 px-4 py-3 ring-2 ring-primary/50 transition-transform duration-100 active:scale-[0.98]"
-        >
-          <span className="grid size-11 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground">
-            <MagnifyingGlassIcon size={22} weight="bold" />
-          </span>
-          <span className="flex-1 font-semibold">
-            {flexible
-              ? `${mine.players.length} in, waiting to start`
-              : seats > 2
-                ? `${mine.players.length} of ${seats} in`
-                : mine.invited.length
-                  ? "Challenge sent"
-                  : "Looking for an opponent"}
-          </span>
-          <CaretRightIcon size={18} weight="bold" className="text-muted-foreground" />
-        </Link>
-      ) : retired ? (
-        <Button size="xl" className="w-full" variant="secondary" disabled>
-          <ArchiveIcon weight="bold" /> Retired
-        </Button>
       ) : (
         <div className="flex flex-col gap-2">
-          <AsyncButton
-            size="xl"
-            className="w-full"
-            icon={<MagnifyingGlassIcon weight="bold" />}
-            onClick={() => queue({ mode, settings }).then((id) => navigate(matchPath({ _id: id, mode })))}
-          >
-            {lobby.open.length ? "Join a game" : flexible ? "Open a game" : "Find a game"}
-          </AsyncButton>
-          <SettingsSection
-            mode={mode}
-            value={settings}
-            onChange={setSettings}
-            defaultOpen={new URLSearchParams(location.search).has("settings")}
-            preview={game.setup?.({ mode, settings, onChange: setSettings })}
-          />
+          {waiting.map((m) => (
+            <WaitingCard key={m._id} match={m} meId={me?._id} />
+          ))}
+          {retired ? (
+            waiting.length === 0 && (
+              <Button size="xl" className="w-full" variant="secondary" disabled>
+                <ArchiveIcon weight="bold" /> Retired
+              </Button>
+            )
+          ) : (
+            <>
+              {!openLobby && (
+                <AsyncButton
+                  size="xl"
+                  className="w-full"
+                  icon={<MagnifyingGlassIcon weight="bold" />}
+                  onClick={() => queue({ mode, settings }).then((id) => navigate(matchPath({ _id: id, mode })))}
+                >
+                  {lobby.open.length ? "Join a game" : flexible ? "Open a game" : "Find a game"}
+                </AsyncButton>
+              )}
+              <SettingsSection
+                mode={mode}
+                value={settings}
+                onChange={setSettings}
+                defaultOpen={new URLSearchParams(location.search).has("settings")}
+                preview={game.setup?.({ mode, settings, onChange: setSettings })}
+              />
+            </>
+          )}
         </div>
       )}
 
-      {!mine && !retired && <Challenge mode={mode} meId={me?._id} settings={settings} />}
+      {!retired && <Challenge mode={mode} meId={me?._id} settings={settings} sent={waiting} />}
 
       {ratings && <Rules rules={game.rules(mode, settings)} defaultOpen={!ratings[mode]?.games} />}
 
@@ -129,7 +122,31 @@ function ModeScreen({ game, mode }: { game: GameUI; mode: ModeKey }) {
   );
 }
 
-function Challenge({ mode, meId, settings }: { mode: ModeKey; meId?: Id<"users">; settings: Settings }) {
+function WaitingCard({ match, meId }: { match: MatchView; meId?: Id<"users"> }) {
+  const seats = MODES[match.mode as ModeKey].players;
+  const challenged = match.invitedPeople.filter((p) => p.userId !== meId).map((p) => p.name);
+  const label = flexibleSeats(match.mode)
+    ? `${match.players.length} in, waiting to start`
+    : seats > 2
+      ? `${match.players.length} of ${seats} in`
+      : challenged.length
+        ? `Challenge sent to ${challenged.join(", ")}`
+        : "Looking for an opponent";
+  return (
+    <Link
+      to={matchPath(match)}
+      className="flex min-h-16 items-center gap-3 rounded-lg bg-primary/10 px-4 py-3 ring-2 ring-primary/50 transition-transform duration-100 active:scale-[0.98]"
+    >
+      <span className="grid size-11 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground">
+        {challenged.length ? <SwordIcon size={22} weight="bold" /> : <MagnifyingGlassIcon size={22} weight="bold" />}
+      </span>
+      <span className="flex-1 font-semibold">{label}</span>
+      <CaretRightIcon size={18} weight="bold" className="text-muted-foreground" />
+    </Link>
+  );
+}
+
+function Challenge({ mode, meId, settings, sent }: { mode: ModeKey; meId?: Id<"users">; settings: Settings; sent: MatchView[] }) {
   const crew = useQuery(api.profiles.crew);
   const challenge = useMutation(api.matches.challenge);
   const { isOnline } = usePresence();
@@ -160,6 +177,7 @@ function Challenge({ mode, meId, settings }: { mode: ModeKey; meId?: Id<"users">
     setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length < max ? [...p, id] : p));
   };
   const free = max - picked.length;
+  const challenged = (id: Id<"users">) => !multi && sent.some((g) => g.createdBy === meId && g.invited.includes(id));
 
   return (
     <Section title="Challenge" bare>
@@ -188,6 +206,8 @@ function Challenge({ mode, meId, settings }: { mode: ModeKey; meId?: Id<"users">
                 trailing={
                   busy === p._id ? (
                     <SpinnerGapIcon size={20} weight="bold" className="animate-spin text-muted-foreground" />
+                  ) : challenged(p._id) ? (
+                    <Chip tone="quiet">Sent</Chip>
                   ) : multi ? (
                     <span
                       className={cn(

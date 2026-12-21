@@ -399,6 +399,45 @@ test.describe("chess", () => {
     await expect(a.getByRole("grid", { name: "Classic chess board" })).toBeVisible();
   });
 
+  test("challenge two people at once, each gets their own game", async ({ phones }) => {
+    const [shlok, chris, sam] = await Promise.all([createPlayer("Shlok"), createPlayer("Chris"), createPlayer("Sam")]);
+    const [a, b, c] = await Promise.all([
+      phones.open({ player: shlok, push: "on" }),
+      phones.open({ player: chris, push: "on" }),
+      phones.open({ player: sam, push: "on" }),
+    ]);
+
+    await a.goto("/chess/mode/classic");
+    await a.getByRole("button", { name: "Challenge Chris" }).click();
+    await expect(a.getByRole("heading", { name: "Challenge sent" })).toBeVisible();
+    const toChris = matchIdOf(a);
+
+    await a.goto("/chess/mode/classic");
+    await expect(a.getByRole("link", { name: "Challenge sent to Chris" })).toBeVisible();
+    await expect(a.getByRole("button", { name: "Challenge Chris" }), "already challenged").toContainText("Sent");
+    await expect(a.getByRole("button", { name: "Find a game" }), "a sent challenge doesn't hide finding a game").toBeVisible();
+    await a.getByRole("button", { name: "Challenge Sam" }).click();
+    await expect(a.getByRole("heading", { name: "Challenge sent" })).toBeVisible();
+    const toSam = matchIdOf(a);
+    expect(toSam, "a second challenge is its own game").not.toBe(toChris);
+
+    await a.goto("/chess/mode/classic");
+    await expect(a.getByRole("link", { name: "Challenge sent to Chris" })).toBeVisible();
+    await expect(a.getByRole("link", { name: "Challenge sent to Sam" })).toBeVisible();
+    await a.getByRole("button", { name: "Challenge Chris" }).click();
+    await a.waitForURL(new RegExp(`/chess/${toChris}$`));
+
+    for (const [page, from] of [
+      [b, toChris],
+      [c, toSam],
+    ] as const) {
+      await page.goto("/");
+      await page.getByRole("region", { name: "Challenge from Shlok" }).getByRole("button", { name: "Accept" }).click();
+      await expect(page.getByRole("grid", { name: "Classic chess board" })).toBeVisible();
+      await expect.poll(async () => (await getMatch(from)).status).toBe("active");
+    }
+  });
+
   test("real-time: countdown, then pieces move without turns and show up on the other phone", async ({ phones }) => {
     test.setTimeout(60_000);
     const [shlok, chris] = await Promise.all([createPlayer("Shlok"), createPlayer("Chris")]);
