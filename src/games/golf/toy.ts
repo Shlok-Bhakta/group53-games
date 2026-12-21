@@ -455,28 +455,65 @@ function drawSails(ctx: Ctx, m: Extract<Mover, { kind: "windmill" }>, angle: num
   ctx.stroke();
 }
 
-const FADE = { bands: 14, wide: 3.2, behind: 0.6 };
-function drawAreas(ctx: Ctx, c: Course, view: View) {
+const FADE = { bands: 14, wide: 3.2, behind: 0.6, most: 2048 };
+type FadeArt = { res: number; art: HTMLCanvasElement; at: View };
+const fades = new WeakMap<Area, FadeArt>();
+function drawAreas(ctx: Ctx, c: Course, view: View, res: number) {
   const boards = c.greens.map((g) => g.poly);
   const base = ctx.globalAlpha;
   for (const a of c.areas ?? []) {
     C = paletteOf(a.theme);
     const plain = a.surface === "rough" || a.surface === "snow";
     drawBoard(ctx, [a.poly], null, view, plain);
-    if (a.fade) drawFade(ctx, a, boards, view, plain, base);
+    const fade = fadeArt(a, boards, plain, res);
+    if (fade) {
+      ctx.globalAlpha = base;
+      ctx.drawImage(fade.art, fade.at.x0, fade.at.y0, fade.at.x1 - fade.at.x0, fade.at.y1 - fade.at.y0);
+    }
   }
   ctx.globalAlpha = base;
   C = HOME;
 }
 
-function drawFade(ctx: Ctx, a: Area, boards: Vec[][], view: View, plain: boolean, base: number) {
-  if (!a.fade) return;
+const fadeFrame = (a: Area) => {
+  if (!a.fade) return null;
   const [p, q] = a.fade;
   const L = Math.hypot(q.x - p.x, q.y - p.y) || 1;
   const ux = (q.x - p.x) / L,
     uy = (q.y - p.y) / L;
-  const nx = -uy * FADE.wide,
-    ny = ux * FADE.wide;
+  return { p, L, ux, uy, nx: -uy * FADE.wide, ny: ux * FADE.wide };
+};
+
+function fadeArt(a: Area, boards: Vec[][], plain: boolean, res: number): FadeArt | null {
+  const f = fadeFrame(a);
+  if (!f || typeof document === "undefined") return null;
+  const want = Math.SQRT2 ** Math.ceil(Math.log(Math.max(1, res)) / Math.log(Math.SQRT2));
+  const kept = fades.get(a);
+  if (kept && kept.res === want) return kept;
+  const { p, L, ux, uy, nx, ny } = f;
+  const ends = [-FADE.behind, L].flatMap((s) => [
+    { x: p.x + ux * s + nx, y: p.y + uy * s + ny },
+    { x: p.x + ux * s - nx, y: p.y + uy * s - ny },
+  ]);
+  const b = boundsOf(ends);
+  const at = { x0: b.x0 - 0.1, y0: b.y0 - 0.1, x1: b.x1 + 0.1, y1: b.y1 + 0.1 };
+  const scale = Math.min(want, FADE.most / Math.max(at.x1 - at.x0, at.y1 - at.y0));
+  const art = document.createElement("canvas");
+  art.width = Math.ceil((at.x1 - at.x0) * scale);
+  art.height = Math.ceil((at.y1 - at.y0) * scale);
+  at.x1 = at.x0 + art.width / scale;
+  at.y1 = at.y0 + art.height / scale;
+  const g = art.getContext("2d");
+  if (!g) return null;
+  g.setTransform(scale, 0, 0, scale, -at.x0 * scale, -at.y0 * scale);
+  drawFade(g, f, boards, at, plain);
+  const made = { res: want, art, at };
+  fades.set(a, made);
+  return made;
+}
+
+function drawFade(ctx: Ctx, f: NonNullable<ReturnType<typeof fadeFrame>>, boards: Vec[][], view: View, plain: boolean) {
+  const { p, L, ux, uy, nx, ny } = f;
   for (let k = 0; k < FADE.bands; k++) {
     const s0 = k ? (L * k) / FADE.bands : -FADE.behind,
       s1 = (L * (k + 1)) / FADE.bands;
@@ -488,7 +525,7 @@ function drawFade(ctx: Ctx, a: Area, boards: Vec[][], view: View, plain: boolean
       { x: p.x + ux * s0 - nx, y: p.y + uy * s0 - ny },
     ]);
     ctx.clip();
-    ctx.globalAlpha = base * (1 - (k + 0.5) / FADE.bands);
+    ctx.globalAlpha = 1 - (k + 0.5) / FADE.bands;
     drawBoard(ctx, boards, null, view, plain);
     ctx.restore();
   }
@@ -971,11 +1008,9 @@ function chevron(ctx: Ctx, x: number, y: number, angle: number) {
   const cs = Math.cos(angle),
     sn = Math.sin(angle);
   const at = (u: number, w: number) => [x + u * cs - w * sn, y + u * sn + w * cs] as const;
-  ctx.beginPath();
   ctx.moveTo(...at(-0.2, -0.36));
   ctx.lineTo(...at(0.2, 0));
   ctx.lineTo(...at(-0.2, 0.36));
-  ctx.stroke();
 }
 
 const fallLines = (ctx: Ctx) => {
@@ -1017,8 +1052,10 @@ function drawSlope(ctx: Ctx, poly: Vec[], dir: Vec, strength: number) {
   const gap = chevronGap(strength);
   const angle = Math.atan2(dy, dx);
   let row = 0;
+  ctx.beginPath();
   for (let u = u0 + gap / 2; u < u1; u += gap, row++)
     for (let w = w0 + (row % 2 ? gap : gap / 2); w < w1; w += gap) chevron(ctx, u * dx - w * dy, u * dy + w * dx, angle);
+  ctx.stroke();
   ctx.restore();
 }
 
@@ -1063,6 +1100,7 @@ function drawMound(ctx: Ctx, center: Vec, to: Vec | undefined, radius: number, s
   }
   fallLines(ctx);
   const gap = chevronGap(strength);
+  ctx.beginPath();
   for (let ring = radius * 0.55; ring > 0.6; ring -= gap) {
     const n = Math.max(4, Math.round((Math.PI * 2 * ring) / gap));
     for (let k = 0; k < n; k++) {
@@ -1073,6 +1111,7 @@ function drawMound(ctx: Ctx, center: Vec, to: Vec | undefined, radius: number, s
     for (let x = gap / 2; x < along; x += gap)
       for (const side of [-1, 1]) chevron(ctx, x, side * ring, (side * Math.PI) / 2 + (hill ? 0 : Math.PI));
   }
+  ctx.stroke();
   ctx.restore();
 }
 
@@ -1347,7 +1386,7 @@ function drawScene(ctx: Ctx, f: Frame) {
     view,
     rough,
   );
-  drawAreas(ctx, c, view);
+  drawAreas(ctx, c, view, cam.s * dpr);
   if (!c.open) {
     ctx.save();
     ctx.beginPath();
