@@ -399,6 +399,7 @@ export function cantAccept(s: HexState, seat: number, o: Offer): string | null {
   if (closed) return closed;
   if (o.from === seat) return "That's your own offer.";
   if (o.to >= 0 && o.to !== seat) return "That offer isn't for you.";
+  if (o.no.includes(seat)) return "You turned that down.";
   if (s.players[seat].out) return "You're out.";
   if (s.players[o.from].n === undefined && !covers(s.players[o.from].res, o.give)) return "They don't have all that any more.";
   if (!covers(s.players[seat].res, o.get)) return "You don't have what they want.";

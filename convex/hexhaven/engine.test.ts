@@ -453,6 +453,8 @@ describe("trading", () => {
     expect(() => play(g, 2, { k: "reject", id })).toThrow("already");
     g = play(g, 1, { k: "reject", id });
     expect(g.s.offers[0].no).toEqual([2, 1]);
+    g.s.players[1].res = [0, 0, 1, 0, 0];
+    expect(() => play(g, 1, { k: "accept", id })).toThrow("turned that down");
     expect(g.events.at(-1)).not.toHaveProperty("all");
     g = play(g, 3, { k: "reject", id });
     expect(g.s.offers).toHaveLength(0);
