@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { AnimatePresence, motion } from "motion/react";
 import { toast } from "sonner";
-import { CaretRightIcon, CheckIcon, StorefrontIcon, XIcon } from "@phosphor-icons/react";
+import { CheckIcon, StorefrontIcon, XIcon } from "@phosphor-icons/react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import type { MatchView } from "../../../convex/matches";
@@ -13,20 +13,23 @@ import {
   cartCost,
   keyColors,
   lastWord,
+  standings,
   waitingOn,
   type Buy,
   type WordleState,
 } from "../../../convex/wordle/engine";
 import { buyLine } from "../../../convex/wordle/text";
-import { GameFrame, DockNote } from "@/components/game/GameFrame";
+import { DockNote, GameFrame, InMenu } from "@/components/game/GameFrame";
 import { usePhoneLandscape } from "@/components/game/landscape";
-import { ResignButton, Result } from "@/components/match";
+import { MenuSection, Scores } from "@/components/game/MenuParts";
+import { MenuResign } from "@/components/GameMenu";
+import { Result } from "@/components/match";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { Button } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/sheet";
 import { seatColor } from "@/games/seats";
 import { errorText } from "@/lib/errors";
-import { listNames } from "@/lib/text";
+import { listNames, plural } from "@/lib/text";
 import { cn } from "@/lib/utils";
 import { ThinkingDots, useHere } from "@/presence";
 import { sfx } from "@/sound";
@@ -48,22 +51,21 @@ export default function WordleGame({ match, meId }: { match: MatchView; meId: Id
   const view = useBoard(match._id);
   const seat = match.players.findIndex((p) => p.userId === meId);
   const landscape = usePhoneLandscape();
-  const [sheet, setSheet] = useState<"shop" | "log" | null>(null);
-  const [sheetRound, setSheetRound] = useState(state.round);
-  if (sheetRound !== state.round) {
-    setSheetRound(state.round);
-    if (sheet === "shop") setSheet(null);
+  const [shop, setShop] = useState(false);
+  const [shopRound, setShopRound] = useState(state.round);
+  if (shopRound !== state.round) {
+    setShopRound(state.round);
+    setShop(false);
   }
   const me = seat >= 0 ? state.players[seat] : null;
   const shopping = !!me?.done && !me.out && state.rules.shop && !lastWord(state) && match.status === "active";
   const [player, setPlayer] = useState<number | null>(null);
-  const names = (i: number) => (i === seat ? "you" : (match.players[i]?.name ?? "someone"));
   useLive(match, state, seat);
 
-  const spending = me?.picked || sheet === "shop" ? cartCost(view?.cart ?? []) : 0;
-  const top = <TopLine state={state} seat={seat} spending={spending} onLog={() => setSheet("log")} />;
+  const spending = me?.picked || shop ? cartCost(view?.cart ?? []) : 0;
+  const top = <TopLine state={state} seat={seat} spending={spending} />;
   const players = <Players match={match} state={state} seat={seat} view={view} onPlayer={setPlayer} />;
-  const play = usePlay(match, state, seat, view, () => setSheet("shop"));
+  const play = usePlay(match, state, seat, view, () => setShop(true));
   const dock = match.status === "finished" ? <Result match={match} meId={meId} /> : play.dock;
   return (
     <GameFrame tight aside={landscape ? play.board : undefined} dock={landscape ? null : dock}>
@@ -72,9 +74,9 @@ export default function WordleGame({ match, meId }: { match: MatchView; meId: Id
       {landscape ? dock : play.board}
       {seat >= 0 && view?.round === state.round && view.left && (
         <ShopSheet
-          key={`${state.round}:${sheet === "shop"}`}
-          open={sheet === "shop" && shopping}
-          onClose={() => setSheet(null)}
+          key={`${state.round}:${shop}`}
+          open={shop && shopping}
+          onClose={() => setShop(false)}
           match={match}
           state={state}
           seat={seat}
@@ -84,7 +86,17 @@ export default function WordleGame({ match, meId }: { match: MatchView; meId: Id
           held={view.hand.length}
         />
       )}
-      <LogSheet open={sheet === "log"} onClose={() => setSheet(null)} match={match} state={state} name={names} />
+      <InMenu part="scores">
+        <WordScores match={match} state={state} meId={meId} />
+      </InMenu>
+      <InMenu>
+        <Words match={match} state={state} seat={seat} />
+      </InMenu>
+      {me && !me.out && match.status === "active" && (
+        <InMenu part="footer">
+          <MenuResign match={match} detail="You'll drop to last and the words go on without you." />
+        </InMenu>
+      )}
       <PlayerSheet seat={player} onClose={() => setPlayer(null)} match={match} state={state} me={seat} view={view} />
     </GameFrame>
   );
@@ -248,8 +260,8 @@ function usePlay(match: MatchView, state: WordleState, seat: number, loaded: Vie
   const keyboard = <Keyboard colors={colors} jammed={view.jammed} disabled={sending} onLetter={letter} onEnter={enter} onBack={back} />;
   let dock;
   if (match.status !== "active") dock = null;
-  else if (!me) dock = <DockNote className={KEYBOARD_HEIGHT}>Watching</DockNote>;
-  else if (me.out) dock = <DockNote className={KEYBOARD_HEIGHT}>You&rsquo;re out of this one</DockNote>;
+  else if (!me) dock = <DockNote className={KEYBOARD_HEIGHT}>You&rsquo;re watching.</DockNote>;
+  else if (me.out) dock = <DockNote className={KEYBOARD_HEIGHT}>You&rsquo;re out. Stick around to see who wins.</DockNote>;
   else if (typing) dock = keyboard;
   else dock = <Done match={match} state={state} seat={seat} view={view} onShop={onShop} />;
   if (dock && me && !me.out && state.rules.shop)
@@ -419,7 +431,7 @@ function Incoming({ match, state, seat }: { match: MatchView; state: WordleState
 
 const cap = (t: string) => t[0].toUpperCase() + t.slice(1);
 
-function TopLine({ state, seat, spending, onLog }: { state: WordleState; seat: number; spending: number; onLog: () => void }) {
+function TopLine({ state, seat, spending }: { state: WordleState; seat: number; spending: number }) {
   const me = seat >= 0 ? state.players[seat] : null;
   const word = state.over ? state.history.at(-1)?.word : null;
   return (
@@ -430,21 +442,16 @@ function TopLine({ state, seat, spending, onLog }: { state: WordleState; seat: n
         </span>
         <span>{state.rules.goal} words to win</span>
       </p>
-      <div className="flex items-center gap-2">
-        {me && (
-          <span
-            className="flex items-center gap-1 text-callout"
-            data-coins={me.coins}
-            data-after-shop={spending ? me.coins - spending : undefined}
-          >
-            <Coins n={me.coins} />
-            {spending > 0 && <span className="text-footnote text-muted-foreground">{`→ ${me.coins - spending} after the shop`}</span>}
-          </span>
-        )}
-        <Button variant="ghost" size="sm" className="-mr-2 gap-1 text-muted-foreground" onClick={onLog} disabled={!state.history.length}>
-          Log <CaretRightIcon weight="bold" />
-        </Button>
-      </div>
+      {me && (
+        <span
+          className="flex items-center gap-1 text-callout"
+          data-coins={me.coins}
+          data-after-shop={spending ? me.coins - spending : undefined}
+        >
+          <Coins n={me.coins} />
+          {spending > 0 && <span className="text-footnote text-muted-foreground">{`→ ${me.coins - spending} after the shop`}</span>}
+        </span>
+      )}
     </div>
   );
 }
@@ -531,64 +538,87 @@ function RowDots({ rows, max }: { rows: number; max: number }) {
   );
 }
 
-function LogSheet({
-  open,
-  onClose,
-  match,
-  state,
-  name,
-}: {
-  open: boolean;
-  onClose: () => void;
-  match: MatchView;
-  state: WordleState;
-  name: (seat: number) => string;
-}) {
+function Words({ match, state, seat }: { match: MatchView; state: WordleState; seat: number }) {
+  if (state.history.length === 0) return null;
+  const buyer = (i: number) => (i === seat ? "you" : (match.players[i]?.name ?? "someone"));
   return (
-    <Sheet open={open} onClose={onClose} title="Words so far" closable>
-      {[...state.history].reverse().map((h, k) => {
-        const n = state.history.length - k;
-        return (
-          <section key={n} aria-label={`Word ${n}`} className="flex flex-col gap-3" data-log-word={h.word}>
-            <div className="flex items-center gap-3">
-              <span className="w-16 font-display text-callout text-muted-foreground">Word {n}</span>
-              <Tiles word={h.word.toUpperCase()} states={Array(LENGTH).fill("green")} size="sm" />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              {h.boards.map((b, i) =>
-                match.players[i] ? (
-                  <div key={i} className="flex flex-col gap-1.5 rounded-lg bg-muted/50 p-2">
-                    <span className="flex items-center gap-1.5 truncate text-footnote font-semibold">
-                      <PlayerAvatar player={match.players[i]} size={20} seat={seatColor(match.players[i])} />
-                      {match.players[i].name}
-                      <span className="ml-auto font-normal text-muted-foreground">{b.won ? b.guesses.length : "X"}</span>
-                    </span>
-                    {b.guesses.map((g, r) => (
-                      <Tiles
-                        key={r}
-                        word={g.toUpperCase()}
-                        states={[...b.marks[r]].map((m) => MARK_STATE[Number(m)] as TileState)}
-                        size="sm"
-                      />
-                    ))}
-                  </div>
-                ) : null,
+    <MenuSection title="Words so far">
+      <div className="flex flex-col gap-6">
+        {[...state.history].reverse().map((h, k) => {
+          const n = state.history.length - k;
+          return (
+            <section key={n} aria-label={`Word ${n}`} className="flex flex-col gap-3" data-log-word={h.word}>
+              <div className="flex items-center gap-3 px-1">
+                <span className="w-16 font-display text-callout text-muted-foreground">Word {n}</span>
+                <Tiles word={h.word.toUpperCase()} states={Array(LENGTH).fill("green")} size="sm" />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {h.boards.map((b, i) =>
+                  match.players[i] ? (
+                    <div key={i} className="flex min-w-0 flex-col gap-1.5 rounded-lg bg-muted/50 p-2">
+                      <span className="flex items-center gap-1.5 text-footnote font-semibold">
+                        <PlayerAvatar player={match.players[i]} size={20} seat={seatColor(match.players[i])} />
+                        <span className="min-w-0 flex-1 truncate">{i === seat ? "You" : match.players[i].name}</span>
+                        <span className="font-normal text-muted-foreground">{b.won ? b.guesses.length : "X"}</span>
+                      </span>
+                      {b.guesses.map((g, r) => (
+                        <Tiles
+                          key={r}
+                          word={g.toUpperCase()}
+                          states={[...b.marks[r]].map((m) => MARK_STATE[Number(m)] as TileState)}
+                          size="sm"
+                        />
+                      ))}
+                    </div>
+                  ) : null,
+                )}
+              </div>
+              {h.buys.length > 0 && (
+                <ul className="flex flex-col gap-1.5 text-callout">
+                  {h.buys.map((b, i) => (
+                    <li key={i} className="flex items-center gap-2 rounded-md bg-muted/50 px-3 py-2">
+                      <ItemIcon item={b.item} className="shrink-0 text-muted-foreground" />
+                      {cap(buyLine(b, buyer))}
+                    </li>
+                  ))}
+                </ul>
               )}
-            </div>
-            {h.buys.length > 0 && (
-              <ul className="flex flex-col gap-1.5 text-callout">
-                {h.buys.map((b, i) => (
-                  <li key={i} className="flex items-center gap-2 rounded-md bg-muted/50 px-3 py-2">
-                    <ItemIcon item={b.item} className="shrink-0 text-muted-foreground" />
-                    {cap(buyLine(b, name))}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-        );
-      })}
-    </Sheet>
+            </section>
+          );
+        })}
+      </div>
+    </MenuSection>
+  );
+}
+
+function WordScores({ match, state, meId }: { match: MatchView; state: WordleState; meId: Id<"users"> | undefined }) {
+  return (
+    <Scores
+      match={match}
+      meId={meId}
+      lines={standings(state)
+        .flat()
+        .map((seat) => {
+          const p = state.players[seat];
+          return {
+            seat,
+            score: `${p.solved}/${state.rules.goal}`,
+            label: `${p.solved} of ${state.rules.goal} words`,
+            detail: (
+              <>
+                {state.rules.shop && (
+                  <>
+                    <Coins n={p.coins} />
+                    {" · "}
+                  </>
+                )}
+                {plural(p.guesses, "guess", "guesses")} used
+              </>
+            ),
+            out: p.out,
+          };
+        })}
+    />
   );
 }
 
@@ -621,7 +651,7 @@ function PlayerSheet({
                 {p.solved} of {state.rules.goal}
               </span>
               <span className="flex items-center gap-2 text-footnote text-muted-foreground">
-                <Coins n={p.coins} /> · {p.guesses} guesses so far
+                <Coins n={p.coins} /> · {plural(p.guesses, "guess", "guesses")} so far
               </span>
             </div>
           </div>
@@ -642,9 +672,6 @@ function PlayerSheet({
             <p className="text-callout text-muted-foreground">
               {p.rows} of {p.max} guesses used
             </p>
-          )}
-          {seat === me && match.status === "active" && !p.out && (
-            <ResignButton match={match} detail="You'll drop to last and the words go on without you." className="w-full" size="lg" />
           )}
         </>
       )}

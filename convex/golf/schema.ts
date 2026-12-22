@@ -6,6 +6,7 @@ export const golfTables = {
     key: v.string(),
     startAt: v.number(),
     awake: v.boolean(),
+    wokeAt: v.optional(v.number()),
     collide: v.boolean(),
     matchId: v.optional(v.id("matches")),
     hole: v.optional(v.number()),

@@ -33,8 +33,8 @@ async function game(t: T, n = 2, settings?: Record<string, number>) {
   const names = ["Shlok", "Chris", "Sam", "Alex", "Boiler", "Jump", "Kai", "Mo"];
   const players: Player[] = [];
   for (let i = 0; i < n; i++) players.push(await signedIn(t, names[i]));
-  const id = await players[0].as.mutation(api.matches.queue, { mode: "wordle:classic", settings });
-  for (const p of players.slice(1)) await p.as.mutation(api.matches.queue, { mode: "wordle:classic" });
+  const id = await t.mutation(internal.testing.openLobbyAs, { userId: players[0].userId, mode: "wordle:classic", settings });
+  for (const p of players.slice(1)) await p.as.mutation(api.matches.join, { id });
   if ((await get(t, id))!.status === "waiting") await players[0].as.mutation(api.matches.startGame, { id });
   const m = (await get(t, id))!;
   const seats = m.players.map((s) => players.find((p) => p.userId === s.userId)!);
@@ -61,6 +61,22 @@ async function miss(t: T, id: Id<"matches">, p: Player) {
 const pass = (id: Id<"matches">, p: Player, round: number) => p.as.mutation(api.wordle.pick, { id, round, item: null });
 
 describe("PvP Wordle on the server", () => {
+  test("retired: nobody can open, challenge or rematch it, and a game already going plays out", async () => {
+    const t = setup();
+    const { id, seats } = await game(t, 2, { goal: 3, shop: 0 });
+    const [a, b] = seats;
+    await expect(a.as.mutation(api.matches.queue, { mode: "wordle:classic" })).rejects.toThrow("PvP Wordle is retired.");
+    await expect(a.as.mutation(api.matches.challenge, { mode: "wordle:classic", opponents: [b.userId] })).rejects.toThrow(
+      "PvP Wordle is retired.",
+    );
+    for (let round = 0; round < 3; round++) {
+      await solve(t, id, a);
+      await miss(t, id, b);
+    }
+    expect((await get(t, id))!.status).toBe("finished");
+    await expect(a.as.mutation(api.matches.rematch, { id })).rejects.toThrow("PvP Wordle is retired.");
+  });
+
   test("starting deals one secret word list, waits on everyone and tells them", async () => {
     const t = setup();
     const { id, players } = await game(t, 3);

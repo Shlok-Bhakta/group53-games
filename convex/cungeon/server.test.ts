@@ -612,6 +612,36 @@ describe("the stairs", () => {
     expect((await view(shlok.as)).floor.depth).toBe(2);
   });
 
+  test("a tap made on the last floor does nothing on the next one, and a phone that doesn't say its floor still plays", async () => {
+    const t = setup();
+    const { as, userId } = await down(t);
+    const { v } = await startRun(as);
+    const old = v.floor.n;
+    await t.mutation(internal.cungeon.descendLater, { n: old });
+    const now = await view(as);
+    const f = floorOf(now);
+    expect(now.floor.n).toBe(old + 1);
+    await clearMonsters(t);
+    await place(t, userId, beside(f, f.merchant), { gold: 500, offer: ["edge", "bomb"], bag: ["potion"], hp: 3 });
+    const before = await mine(as, userId);
+    const step = campSpots(f).find((s) => s.x !== before.x || s.y !== before.y)!;
+    const late = "You're on a new floor now.";
+    await expect(as.mutation(api.cungeon.move, { ...step, n: old })).rejects.toThrow(late);
+    await expect(as.mutation(api.cungeon.fight, { n: old })).rejects.toThrow(late);
+    await expect(as.mutation(api.cungeon.run, { n: old })).rejects.toThrow(late);
+    await expect(as.mutation(api.cungeon.pick, { item: "edge", n: old })).rejects.toThrow(late);
+    await expect(as.mutation(api.cungeon.skip, { n: old })).rejects.toThrow(late);
+    await expect(as.mutation(api.cungeon.buy, { item: "potion", n: old })).rejects.toThrow(late);
+    await expect(as.mutation(api.cungeon.use, { item: "potion", n: old })).rejects.toThrow(late);
+    expect(await mine(as, userId)).toEqual(before);
+
+    await as.mutation(api.cungeon.pick, { item: "edge", n: now.floor.n });
+    await as.mutation(api.cungeon.buy, { item: "potion" });
+    expect(await mine(as, userId)).toMatchObject({ edge: before.edge + 1, offer: [], bag: ["potion", "potion"] });
+    await as.mutation(api.cungeon.move, { ...step, n: now.floor.n });
+    expect(await mine(as, userId)).toMatchObject(step);
+  });
+
   test("killing the wyrm on the last co-op floor wins the run for everyone", async () => {
     const t = setup();
     const { as, userId } = await down(t);

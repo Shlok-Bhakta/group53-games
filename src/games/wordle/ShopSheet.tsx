@@ -23,7 +23,7 @@ import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { Button } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/sheet";
 import { seatColor } from "@/games/seats";
-import { listNames, ordinal } from "@/lib/text";
+import { listNames, ordinal, plural } from "@/lib/text";
 import { cn } from "@/lib/utils";
 import { sfx } from "@/sound";
 import { Coins, ItemIcon } from "./parts";
@@ -88,9 +88,12 @@ export function ShopSheet({
     send({ id: match._id, round: state.round, cart: c }).then(() => {
       sfx(c.length ? "chips" : "recall");
       if (c.length)
-        toast.success(`${listNames(c.map((x) => ITEMS[x.item].name))} in. ${me.coins - cartCost(c)} coins left once the shop closes.`, {
-          id: "wordle-shop",
-        });
+        toast.success(
+          `${listNames(c.map((x) => ITEMS[x.item].name))} in. ${plural(me.coins - cartCost(c), "coin")} left once the shop closes.`,
+          {
+            id: "wordle-shop",
+          },
+        );
       onClose();
     });
   const lostNames = [...new Set(lost)].map((k) => ITEMS[k].name);

@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery } from "convex/react";
-import { ConvexError } from "convex/values";
 import { AnimatePresence, motion } from "motion/react";
 import { toast } from "sonner";
 import {
-  ArrowLeftIcon,
   BackpackIcon,
+  CaretLeftIcon,
   CoinsIcon,
   CrosshairIcon,
   CrownIcon,
@@ -32,23 +31,27 @@ import {
   aimFor,
   buildFloor,
   canTake,
+  cantBuy,
   type Item,
   type Kit,
   type Mode,
   type Spot,
 } from "../../../convex/cungeon/engine";
 import { useGoBack } from "@/components/AppHeader";
-import { usePending } from "@/components/AsyncButton";
+import { AsyncButton, usePending } from "@/components/AsyncButton";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { FloatButton, FloatingTopBar, FloatPill, FullscreenStage } from "@/components/game/floating";
-import { Group, SectionTitle } from "@/components/parts";
+import { MenuLog, MenuSection } from "@/components/game/MenuParts";
+import { SeatDot } from "@/components/game/SeatDot";
+import { SideMenu } from "@/components/GameMenu";
+import { Group } from "@/components/parts";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
-import { Rules } from "@/components/Rules";
 import { Button } from "@/components/ui/button";
-import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
 import { Sheet } from "@/components/ui/sheet";
 import { errorText } from "@/lib/errors";
+import { plural } from "@/lib/text";
 import { cn } from "@/lib/utils";
+import { useHere, usePlayingIn } from "@/presence";
 import { sfx } from "@/sound";
 import { SEAT_COLORS } from "../palette";
 import { STYLES, THINGS, type StyleKey } from "./palette";
@@ -61,6 +64,7 @@ type Player = View["players"][number];
 type Floater = { id: number; text: string; x: number; y: number; h: number; tone: "hurt" | "gold" | "plain" };
 type Crew = FunctionReturnType<typeof api.profiles.crew>;
 
+const PATH = "/cungeon";
 const STYLE_ORDER: StyleKey[] = ["jungle", "sunlit", "crystal"];
 const SEATS = ["blue", "red", "yellow", "green", "purple", "orange", "teal", "pink"];
 const FLOAT_MS = 1300;
@@ -86,10 +90,6 @@ const kitOf = (p: Player): Kit => ({
 });
 const scoreOf = (p: Player, mode: Mode) => (mode === "versus" ? p.banked + p.gold : p.earned);
 
-function caveError(e: unknown) {
-  return e instanceof ConvexError && typeof e.data === "string" ? e.data : errorText(e);
-}
-
 function canDrawGl() {
   try {
     const gl = document.createElement("canvas").getContext("webgl2");
@@ -110,16 +110,46 @@ export function CungeonDrawler() {
   const crew = useQuery(api.profiles.crew);
   const enter = useMutation(api.cungeon.enter);
   const entered = useRef(false);
+  const [refused, setRefused] = useState<string | null>(null);
+  const goIn = useCallback(
+    () =>
+      enter({}).then(
+        () => setRefused(null),
+        (e: unknown) => setRefused(errorText(e)),
+      ),
+    [enter],
+  );
 
   useEffect(() => {
     if (entered.current) return;
     entered.current = true;
-    enter({}).catch((e: unknown) => toast.error(caveError(e)));
-  }, [enter]);
+    void goIn();
+  }, [goIn]);
 
   const mine = view?.players.find((p) => p.userId === me?._id);
-  if (!view || !me || !mine) return <FullscreenStage aria-busy="true" />;
+  if (!view || !me || !mine) return <Entrance refused={refused} onRetry={goIn} />;
   return <Cave key={view.floor.seed} view={view} meId={me._id} crew={crew ?? []} />;
+}
+
+function Entrance({ refused, onRetry }: { refused: string | null; onRetry: () => Promise<void> }) {
+  const goBack = useGoBack("/games");
+  return (
+    <FullscreenStage className="grid place-items-center" aria-busy={refused ? undefined : "true"}>
+      <FloatingTopBar className="phone-landscape:*:last:mt-0">
+        <FloatButton aria-label="Back" onClick={goBack}>
+          <CaretLeftIcon size={22} weight="bold" />
+        </FloatButton>
+      </FloatingTopBar>
+      {refused && (
+        <div className="flex flex-col items-center gap-4 px-8 text-center">
+          <h1 className="font-display text-heading">{refused}</h1>
+          <AsyncButton size="xl" onClick={onRetry}>
+            Try again
+          </AsyncButton>
+        </div>
+      )}
+    </FullscreenStage>
+  );
 }
 
 function Cave({ view, meId, crew }: { view: View; meId: Id<"users">; crew: Crew }) {
@@ -130,7 +160,7 @@ function Cave({ view, meId, crew }: { view: View; meId: Id<"users">; crew: Crew 
   const stageRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<CungeonScene | null>(null);
   const [glFailed] = useState(() => !canDrawGl());
-  const [booted, setBooted] = useState(false);
+  const [booted, setBooted] = useState<number | null>(null);
   const [menu, setMenu] = useState(false);
   const [shop, setShop] = useState(false);
   const [floaters, setFloaters] = useState<Floater[]>([]);
@@ -139,7 +169,8 @@ function Cave({ view, meId, crew }: { view: View; meId: Id<"users">; crew: Crew 
     () => buildFloor(view.floor.seed, view.floor.depth, view.floor.wyrm),
     [view.floor.seed, view.floor.depth, view.floor.wyrm],
   );
-  const style = styleFor(view.floor.n);
+  const n = view.floor.n;
+  const style = styleFor(n);
   const run = view.run;
   const me = view.players.find((p) => p.userId === meId)!;
   const latest = useRef({ me, view });
@@ -169,7 +200,7 @@ function Cave({ view, meId, crew }: { view: View; meId: Id<"users">; crew: Crew 
         return null;
       }
       sfx("tick");
-      move({ x: aim.x, y: aim.y })
+      move({ x: aim.x, y: aim.y, n: v.floor.n })
         .then((r) => {
           if (r && "shop" in r && r.shop) setShop(true);
           if (r && "wait" in r && r.wait) toast(`Catch your breath: ${r.wait}s until you can mug again`);
@@ -177,7 +208,7 @@ function Cave({ view, meId, crew }: { view: View; meId: Id<"users">; crew: Crew 
         })
         .catch((e: unknown) => {
           sfx("invalid");
-          toast.error(caveError(e));
+          toast.error(errorText(e));
         });
       return aim;
     },
@@ -191,7 +222,7 @@ function Cave({ view, meId, crew }: { view: View; meId: Id<"users">; crew: Crew 
     const scene = new CungeonScene(canvas, overlayRef.current, style, {
       reduced: prefersReducedMotion(),
       onTap: walkTo,
-      onReady: () => setBooted(true),
+      onReady: () => setBooted(n),
     });
     scene.setFloor(floor);
     sceneRef.current = scene;
@@ -204,7 +235,7 @@ function Cave({ view, meId, crew }: { view: View; meId: Id<"users">; crew: Crew 
       scene.dispose();
       sceneRef.current = null;
     };
-  }, [floor, style, walkTo, glFailed]);
+  }, [floor, n, style, walkTo, glFailed]);
 
   useEffect(() => {
     sceneRef.current?.sync({
@@ -312,6 +343,8 @@ function Cave({ view, meId, crew }: { view: View; meId: Id<"users">; crew: Crew 
       enemies: () => latest.current.view.enemies,
       merchant: () => floor.merchant,
       stairs: () => floor.stairs,
+      resting: () => sceneRef.current?.resting ?? false,
+      draws: () => sceneRef.current?.draws ?? 0,
     };
     (window as unknown as { __cungeon?: typeof hook }).__cungeon = hook;
     return () => void delete (window as unknown as { __cungeon?: typeof hook }).__cungeon;
@@ -330,12 +363,12 @@ function Cave({ view, meId, crew }: { view: View; meId: Id<"users">; crew: Crew 
       ref={stageRef}
       className="touch-none select-none"
       data-cungeon
-      data-floor={view.floor.n}
+      data-floor={n}
       data-depth={view.floor.depth}
       data-run={run.state}
       data-mode={run.mode}
       data-gl={glFailed ? "off" : "on"}
-      data-booted={booted || glFailed ? "yes" : "no"}
+      data-booted={glFailed ? n : (booted ?? undefined)}
       data-fighting={foe ? "yes" : "no"}
       data-down={me.down ? "yes" : "no"}
       data-below={me.below ? "yes" : "no"}
@@ -396,7 +429,7 @@ function Cave({ view, meId, crew }: { view: View; meId: Id<"users">; crew: Crew 
 
       <FloatingTopBar>
         <FloatButton aria-label="Back" onClick={goBack}>
-          <ArrowLeftIcon size={22} weight="bold" />
+          <CaretLeftIcon size={22} weight="bold" />
         </FloatButton>
         <FloatPill className="flex-1 justify-between py-1 pl-4 pr-3">
           <h1 className="truncate font-display text-callout font-semibold">{title}</h1>
@@ -438,24 +471,25 @@ function Cave({ view, meId, crew }: { view: View; meId: Id<"users">; crew: Crew 
             <CrosshairIcon size={22} weight="bold" />
           </FloatButton>
         </div>
-        {run.state === "camp" && <RunPicker n={view.floor.n} here={view.players.length} />}
+        {run.state === "camp" && <RunPicker n={n} />}
         {ended && <Results view={view} meId={meId} nameOf={nameOf} />}
         {on && me.down && <DownPanel mode={run.mode} />}
         {on && me.below && <BelowPanel at={run.descendAt} />}
         {on && !me.down && !me.below && foe && (
           <Fight
+            n={n}
             foe={foe}
             me={me}
             allies={view.players.filter((p) => p.userId !== meId && p.fighting === foe.id).length}
             round={lastRound}
           />
         )}
-        {on && !me.down && !me.below && !foe && me.offer.length > 0 && <ItemPick offer={me.offer} kit={kitOf(me)} />}
-        {on && !me.down && !me.below && !foe && me.offer.length === 0 && me.bag.length > 0 && <BagBar bag={me.bag} me={me} />}
+        {on && !me.down && !me.below && !foe && me.offer.length > 0 && <ItemPick n={n} offer={me.offer} kit={kitOf(me)} />}
+        {on && !me.down && !me.below && !foe && me.offer.length === 0 && me.bag.length > 0 && <BagBar n={n} me={me} />}
       </div>
 
-      <Shop open={shop && nearMerchant} onClose={() => setShop(false)} wares={view.shop} me={me} />
-      <CaveMenu open={menu} onOpenChange={setMenu} view={view} meId={meId} byUser={byUser} nameOf={nameOf} />
+      <Shop open={shop && nearMerchant} onClose={() => setShop(false)} n={n} wares={view.shop} me={me} />
+      <CaveMenu open={menu} onOpenChange={setMenu} view={view} meId={meId} byUser={byUser} nameOf={nameOf} seatOf={seatOf} />
     </FullscreenStage>
   );
 }
@@ -525,7 +559,8 @@ function Panel({ label, children, className }: { label: string; children: ReactN
   );
 }
 
-function RunPicker({ n, here }: { n: number; here: number }) {
+function RunPicker({ n }: { n: number }) {
+  const here = Math.max(1, usePlayingIn(PATH).length);
   const start = useMutation(api.cungeon.start);
   const [pending, act] = usePending();
   return (
@@ -537,7 +572,7 @@ function RunPicker({ n, here }: { n: number; here: number }) {
           variant={m === "coop" ? "default" : "secondary"}
           size="option"
           disabled={pending}
-          onClick={() => act(() => start({ mode: m, n }).catch((e: unknown) => toast.error(caveError(e))))}
+          onClick={() => act(() => start({ mode: m, n }))}
           className="h-auto min-h-14 justify-start gap-3 px-4 py-2 text-left"
         >
           {MODE_ICON[m]}
@@ -578,10 +613,10 @@ function Results({ view, meId, nameOf }: { view: View; meId: Id<"users">; nameOf
             <li key={p.userId} className="flex min-h-11 items-center gap-3 px-1" data-result-player={p.userId}>
               <span className="w-5 font-display text-callout text-muted-foreground tabular-nums">{i + 1}</span>
               <span className={cn("min-w-0 flex-1 truncate text-callout font-semibold", p.userId === meId && "text-primary")}>
-                {nameOf(p.userId)}
+                {p.userId === meId ? "You" : nameOf(p.userId)}
               </span>
               <span className="text-footnote text-muted-foreground tabular-nums">
-                {p.kills} {p.kills === 1 ? "kill" : "kills"}
+                {plural(p.kills, "kill")}
                 {p.downs ? ` · ${p.downs} down` : ""}
               </span>
               <span
@@ -603,7 +638,7 @@ function Results({ view, meId, nameOf }: { view: View; meId: Id<"users">; nameOf
             size="xl"
             className="px-2"
             disabled={pending}
-            onClick={() => act(() => start({ mode: m, n: view.floor.n }).catch((e: unknown) => toast.error(caveError(e))))}
+            onClick={() => act(() => start({ mode: m, n: view.floor.n }))}
           >
             {MODES[m].name}
           </Button>
@@ -655,7 +690,19 @@ function Faces({ faces, tone }: { faces: number[]; tone: "mine" | "theirs" }) {
   );
 }
 
-function Fight({ foe, me, allies, round }: { foe: View["enemies"][number]; me: Player; allies: number; round: Event | undefined }) {
+function Fight({
+  n,
+  foe,
+  me,
+  allies,
+  round,
+}: {
+  n: number;
+  foe: View["enemies"][number];
+  me: Player;
+  allies: number;
+  round: Event | undefined;
+}) {
   const fight = useMutation(api.cungeon.fight);
   const run = useMutation(api.cungeon.run);
   const use = useMutation(api.cungeon.use);
@@ -663,7 +710,6 @@ function Fight({ foe, me, allies, round }: { foe: View["enemies"][number]; me: P
   const kind = ENEMIES[foe.kind];
   const name = `${foe.elite ? "Elite " : ""}${kind.name.toLowerCase()}`;
   const tools = me.bag.filter((i) => i === "bomb" || i === "smoke" || i === "potion");
-  const tryIt = (p: Promise<unknown>) => p.catch((e: unknown) => toast.error(caveError(e)));
   return (
     <Panel label={`Fighting a ${name}`}>
       <div className="flex items-start justify-between gap-3">
@@ -706,7 +752,7 @@ function Fight({ foe, me, allies, round }: { foe: View["enemies"][number]; me: P
               variant="secondary"
               size="sm"
               disabled={pending || (i === "potion" && me.hp >= me.maxHp)}
-              onClick={() => act(() => tryIt(use({ item: i })))}
+              onClick={() => act(() => use({ item: i, n }))}
             >
               {ITEMS[i].name}
               {tools.filter((t) => t === i).length > 1 ? ` ×${tools.filter((t) => t === i).length}` : ""}
@@ -715,10 +761,10 @@ function Fight({ foe, me, allies, round }: { foe: View["enemies"][number]; me: P
         </div>
       )}
       <div className="grid grid-cols-[1fr_2fr] gap-2">
-        <Button variant="secondary" size="xl" disabled={pending} onClick={() => act(() => tryIt(run({})))}>
+        <Button variant="secondary" size="xl" disabled={pending} onClick={() => act(() => run({ n }))}>
           <PersonSimpleRunIcon weight="bold" /> Run
         </Button>
-        <Button size="xl" pending={pending} onClick={() => act(() => tryIt(fight({})))}>
+        <Button size="xl" pending={pending} onClick={() => act(() => fight({ n }))}>
           <DiceFiveIcon weight="fill" /> Roll
         </Button>
       </div>
@@ -726,7 +772,7 @@ function Fight({ foe, me, allies, round }: { foe: View["enemies"][number]; me: P
   );
 }
 
-function ItemPick({ offer, kit }: { offer: Item[]; kit: Kit }) {
+function ItemPick({ n, offer, kit }: { n: number; offer: Item[]; kit: Kit }) {
   const pick = useMutation(api.cungeon.pick);
   const skip = useMutation(api.cungeon.skip);
   const [pending, act] = usePending();
@@ -734,7 +780,7 @@ function ItemPick({ offer, kit }: { offer: Item[]; kit: Kit }) {
     <Panel label="Pick an item" className="gap-2">
       <div className="flex items-center justify-between px-1">
         <h2 className="font-display text-heading">Pick an item</h2>
-        <Button variant="ghost" size="sm" disabled={pending} onClick={() => act(() => skip({}))}>
+        <Button variant="ghost" size="sm" disabled={pending} onClick={() => act(() => skip({ n }))}>
           Skip
         </Button>
       </div>
@@ -744,7 +790,7 @@ function ItemPick({ offer, kit }: { offer: Item[]; kit: Kit }) {
           variant="secondary"
           size="option"
           disabled={pending || !canTake(kit, b)}
-          onClick={() => act(() => pick({ item: b }))}
+          onClick={() => act(() => pick({ item: b, n }))}
           className="h-auto min-h-14 flex-col items-start gap-0 px-4 py-2 text-left"
           data-item={b}
         >
@@ -773,7 +819,8 @@ function Tier({ tier }: { tier: 1 | 2 | 3 }) {
   );
 }
 
-function BagBar({ bag, me }: { bag: Item[]; me: Player }) {
+function BagBar({ n, me }: { n: number; me: Player }) {
+  const { bag } = me;
   const use = useMutation(api.cungeon.use);
   const [pending, act] = usePending();
   const usable = [...new Set(bag)].filter((i) => i === "potion" || i === "map");
@@ -786,7 +833,7 @@ function BagBar({ bag, me }: { bag: Item[]; me: Player }) {
           variant="secondary"
           className="rounded-full shadow-md"
           disabled={pending || (i === "potion" && me.hp >= me.maxHp)}
-          onClick={() => act(() => use({ item: i }).catch((e: unknown) => toast.error(caveError(e))))}
+          onClick={() => act(() => use({ item: i, n }))}
         >
           <BackpackIcon weight="fill" />
           {ITEMS[i].name}
@@ -797,7 +844,7 @@ function BagBar({ bag, me }: { bag: Item[]; me: Player }) {
   );
 }
 
-function Shop({ open, onClose, wares, me }: { open: boolean; onClose: () => void; wares: View["shop"]; me: Player }) {
+function Shop({ open, onClose, n, wares, me }: { open: boolean; onClose: () => void; n: number; wares: View["shop"]; me: Player }) {
   const buy = useMutation(api.cungeon.buy);
   const [pending, act] = usePending();
   const kit = kitOf(me);
@@ -809,7 +856,7 @@ function Shop({ open, onClose, wares, me }: { open: boolean; onClose: () => void
       <Group className="bg-muted/50">
         {wares.map((w) => {
           const bought = w.item !== "potion" && me.bought.includes(w.item);
-          const blocked = bought || me.gold < w.price || !canTake(kit, w.item);
+          const why = cantBuy(kit, w, me.gold, me.bought);
           return (
             <div key={w.item} className="flex min-h-16 items-center gap-3 px-3 py-2" data-ware={w.item}>
               <div className="min-w-0 flex-1">
@@ -818,12 +865,13 @@ function Shop({ open, onClose, wares, me }: { open: boolean; onClose: () => void
                   <Tier tier={ITEMS[w.item].tier} />
                 </p>
                 <p className="text-footnote text-muted-foreground">{ITEMS[w.item].does}</p>
+                {why && <p className="text-footnote">{why}</p>}
               </div>
               <Button
                 size="sm"
-                variant={blocked ? "secondary" : "default"}
-                disabled={pending || blocked}
-                onClick={() => act(() => buy({ item: w.item }).catch((e: unknown) => toast.error(caveError(e))))}
+                variant={why ? "secondary" : "default"}
+                disabled={pending || !!why}
+                onClick={() => act(() => buy({ item: w.item, n }))}
                 className="w-20 tabular-nums"
               >
                 {bought ? "Bought" : `${w.price}g`}
@@ -843,6 +891,7 @@ function CaveMenu({
   meId,
   byUser,
   nameOf,
+  seatOf,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
@@ -850,13 +899,13 @@ function CaveMenu({
   meId: Id<"users">;
   byUser: Map<Id<"users">, Crew[number]>;
   nameOf: (id: Id<"users">) => string;
+  seatOf: (id: Id<"users">) => string;
 }) {
   const quit = useMutation(api.cungeon.quit);
-  const mode = view.run.mode;
-  const on = view.run.state === "on";
+  const { mode, state, mod, floors, startedAt } = view.run;
   const me = view.players.find((p) => p.userId === meId)!;
   const ranked = [...view.players]
-    .filter((p) => !view.run.startedAt || p.at >= view.run.startedAt || p.userId === meId)
+    .filter((p) => !startedAt || p.at >= startedAt || p.userId === meId)
     .sort((a, b) => scoreOf(b, mode) - scoreOf(a, mode));
   const passives = [
     ...me.items,
@@ -865,114 +914,128 @@ function CaveMenu({
     ...(me.edge ? ["edge" as const] : []),
   ];
   return (
-    <Drawer open={open} onOpenChange={onOpenChange} direction="right">
-      <DrawerContent className="w-[86%] max-w-sm overflow-hidden" aria-describedby={undefined}>
-        <div className="flex h-full flex-col gap-6 overflow-y-auto overscroll-contain pl-4 pr-[max(1rem,var(--safe-right))] pb-[calc(var(--safe-bottom)+20px)] pt-[calc(var(--safe-top)+34px)]">
-          <DrawerHeader className="px-1 pb-0 text-left">
-            <DrawerTitle className="font-display text-title">Cungeon Drawler</DrawerTitle>
-          </DrawerHeader>
-          {view.run.state !== "camp" && (
-            <section aria-label="Run">
-              <SectionTitle className="pb-2">
-                {MODES[mode].name} · floor {view.floor.depth}
-                {view.run.floors ? ` of ${view.run.floors}` : ""}
-              </SectionTitle>
-              {view.run.mod && (
-                <p className="px-1 pb-2 text-callout">
-                  <span className="font-semibold">{MODS[view.run.mod].name}</span>: {MODS[view.run.mod].does.toLowerCase()}
-                </p>
-              )}
-              <Group className="bg-muted/50">
-                {ranked.map((p) => {
-                  const person = byUser.get(p.userId);
-                  return (
-                    <div key={p.userId} className="flex min-h-14 items-center gap-3 px-3 py-2" data-haul={p.userId}>
-                      <PlayerAvatar player={person} name={person?.name ?? "Player"} size={36} />
-                      <div className="min-w-0 flex-1">
-                        <p className={cn("truncate text-callout font-semibold", p.userId === meId && "text-primary")}>
-                          {person?.name ?? "Player"}
-                        </p>
-                        <p className="text-footnote text-muted-foreground">
-                          {p.down ? "Down · " : p.below ? "At the stairs · " : ""}
-                          {p.hp}/{p.maxHp} HP · {diceText(p.dice)} · {p.kills} {p.kills === 1 ? "kill" : "kills"}
-                        </p>
-                      </div>
-                      <span className="font-display text-heading tabular-nums">{scoreOf(p, mode)}</span>
-                    </div>
-                  );
-                })}
-              </Group>
-            </section>
-          )}
-          <section aria-label="Your kit">
-            <SectionTitle className="pb-2">Your kit</SectionTitle>
-            <Group className="bg-muted/50">
-              <div className="flex min-h-11 items-center justify-between px-3 py-2 text-callout">
-                <span>Dice</span>
-                <span className="font-display tabular-nums">{diceText(me.dice)}</span>
-              </div>
-              {passives.map((i, k) => (
-                <div key={`${i}-${k}`} className="flex min-h-11 flex-col justify-center px-3 py-2">
-                  <span className="text-callout font-semibold">
-                    {ITEMS[i].name}
-                    {i === "luck" && me.luck > 1 ? ` ×${me.luck}` : ""}
-                    {i === "greed" && me.greed > 1 ? ` ×${me.greed}` : ""}
-                    {i === "edge" && me.edge > 1 ? ` ×${me.edge}` : ""}
-                  </span>
-                  <span className="text-footnote text-muted-foreground">{ITEMS[i].does}</span>
-                </div>
+    <SideMenu
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Cungeon Drawler"
+      rules={CUNGEON_RULES}
+      share={{ path: PATH, text: "Cungeon Drawler on Group 53:" }}
+      scores={
+        state !== "camp" && (
+          <MenuSection title={`${MODES[mode].name} · floor ${view.floor.depth}${floors ? ` of ${floors}` : ""}`}>
+            <ol data-slot="card" className="divide-y divide-border overflow-hidden rounded-lg bg-muted/50" aria-label="Scores">
+              {ranked.map((p) => (
+                <Haul
+                  key={p.userId}
+                  p={p}
+                  person={byUser.get(p.userId)}
+                  isMe={p.userId === meId}
+                  score={scoreOf(p, mode)}
+                  color={seatOf(p.userId)}
+                />
               ))}
-              {me.bag.map((i, k) => (
-                <div key={`bag-${i}-${k}`} className="flex min-h-11 items-center gap-2 px-3 py-2 text-callout">
-                  <BackpackIcon weight="fill" className="text-muted-foreground" />
-                  {ITEMS[i].name}
-                </div>
-              ))}
-            </Group>
-          </section>
-          {view.runs.length > 0 && (
-            <section aria-label="Past runs">
-              <SectionTitle className="pb-2">Past runs</SectionTitle>
-              <Group className="bg-muted/50">
-                {view.runs.map((r) => (
-                  <div key={r.id} className="flex min-h-11 items-center justify-between gap-3 px-3 py-2 text-callout" data-past-run={r.id}>
-                    <span className="flex items-center gap-2">
-                      {MODE_ICON[r.mode]}
-                      {MODES[r.mode].name}
-                    </span>
-                    <span className="truncate text-footnote text-muted-foreground">
-                      {r.mode === "versus"
-                        ? r.winner
-                          ? `${nameOf(r.winner)} won`
-                          : "No winner"
-                        : r.won
-                          ? "Beat the wyrm"
-                          : `Fell on floor ${r.depth}`}
-                    </span>
-                  </div>
-                ))}
-              </Group>
-            </section>
-          )}
-          <Rules rules={CUNGEON_RULES} defaultOpen={false} />
-          {on && (
-            <div className="mt-auto">
-              <ConfirmButton
-                trigger={
-                  <Button variant="secondary" className="h-14 w-full rounded-lg">
-                    End the run
-                  </Button>
-                }
-                title="End this run for everyone?"
-                detail="Everyone goes back to camp and the run counts as finished where it is."
-                keep="Keep going"
-                confirm="End the run"
-                onConfirm={() => quit({ n: view.floor.n }).then(() => onOpenChange(false))}
-              />
+            </ol>
+          </MenuSection>
+        )
+      }
+      footer={
+        state === "on" && (
+          <ConfirmButton
+            trigger={
+              <Button variant="secondary" className="h-14 w-full rounded-lg text-destructive">
+                End the run
+              </Button>
+            }
+            title="End this run for everyone?"
+            detail="Everyone goes back to camp and the run counts as finished where it is."
+            keep="Keep going"
+            confirm="End the run"
+            onConfirm={() => quit({ n: view.floor.n }).then(() => onOpenChange(false))}
+          />
+        )
+      }
+    >
+      {mod && (
+        <MenuSection title={MODS[mod].name}>
+          <p className="px-1 text-callout">{MODS[mod].does}</p>
+        </MenuSection>
+      )}
+      <MenuSection title="Your kit">
+        <Group className="bg-muted/50">
+          <div className="flex min-h-11 items-center justify-between px-3 py-2 text-callout">
+            <span>Dice</span>
+            <span className="font-display tabular-nums">{diceText(me.dice)}</span>
+          </div>
+          {passives.map((i, k) => (
+            <div key={`${i}-${k}`} className="flex min-h-11 flex-col justify-center px-3 py-2">
+              <span className="text-callout font-semibold">
+                {ITEMS[i].name}
+                {i === "luck" && me.luck > 1 ? ` ×${me.luck}` : ""}
+                {i === "greed" && me.greed > 1 ? ` ×${me.greed}` : ""}
+                {i === "edge" && me.edge > 1 ? ` ×${me.edge}` : ""}
+              </span>
+              <span className="text-footnote text-muted-foreground">{ITEMS[i].does}</span>
             </div>
-          )}
-        </div>
-      </DrawerContent>
-    </Drawer>
+          ))}
+          {me.bag.map((i, k) => (
+            <div key={`bag-${i}-${k}`} className="flex min-h-11 items-center gap-2 px-3 py-2 text-callout">
+              <BackpackIcon weight="fill" className="text-muted-foreground" />
+              {ITEMS[i].name}
+            </div>
+          ))}
+        </Group>
+      </MenuSection>
+      <MenuLog
+        title="Past runs"
+        lines={view.runs.map((r) => ({
+          key: r.id,
+          icon: MODE_ICON[r.mode],
+          text: MODES[r.mode].name,
+          aside:
+            r.mode === "versus"
+              ? r.winner
+                ? `${r.winner === meId ? "You" : nameOf(r.winner)} won`
+                : "No winner"
+              : r.won
+                ? "Beat the wyrm"
+                : `Fell on floor ${r.depth}`,
+        }))}
+      />
+    </SideMenu>
+  );
+}
+
+function Haul({
+  p,
+  person,
+  isMe,
+  score,
+  color,
+}: {
+  p: Player;
+  person: Crew[number] | undefined;
+  isMe: boolean;
+  score: number;
+  color: string;
+}) {
+  const { online } = useHere(p.userId);
+  const name = person?.name ?? "Player";
+  return (
+    <li className="flex min-h-14 items-center gap-3 px-3 py-2" data-haul={p.userId}>
+      <PlayerAvatar player={person} name={name} size={36} online={online} dotRing="card" />
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-1.5 font-semibold">
+          <SeatDot color={color} />
+          <span className="truncate">{isMe ? "You" : name}</span>
+        </span>
+        <span className="block text-footnote text-muted-foreground tabular-nums">
+          {p.down ? "Down · " : p.below ? "At the stairs · " : ""}
+          {p.hp}/{p.maxHp} HP · {diceText(p.dice)} · {plural(p.kills, "kill")}
+        </span>
+      </span>
+      <span className="shrink-0 font-display text-heading tabular-nums" aria-label={`${score} gold`}>
+        {score}
+      </span>
+    </li>
   );
 }

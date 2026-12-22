@@ -48,7 +48,9 @@ import { clock, opLine, short } from "../../../convex/crunch/text";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { DockNote, GameFrame, InMenu } from "@/components/game/GameFrame";
 import { usePhoneLandscape } from "@/components/game/landscape";
-import { ResignButton, Result } from "@/components/match";
+import { MenuLog, Scores } from "@/components/game/MenuParts";
+import { MenuResign } from "@/components/GameMenu";
+import { Result } from "@/components/match";
 import { SectionTitle } from "@/components/parts";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { Button } from "@/components/ui/button";
@@ -134,6 +136,8 @@ export default function CrunchGame({ match, meId }: { match: MatchView; meId: Id
     const live = state.over ? null : i === seat ? desk : (view?.others[i] ?? null);
     return state.players[i].score + (live?.made ?? 0);
   };
+  const liveOf = (i: number): Watched | null => (i === seat ? (desk ? watched(desk) : null) : (view?.others[i] ?? null));
+  const rateNow = (i: number) => liveOf(i)?.rate ?? state.players[i].rate;
   useEffect(() => {
     if (!going) return;
     const timer = setInterval(() => tick.current(), RUN_TICK_MS);
@@ -173,8 +177,8 @@ export default function CrunchGame({ match, meId }: { match: MatchView; meId: Id
         }}
       />
     );
-  else if (!me) dock = <DockNote className={DOCK_HEIGHT}>Watching</DockNote>;
-  else if (me.out) dock = <DockNote className={DOCK_HEIGHT}>You&rsquo;re out of this one</DockNote>;
+  else if (!me) dock = <DockNote className={DOCK_HEIGHT}>You&rsquo;re watching.</DockNote>;
+  else if (me.out) dock = <DockNote className={DOCK_HEIGHT}>You&rsquo;re out. Stick around to see who wins.</DockNote>;
   else dock = <Waiting match={match} state={state} seat={seat} />;
 
   return (
@@ -242,23 +246,43 @@ export default function CrunchGame({ match, meId }: { match: MatchView; meId: Id
       {playing && (
         <OpsSheet open={ops} onClose={() => setOps(false)} match={match} state={state} seat={seat} desk={desk} linesOf={linesOf} go={go} />
       )}
-      <InMenu>
+      <InMenu part="scores">
         <WhileOpen then={stop} />
-        <Log match={match} state={state} name={name} />
+        <Scores
+          match={match}
+          meId={meId}
+          lines={ranked(state, linesOf).map((i) => ({
+            seat: i,
+            score: short(linesOf(i)),
+            label: `${short(linesOf(i))} lines`,
+            detail: `${short(rateNow(i))}/min`,
+            out: state.players[i].out,
+          }))}
+        />
       </InMenu>
+      <InMenu>
+        <Sprints match={match} state={state} seat={seat} name={name} />
+      </InMenu>
+      {me && !me.out && match.status === "active" && (
+        <InMenu part="footer">
+          <MenuResign match={match} detail="You'll drop to last and the sprints go on without you." />
+        </InMenu>
+      )}
       <PlayerSheet
         seat={player}
         onClose={() => setPlayer(null)}
         match={match}
         state={state}
         me={seat}
-        view={view}
-        desk={desk}
+        live={player === null ? null : liveOf(player)}
         linesOf={linesOf}
       />
     </GameFrame>
   );
 }
+
+const ranked = (state: CrunchState, linesOf: (seat: number) => number) =>
+  state.players.map((_, i) => i).sort((a, b) => linesOf(b) - linesOf(a) || a - b);
 
 function WhileOpen({ then }: { then: () => void }) {
   useEffect(then, [then]);
@@ -317,7 +341,7 @@ function Players({
   linesOf: (seat: number) => number;
   onPlayer: (seat: number) => void;
 }) {
-  const order = state.players.map((_, i) => i).sort((a, b) => linesOf(b) - linesOf(a) || a - b);
+  const order = ranked(state, linesOf);
   return (
     <div className="-mx-3 flex shrink-0 justify-center gap-1 overflow-x-auto px-3 py-1" aria-label="Players">
       {order.map((i) => {
@@ -824,44 +848,30 @@ function Report({ state, seat, name }: { state: CrunchState; seat: number; name:
   );
 }
 
-function Log({ match, state, name }: { match: MatchView; state: CrunchState; name: (seat: number) => string }) {
-  if (!state.history.length) return null;
-  return (
-    <section aria-label="Sprints so far" className="flex flex-col gap-4">
-      {[...state.history].reverse().map((round, k) => {
-        const n = state.history.length - k;
-        return (
-          <div key={n} className="flex flex-col gap-2" data-log-sprint={n}>
-            <SectionTitle>{`Sprint ${n}`}</SectionTitle>
-            <ul className="flex flex-col gap-1.5 text-callout">
-              {round.made.map((made, i) =>
-                match.players[i] ? (
-                  <li key={i} className="flex items-center gap-2 rounded-md bg-muted/50 px-2 py-1.5">
-                    <PlayerAvatar player={match.players[i]} size={20} seat={seatColor(match.players[i])} />
-                    <span className="min-w-0 flex-1 truncate">{match.players[i].name}</span>
-                    <span className="font-display tabular-nums">{`+${short(made)}`}</span>
-                  </li>
-                ) : null,
-              )}
-            </ul>
-            {(round.ops.length > 0 || !!round.covered?.length) && (
-              <ul className="flex flex-col gap-1.5 text-callout">
-                {round.covered?.map((i) => (
-                  <li key={`c${i}`} className="rounded-md bg-muted/50 px-3 py-2">{`The intern shipped it for ${name(i)}`}</li>
-                ))}
-                {round.ops.map((o, i) => (
-                  <li key={i} className="flex items-center gap-2 rounded-md bg-muted/50 px-3 py-2">
-                    <OpIcon op={o.op} className={o.blocked ? "text-muted-foreground" : "text-[var(--tile-hit)]"} />
-                    {cap(opLine(o, name))}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        );
-      })}
-    </section>
-  );
+function Sprints({ match, state, seat, name }: { match: MatchView; state: CrunchState; seat: number; name: (seat: number) => string }) {
+  const newestFirst = state.history.map((round, i) => ({ round, n: i + 1 })).reverse();
+  const lines = newestFirst.flatMap(({ round, n }) => [
+    {
+      key: `${n}`,
+      text: (
+        <>
+          <span className="block font-semibold">{`Sprint ${n}`}</span>
+          <span className="block text-footnote text-muted-foreground tabular-nums">
+            {round.made
+              .flatMap((made, i) => (match.players[i] ? [`${i === seat ? "You" : match.players[i].name} +${short(made)}`] : []))
+              .join(" · ")}
+          </span>
+        </>
+      ),
+    },
+    ...(round.covered ?? []).map((i) => ({ key: `${n}:covered:${i}`, text: `The intern shipped it for ${name(i)}` })),
+    ...round.ops.map((o, i) => ({
+      key: `${n}:${i}`,
+      text: cap(opLine(o, name)),
+      icon: <OpIcon op={o.op} className={o.blocked ? "text-muted-foreground" : "text-[var(--tile-hit)]"} />,
+    })),
+  ]);
+  return <MenuLog title="Sprints so far" lines={lines} />;
 }
 
 function PlayerSheet({
@@ -870,8 +880,7 @@ function PlayerSheet({
   match,
   state,
   me,
-  view,
-  desk,
+  live,
   linesOf,
 }: {
   seat: number | null;
@@ -879,13 +888,11 @@ function PlayerSheet({
   match: MatchView;
   state: CrunchState;
   me: number;
-  view: View | null | undefined;
-  desk: Desk | null;
+  live: Watched | null;
   linesOf: (seat: number) => number;
 }) {
   const p = seat === null ? null : state.players[seat];
   const pl = seat === null ? null : match.players[seat];
-  const live: Watched | null = seat === null ? null : seat === me ? (desk ? watched(desk) : null) : (view?.others[seat] ?? null);
   const gens = live?.gens ?? p?.gens ?? [];
   const rate = live?.rate ?? p?.rate ?? 0;
   return (
@@ -913,9 +920,6 @@ function PlayerSheet({
               ) : null,
             )}
           </ul>
-          {seat === me && match.status === "active" && !p.out && (
-            <ResignButton match={match} detail="You'll drop to last and the sprints go on without you." className="w-full" size="lg" />
-          )}
         </>
       )}
     </Sheet>

@@ -21,6 +21,7 @@ import {
   buildFloor,
   campSpots,
   canTake,
+  cantBuy,
   chestGold,
   clash,
   duel,
@@ -172,9 +173,12 @@ async function event(
   await ctx.db.insert("cungeonEvents", { floorId: p.floorId, userId: p.userId, x: e.x ?? p.x, y: e.y ?? p.y, ...e });
 }
 
-async function me(ctx: MutationCtx) {
+const onFloor = { n: v.optional(v.number()) };
+
+async function me(ctx: MutationCtx, seen?: number) {
   const userId = await requireUser(ctx);
   const floor = await ensureHub(ctx);
+  if (seen !== undefined && seen !== floor.n) return fail("You're on a new floor now.");
   const p = await ctx.db
     .query("cungeonPlayers")
     .withIndex("by_user", (q) => q.eq("userId", userId))
@@ -718,9 +722,9 @@ async function mug(
 }
 
 export const move = mutation({
-  args: { x: v.number(), y: v.number() },
-  handler: async (ctx, { x, y }) => {
-    const { floor, p, f, on } = await me(ctx);
+  args: { x: v.number(), y: v.number(), ...onFloor },
+  handler: async (ctx, { x, y, n }) => {
+    const { floor, p, f, on } = await me(ctx, n);
     if (p.down) return fail("You're down. A teammate has to pick you up.");
     if (p.below) return fail("You're at the bottom of the stairs. The others are coming.");
     if (p.fighting && (await ctx.db.get(p.fighting))) return fail("Fight it or run.");
@@ -838,9 +842,9 @@ export const move = mutation({
 });
 
 export const fight = mutation({
-  args: {},
-  handler: async (ctx) => {
-    const { floor, p, f } = await me(ctx);
+  args: onFloor,
+  handler: async (ctx, { n }) => {
+    const { floor, p, f } = await me(ctx, n);
     const foe = p.fighting ? await ctx.db.get(p.fighting) : null;
     if (!foe) {
       if (p.fighting) await ctx.db.patch(p._id, { fighting: undefined, back: undefined });
@@ -901,9 +905,9 @@ export const fight = mutation({
 });
 
 export const run = mutation({
-  args: {},
-  handler: async (ctx) => {
-    const { floor, p, f } = await me(ctx);
+  args: onFloor,
+  handler: async (ctx, { n }) => {
+    const { floor, p, f } = await me(ctx, n);
     if (!p.fighting) return { escaped: true, roll: 0 };
     const foe = await ctx.db.get(p.fighting);
     const kit = kitOf(p);
@@ -952,9 +956,9 @@ async function lit(ctx: MutationCtx, p: Doc<"cungeonPlayers">, item: string) {
 }
 
 export const pick = mutation({
-  args: { item: v.optional(v.string()), boon: v.optional(v.string()) },
+  args: { item: v.optional(v.string()), boon: v.optional(v.string()), ...onFloor },
   handler: async (ctx, args) => {
-    const { p } = await me(ctx);
+    const { p } = await me(ctx, args.n);
     const item = args.item ?? args.boon ?? "";
     if (!p.offer?.includes(item) || !isItem(item)) return;
     const kit = kitOf(p);
@@ -965,30 +969,28 @@ export const pick = mutation({
 });
 
 export const skip = mutation({
-  args: {},
-  handler: async (ctx) => {
-    const { p } = await me(ctx);
+  args: onFloor,
+  handler: async (ctx, { n }) => {
+    const { p } = await me(ctx, n);
     if (p.offer?.length) await ctx.db.patch(p._id, { offer: undefined, at: Date.now() });
   },
 });
 
 export const buy = mutation({
-  args: { item: v.string() },
-  handler: async (ctx, { item }) => {
-    const { floor, p, f, on } = await me(ctx);
+  args: { item: v.string(), ...onFloor },
+  handler: async (ctx, { item, n }) => {
+    const { floor, p, f, on } = await me(ctx, n);
     if (!on || !isItem(item)) return fail("The merchant's packed up.");
     if (!adjacent(p, f.merchant)) return fail("Walk up to the merchant first.");
     const ware = stockOf(floor.seed, f.depth).find((w) => w.item === item);
     if (!ware) return fail("The merchant doesn't have that.");
-    const once = item !== "potion";
-    if (once && p.bought?.includes(item)) return fail("You already bought that here. The merchant restocks next floor.");
-    if (p.gold < ware.price) return fail(`That's ${ware.price} gold. You have ${p.gold}.`);
     const kit = kitOf(p);
-    if (!canTake(kit, item)) return fail(ITEMS[item].bag ? "Your bag is full." : "You can't use another one.");
+    const why = cantBuy(kit, ware, p.gold, p.bought ?? []);
+    if (why) return fail(why);
     await ctx.db.patch(p._id, {
       ...applyItem(kit, item),
       gold: p.gold - ware.price,
-      bought: once ? [...(p.bought ?? []), item] : p.bought,
+      bought: item === "potion" ? p.bought : [...(p.bought ?? []), item],
       at: Date.now(),
       ...(await lit(ctx, p, item)),
     });
@@ -1000,9 +1002,9 @@ export const buy = mutation({
 });
 
 export const use = mutation({
-  args: { item: v.string() },
-  handler: async (ctx, { item }) => {
-    const { floor, p, f } = await me(ctx);
+  args: { item: v.string(), ...onFloor },
+  handler: async (ctx, { item, n }) => {
+    const { floor, p, f } = await me(ctx, n);
     const kit = kitOf(p);
     if (!isItem(item) || !kit.bag.includes(item)) return fail("You don't have that.");
     if (p.down) return fail("You're down.");

@@ -31,6 +31,9 @@ const TORCH_POWER = 7;
 const TORCH_SHARE = 4;
 const SHAFT_LIGHTS = 3;
 const FRAME_MS = 1000 / 30 - 2;
+const IDLE_FRAME_MS = 1000 / 15 - 2;
+const LIVELY_FRAMES = 60;
+const AT_REST = 0.0005;
 const MARGIN = 2;
 const DRIPS = 40;
 const ENEMY_HEIGHT: Record<EnemyKind, number> = {
@@ -347,6 +350,8 @@ export class CungeonScene {
   private torches: THREE.PointLight[] = [];
   private warming = false;
   private drawnAt = 0;
+  draws = 0;
+  private lively = LIVELY_FRAMES;
   private sunSpots: THREE.SpotLight[] = [];
   private shaftSpots: THREE.Vector3[] = [];
   private walkers = new Map<string, Walker>();
@@ -425,6 +430,7 @@ export class CungeonScene {
     window.addEventListener("pointerup", this.onUp);
     window.addEventListener("pointercancel", this.onUp);
     canvas.addEventListener("wheel", this.onWheel, { passive: false });
+    canvas.addEventListener("webglcontextrestored", this.stir);
     document.addEventListener("visibilitychange", this.onVisible);
   }
 
@@ -452,7 +458,12 @@ export class CungeonScene {
     this.frameCamera();
   }
 
+  private stir = () => {
+    this.lively = LIVELY_FRAMES;
+  };
+
   private frameCamera() {
+    this.stir();
     const aspect = this.lowW / this.lowH;
     const across = TILES_ACROSS / this.zoom;
     const halfW = aspect < 1 ? across / 2 : (across / 2) * Math.min(aspect, 1.8);
@@ -1222,6 +1233,7 @@ export class CungeonScene {
   sync(data: SceneData) {
     const f = this.floor;
     if (!f) return;
+    this.stir();
     const seen = new Set(data.seen);
     for (let r = 0; r < 16; r++) {
       const was = this.seen.has(r);
@@ -1713,6 +1725,7 @@ export class CungeonScene {
   }
 
   burst(kind: Burst, x: number, y: number) {
+    this.stir();
     const tint = { hit: THINGS.eye, poof: THINGS.poof, gold: THINGS.gold, heal: this.style.glow, down: THINGS.eye }[kind];
     const n = kind === "gold" ? 24 : 18;
     const pos = new Float32Array(n * 3);
@@ -1746,6 +1759,7 @@ export class CungeonScene {
   }
 
   private marker(x: number, y: number) {
+    this.stir();
     const mesh = new THREE.Mesh(
       new THREE.RingGeometry(0.28, 0.36, 28),
       new THREE.MeshBasicMaterial({
@@ -1831,6 +1845,7 @@ export class CungeonScene {
   private onVisible = () => {
     if (document.hidden) cancelAnimationFrame(this.frame);
     else if (!this.warming) {
+      this.stir();
       this.clock.getDelta();
       this.loop();
     }
@@ -1838,6 +1853,13 @@ export class CungeonScene {
 
   recenter() {
     this.pan.set(0, 0, 0);
+  }
+
+  get resting() {
+    const mine = this.me ? this.walkers.get(this.me) : null;
+    if (!mine || this.warming) return false;
+    for (const w of this.walkers.values()) if (w.queue.length) return false;
+    return this.focus.equals(this.goalFor(mine));
   }
 
   get panned() {
@@ -1857,9 +1879,13 @@ export class CungeonScene {
     this.followMe(real);
     const target = this.viewTarget();
     const at = this.toView(target);
-    if (now - this.drawnAt >= FRAME_MS || this.offGrid(at)) {
+    const idle = this.lively === 0 && this.resting;
+    const every = !idle ? FRAME_MS : this.opts.reduced ? Infinity : IDLE_FRAME_MS;
+    if (now - this.drawnAt >= every || this.offGrid(at)) {
+      this.lively = Math.max(0, this.lively - 1);
       const since = Math.min(0.5, (now - this.drawnAt) / 1000);
       this.drawnAt = now;
+      this.draws++;
       this.step(Math.min(0.05, since), this.clock.elapsedTime, since);
       this.aimSunSpots(target);
       this.snapCamera(at, target);
@@ -1868,17 +1894,22 @@ export class CungeonScene {
       this.renderer.render(this.scene, this.camera);
       this.renderer.setRenderTarget(null);
       this.renderer.render(this.post, this.postCam);
-    }
+    } else if (idle) return;
     this.slide(at);
     this.placeLabels();
   };
+
+  private goalFor(mine: Walker) {
+    return new THREE.Vector3(mine.pos.x, 0, mine.pos.y).add(this.pan);
+  }
 
   private followMe(real: number) {
     const mine = this.me ? this.walkers.get(this.me) : null;
     if (!mine) return;
     if (mine.queue.length && performance.now() - this.panAt > 300) this.pan.multiplyScalar(Math.max(0, 1 - real * 4));
-    const goal = new THREE.Vector3(mine.pos.x, 0, mine.pos.y).add(this.pan);
-    this.focus.lerp(goal, 1 - Math.exp(-real * 6));
+    const goal = this.goalFor(mine);
+    if (this.focus.distanceTo(goal) < AT_REST) this.focus.copy(goal);
+    else this.focus.lerp(goal, 1 - Math.exp(-real * 6));
   }
 
   private viewTarget() {
@@ -2172,6 +2203,7 @@ export class CungeonScene {
     window.removeEventListener("pointerup", this.onUp);
     window.removeEventListener("pointercancel", this.onUp);
     this.canvas.removeEventListener("wheel", this.onWheel);
+    this.canvas.removeEventListener("webglcontextrestored", this.stir);
     document.removeEventListener("visibilitychange", this.onVisible);
     this.scene.traverse((o) => {
       if (o instanceof THREE.Mesh || o instanceof THREE.Points) o.geometry.dispose();

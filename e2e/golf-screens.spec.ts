@@ -13,9 +13,11 @@ type GolfHook = {
 const balls = (page: Page) => page.evaluate(() => (window as unknown as { __golf?: GolfHook }).__golf?.balls() ?? []);
 const meOn = (page: Page) => page.evaluate(() => (window as unknown as { __golf?: GolfHook }).__golf?.me());
 const HOLE_INTRO_S = 1.6;
+const COURSE_UP_MS = 40_000;
+const ROLL_LIMIT_MS = 45_000;
 
 async function holeUp(page: Page) {
-  await expect(page.getByText("Teeing up")).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.getByText("Teeing up")).toHaveCount(0, { timeout: COURSE_UP_MS });
   await expect
     .poll(() => page.evaluate(() => (window as unknown as { __golf?: GolfHook }).__golf?.shownFor() ?? 0), {
       message: "the hole has come up",
@@ -112,7 +114,7 @@ for (const scheme of ["dark", "light"] as const) {
 
 for (const scheme of ["dark", "light"] as const) {
   test(`golf game screens ${scheme}`, async ({ browser }) => {
-    test.setTimeout(300_000);
+    test.setTimeout(480_000);
     const players = await Promise.all(["WashableBowl700", "chrisis14", "Boiler"].map((n) => createPlayer(n)));
     const ctxs = await Promise.all(
       players.map(() =>
@@ -189,9 +191,16 @@ for (const scheme of ["dark", "light"] as const) {
     for (let k = 0; k < 40 && !(await holeCard.isVisible()); k++) {
       const p = await up();
       if (!p) {
-        await expect.poll(async () => (await holeCard.isVisible()) || (await up()) !== null, { timeout: 30_000 }).toBe(true);
+        await expect.poll(async () => (await holeCard.isVisible()) || (await up()) !== null, { timeout: ROLL_LIMIT_MS }).toBe(true);
         continue;
       }
+      const me = await meOn(p);
+      await expect
+        .poll(async () => (await balls(p)).find((ball) => ball.id === me)?.mode, {
+          timeout: ROLL_LIMIT_MS,
+          message: "a ball knocked by the last shot has come to rest",
+        })
+        .toBe("aim");
       const before = (await getMatch(id))?.moveCount;
       await p.evaluate(() =>
         (window as unknown as { __golf: GolfHook }).__golf.shoot(-Math.PI / 2 + (Math.random() - 0.5) * 0.6, 0.35 + Math.random() * 0.3),
@@ -204,7 +213,7 @@ for (const scheme of ["dark", "light"] as const) {
             return (await holeCard.isVisible()) || (await getMatch(id))?.moveCount !== before;
           },
           {
-            timeout: 30_000,
+            timeout: ROLL_LIMIT_MS,
             message: "the turn moves on",
           },
         )

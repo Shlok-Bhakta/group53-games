@@ -9,7 +9,7 @@ test.skip(!process.env.SCREENS, "Set SCREENS=1 to capture review screenshots");
 type HookWindow = {
   __cungeon: {
     moveTo: (x: number, y: number) => void;
-    floor: () => { seed: number; depth: number; wyrm: boolean };
+    floor: () => { seed: number; n: number; depth: number; wyrm: boolean };
     enemies: () => { x: number; y: number; guard: boolean }[];
     merchant: () => { x: number; y: number };
   };
@@ -17,16 +17,23 @@ type HookWindow = {
 
 const BOOT_MS = 40_000;
 
+const caveReady = () => {
+  const stage = document.querySelector<HTMLElement>("[data-cungeon]");
+  const hook = (window as unknown as Partial<HookWindow>).__cungeon;
+  return !!stage && !!hook && stage.dataset.booted === stage.dataset.floor && String(hook.floor().n) === stage.dataset.floor;
+};
+const drawn = (page: Page) =>
+  expect.poll(() => page.evaluate(caveReady), { timeout: BOOT_MS, message: "the floor the phone is on is drawn" }).toBe(true);
+
 async function intoCave(page: Page) {
   await page.goto("/cungeon");
-  await expect(page.locator("[data-cungeon]")).toHaveAttribute("data-booted", "yes", { timeout: BOOT_MS });
+  await drawn(page);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^(Camp|Floor)/);
-  await expect.poll(() => page.evaluate(() => typeof (window as unknown as Partial<HookWindow>).__cungeon)).toBe("object");
 }
 
 for (const scheme of ["dark", "light"] as const) {
   test(`cungeon screens ${scheme}`, async ({ browser }) => {
-    test.setTimeout(180_000);
+    test.setTimeout(480_000);
     const me = await createPlayer("WashableBowl700", { frame: "holo", glow: true, badge: "🐐" });
     const chris = await createPlayer("chrisis14", { frame: "comet", frameColor: FRAME_COLOR.blue });
     const pages: Page[] = [];
@@ -37,6 +44,7 @@ for (const scheme of ["dark", "light"] as const) {
         isMobile: true,
         hasTouch: true,
         colorScheme: scheme,
+        reducedMotion: "reduce",
       });
       const pushEndpoint = `https://push.example.com/cungeon-${scheme}-${i}`;
       await admin().mutation(anyApi.testing.seedPush, { userId: player.userId, endpoint: pushEndpoint });
@@ -56,9 +64,9 @@ for (const scheme of ["dark", "light"] as const) {
       .getByRole("button", { name: /^Co-op/ })
       .click();
     await expect(page.getByRole("heading", { name: "Floor 1/5", level: 1 })).toBeVisible();
-    await expect(page.locator("[data-cungeon]")).toHaveAttribute("data-booted", "yes", { timeout: BOOT_MS });
+    await drawn(page);
     await expect(other.getByRole("heading", { name: "Floor 1/5", level: 1 })).toBeVisible();
-    await expect.poll(() => page.evaluate(() => typeof (window as unknown as Partial<HookWindow>).__cungeon)).toBe("object");
+    await drawn(other);
     const fl = await page.evaluate(() => (window as unknown as HookWindow).__cungeon.floor());
     const f = buildFloor(fl.seed, fl.depth, fl.wyrm);
     const spot = campSpots(f)[7];

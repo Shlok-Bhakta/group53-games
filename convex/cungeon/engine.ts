@@ -573,6 +573,13 @@ export function stockOf(seed: number, depth: number): Ware[] {
   return wares.map((item) => ({ item, price: priceOf(item, depth) }));
 }
 
+export function cantBuy(kit: Kit, { item, price }: Ware, gold: number, bought: readonly string[]) {
+  if (item !== "potion" && bought.includes(item)) return "You already bought that here. The merchant restocks next floor.";
+  if (gold < price) return `That's ${price} gold. You have ${gold}.`;
+  if (!canTake(kit, item)) return ITEMS[item].bag ? "Your bag is full." : "You can't use another one.";
+  return null;
+}
+
 export function rollDice(rng: Rng, dice: readonly number[], luck = 0) {
   let rerolls = luck;
   return dice.map((sides) => {

@@ -49,6 +49,9 @@ const EASE_S = 0.14;
 const EASE_FAR_S = 0.28;
 const FAR = 4;
 const SLOW_MS = 1200;
+const CALM_FRAME_MS = 1000 / 30 - 2;
+const CALM_AFTER_S = 2;
+const CAMERA_STILL_PX = 0.05;
 export type History = { start: Packed; cmds: Cmd[] };
 const ACTS = new Set<Cmd["kind"]>(["shot", "use", "fire", "hop", "brake", "reset", "end"]);
 const LEAD = Math.round(TPS * 0.6);
@@ -133,6 +136,10 @@ export function useGolfLoop(props: LoopProps) {
     let rpFor = "";
     let resumedAt = performance.now();
     let lastSeen = 0;
+    let busyAt = 0;
+    let drawnAt = 0;
+    let draws = 0;
+    let shown = { x: 0, y: 0, s: 0, ox: 0, oy: 0, w: 0, h: 0 };
     const smoked = new Map<string, number>();
     const n = net.current;
 
@@ -611,26 +618,40 @@ export function useGolfLoop(props: LoopProps) {
         o.below = near % 2 === 1;
       });
       const tg = targetRef.current;
-      drawFrame(ctx, {
-        c: COURSE,
-        sim: me,
-        cam: shook,
-        juice: juice.current,
-        dpr: cv.current!.width / Math.max(1, bx.w),
-        t,
-        trail: trail.current,
-        ball: at,
-        trailAlpha: rp ? 1 : me.mode === "roll" ? 1 : Math.max(0, 1 - (t - stoppedAt) / 0.4),
-        fx: fx.current,
-        hits: hits.current,
-        aim: rp ? null : aim.current && me.t < me.blindUntil ? { ...aim.current, line: [] } : aim.current,
-        air: { missiles: s.missiles, storms: s.storms },
-        target: tg && ITEMS[tg.kind].aim ? targetShape(tg.kind, me, targetAt.current) : null,
-        inset: { top: bx.top, bottom: bx.bottom, left: bx.left, right: bx.right },
-        others,
-        myColor: lead ? ballColor(lead) : undefined,
-        flagOut: flagOut.current,
-      });
+      const { width: w, height: h } = ctx.canvas;
+      const now = { ...shook, w, h };
+      const reframed =
+        w !== shown.w ||
+        h !== shown.h ||
+        Math.max(Math.abs(now.x - shown.x), Math.abs(now.y - shown.y), Math.abs(now.s - shown.s)) * now.s > CAMERA_STILL_PX ||
+        Math.max(Math.abs(now.ox - shown.ox), Math.abs(now.oy - shown.oy)) > CAMERA_STILL_PX;
+      const moving = !quiet(s, COURSE) || n.off.size > 0 || fx.current.length > 0 || COURSE.movers.length > 0;
+      if (rp || moving || reframed || aim.current || tg) busyAt = t;
+      if (t - busyAt < CALM_AFTER_S || nowMs - drawnAt >= CALM_FRAME_MS) {
+        drawnAt = nowMs;
+        shown = now;
+        draws++;
+        drawFrame(ctx, {
+          c: COURSE,
+          sim: me,
+          cam: shook,
+          juice: juice.current,
+          dpr: w / Math.max(1, bx.w),
+          t,
+          trail: trail.current,
+          ball: at,
+          trailAlpha: rp ? 1 : me.mode === "roll" ? 1 : Math.max(0, 1 - (t - stoppedAt) / 0.4),
+          fx: fx.current,
+          hits: hits.current,
+          aim: rp ? null : aim.current && me.t < me.blindUntil ? { ...aim.current, line: [] } : aim.current,
+          air: { missiles: s.missiles, storms: s.storms },
+          target: tg && ITEMS[tg.kind].aim ? targetShape(tg.kind, me, targetAt.current) : null,
+          inset: { top: bx.top, bottom: bx.bottom, left: bx.left, right: bx.right },
+          others,
+          myColor: lead ? ballColor(lead) : undefined,
+          flagOut: flagOut.current,
+        });
+      }
 
       if (blind.current)
         blind.current.style.opacity = String(Math.max(0, Math.min(1, (me.blindUntil - me.t) / 1.2)) * (me.blindUntil > 1e8 ? 0.35 : 0.92));
@@ -646,9 +667,9 @@ export function useGolfLoop(props: LoopProps) {
       const wind = mine ? activeWind(mine, COURSE) : (COURSE.wind ?? null);
       const slow = n.pending.some((p) => !p.acked && nowMs - (p.at ?? nowMs) > SLOW_MS);
       const mode = mine ? mine.mode : null;
-      const h = `${mode}|${mine?.bag.join()}|${mine?.armed}|${mine?.shot}|${mine?.holes}|${mine?.strokes}|${status}|${shootable}|${slow}|${focus?.id}|${can.join()}|${endTurn}|${wind?.dir.x},${wind?.dir.y},${wind?.strength}|${era}`;
-      if (h !== lastHud) {
-        lastHud = h;
+      const hudNow = `${mode}|${mine?.bag.join()}|${mine?.armed}|${mine?.shot}|${mine?.holes}|${mine?.strokes}|${status}|${shootable}|${slow}|${focus?.id}|${can.join()}|${endTurn}|${wind?.dir.x},${wind?.dir.y},${wind?.strength}|${era}`;
+      if (hudNow !== lastHud) {
+        lastHud = hudNow;
         setHud({
           ready: true,
           mode,
@@ -674,6 +695,7 @@ export function useGolfLoop(props: LoopProps) {
       tick: () => n.state?.tick ?? -1,
       replaying: () => rp !== null,
       shownFor: () => t,
+      draws: () => draws,
       camera: () => ({ ...cam.current }),
       me: () => meRef.current,
       from: () => fromRef.current,

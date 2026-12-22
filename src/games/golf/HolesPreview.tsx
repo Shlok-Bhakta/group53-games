@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useMemo, useState } from "react";
+import { memo, useEffect, useEffectEvent, useMemo, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { DiceFiveIcon } from "@phosphor-icons/react";
 import { api } from "../../../convex/_generated/api";
@@ -108,7 +108,11 @@ export function GolfHoles({
   );
 }
 
-function Thumb({ c, big = false }: { c: Course; big?: boolean }) {
+type ThumbProps = { c: Course; big?: boolean };
+const sameHole = (a: Course, b: Course) => a.id === b.id && JSON.stringify(a.boxes) === JSON.stringify(b.boxes);
+const sameThumb = (a: ThumbProps, b: ThumbProps) => a.big === b.big && sameHole(a.c, b.c);
+
+const Thumb = memo(function Thumb({ c, big = false }: ThumbProps) {
   const src = useMemo(() => {
     refreshTheme();
     return still(c, big ? 720 : 300).toDataURL("image/png");
@@ -125,4 +129,4 @@ function Thumb({ c, big = false }: { c: Course; big?: boolean }) {
       }
     />
   );
-}
+}, sameThumb);
