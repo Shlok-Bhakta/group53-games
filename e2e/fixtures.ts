@@ -33,13 +33,15 @@ const neverSent = (e: unknown) => {
   return failedToFetch(e) && (code === "ECONNREFUSED" || code === "UND_ERR_CONNECT_TIMEOUT");
 };
 
-async function retrying<T>(call: () => Promise<T>, again: (e: unknown) => boolean): Promise<T> {
+const neverCommitted = (e: unknown) => neverSent(e) || (e instanceof Error && e.message.includes("OptimisticConcurrencyControlFailure"));
+
+async function retrying<T>(call: () => Promise<T>, again: (e: unknown) => boolean, tries = 4): Promise<T> {
   try {
     return await call();
   } catch (e) {
-    if (!again(e)) throw e;
+    if (tries <= 1 || !again(e)) throw e;
     await new Promise((r) => setTimeout(r, 200));
-    return await call();
+    return retrying(call, again, tries - 1);
   }
 }
 
@@ -60,7 +62,7 @@ export function admin(): Admin {
   (http as unknown as { setAdminAuth: (k: string) => void }).setAdminAuth(adminKey);
   const client: Admin = {
     query: (fn, args) => retrying(() => http.query(byName<"query", typeof fn>(fn), args ?? {}), readAgain),
-    mutation: (fn, args) => retrying(() => http.mutation(byName<"mutation", typeof fn>(fn), args ?? {}), neverSent),
+    mutation: (fn, args) => retrying(() => http.mutation(byName<"mutation", typeof fn>(fn), args ?? {}), neverCommitted),
     action: (fn, args) => retrying(() => http.action(byName<"action", typeof fn>(fn), args ?? {}), neverSent),
   };
   cached = { url, admin: client };
@@ -342,9 +344,11 @@ export function clippedRings(page: Page | Frame) {
           continue;
         }
         const box = a.getBoundingClientRect();
-        if (r.right <= box.left || r.left >= box.right || r.bottom <= box.top || r.top >= box.bottom) break;
         const scrollsX = s.overflowX === "auto" || s.overflowX === "scroll";
         const scrollsY = s.overflowY === "auto" || s.overflowY === "scroll";
+        const outOfReach =
+          (!scrollsX && (r.right <= box.left || r.left >= box.right)) || (!scrollsY && (r.bottom <= box.top || r.top >= box.bottom));
+        if (outOfReach) break;
         const zoom = zoomOf(a);
         const left = box.left + (a.clientLeft - (scrollsX ? a.scrollLeft : 0)) * zoom;
         const top = box.top + (a.clientTop - (scrollsY ? a.scrollTop : 0)) * zoom;

@@ -208,7 +208,7 @@ export default function HexhavenGame({ match, meId }: { match: MatchView; meId: 
         mySeat={mySeat}
         held={held}
         onTrade={() => {
-          if (player !== null && player !== draft.to) setDraft(blankOffer(player));
+          if (player !== null) setDraft({ ...draft, to: player });
           setPlayer(null);
           setSheet("trade");
         }}
@@ -426,7 +426,7 @@ function PlayerSheet({
     <Sheet open={seat !== null} onClose={onClose} title={pl ? (mine ? "You" : pl.name) : ""} closable>
       {p && pl && seat !== null && (
         <>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 pt-1">
             <PlayerAvatar player={pl} size={56} seat={seatColor(pl, p.out)} />
             <div>
               <div className="font-display text-title tabular-nums">{plural(p.points ?? publicPoints(state, seat), "point")}</div>

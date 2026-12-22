@@ -6,7 +6,7 @@ const BARS = [0.14, 0.2, 0.3, 0.46, 0.7, 1];
 export function CrunchBanner() {
   return (
     <div className="flex h-[150px] items-center justify-center">
-      <Tiles word="CRUNCH" states={["green", "green", "yellow", "green", "hit", "green"]} size="lg" flip label="Crunch" />
+      <Tiles word="CRUNCH" states={["green", "green", "yellow", "green", "hit", "green"]} size="md" flip label="Crunch" />
     </div>
   );
 }

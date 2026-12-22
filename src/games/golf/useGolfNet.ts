@@ -5,6 +5,7 @@ import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import type { Course, Power } from "../../../convex/golf/engine";
 import { TPS, cmdOrder, type Cmd, type Packed, type Pending, type WorldState } from "../../../convex/golf/world";
+import { errorText } from "@/lib/errors";
 import { useServerClock } from "@/lib/serverClock";
 
 type Vec = { x: number; y: number };
@@ -113,10 +114,10 @@ export function useGolfNet(COURSE: Course, minTick?: { current: number }) {
         mine.acked = true;
         n.pending.forEach((p) => p.seq === seq && (p.acked = true));
       })
-      .catch(() => {
+      .catch((err: unknown) => {
         n.pending = n.pending.filter((p) => p.seq !== seq);
         n.dirty = true;
-        toast.error("That didn't go through.");
+        toast.error(errorText(err));
       });
   };
   const sendRef = useRef(send);

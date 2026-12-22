@@ -467,7 +467,7 @@ test("on its side: the table on the left, the hand and players on the right, all
   await deal(id, { [seatOf(0)]: ["wW", "r5"] }, "r9", seatOf(0), undefined, { forgot: seatOf(1) });
   await rotate(pa, "landscape");
   await expect(pa.getByRole("button", { name: "UNO!" })).toBeVisible();
-  await expect(pa.getByRole("button", { name: "Catch Chris: no UNO" })).toBeVisible();
+  await expect(pa.getByRole("button", { name: "Catch Chris", exact: true })).toBeVisible();
   await expect(pa.getByRole("button", { name: "Draw", exact: true })).toBeVisible();
   await holdsStill(pa);
   await expectFitsScreen(pa);

@@ -53,7 +53,7 @@ function SideChrome() {
       <IconButton label="Back" onClick={chrome.onBack}>
         <CaretLeftIcon size={24} weight="bold" />
       </IconButton>
-      <h1 className="min-w-0 flex-1 truncate text-center font-display text-body">{chrome.title}</h1>
+      <h1 className="line-clamp-2 min-w-0 flex-1 text-center font-display text-callout leading-tight">{chrome.title}</h1>
       <IconButton label="Menu" onClick={chrome.onMenu}>
         <ListIcon size={22} weight="bold" />
       </IconButton>

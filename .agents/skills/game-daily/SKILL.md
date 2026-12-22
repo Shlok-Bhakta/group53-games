@@ -13,7 +13,7 @@ Players paste what a daily web game copied (Scrandle, Krillion, Minellion, Quark
 - `convex/daily/days.ts`: day strings (`YYYY-MM-DD`), `localDay`, `addDays`, `plausibleToday`. `convex/daily/standings.ts`: `ranked` (ties share a place), `crownsOf`, `streakOf`, `board`.
 - `convex/daily/schema.ts`: `dailyResults`, one row per post (`userId`, `game`, `day`, `puzzle?`, `score`, `display`, `solved`, `grid?`, the raw `text`, `at`), indexed `by_day` and `by_user_game`. Rows are only inserted or deleted, never rewritten.
 - `convex/daily.ts`: `post` (through `postResult`, which `testing:dailyAs` also calls), `remove` (your own only), `today({ day })`, `week({ day })`, `history({ game, day })`.
-- `src/games/daily/`: `Daily.tsx` (`/daily`: Share, Paste result, today's standings per game, This week, Play, whose rows open the game (`PlayRow`) with History beside them; and `DailyHistory` at `/daily/:game`: the last 30 days' board and each day), `DailyStrip.tsx` (Home), `Paste.tsx` (`PasteButton` and its sheet), `Standings.tsx`, `today.ts` (`useToday`), `DailyBanner.tsx`.
+- `src/games/daily/`: `Daily.tsx` (`/daily`: the shared menu with this week's crowns, `DAILY_RULES` and Share, Paste result, today's standings per game, This week, Play, whose rows open the game (`PlayRow`) with History beside them; and `DailyHistory` at `/daily/:game`: the last 30 days' board and each day), `DailyStrip.tsx` (Home), `Paste.tsx` (`PasteButton` and its sheet), `Standings.tsx`, `today.ts` (`useToday`), `DailyBanner.tsx`.
 - `og/games/daily.mjs`: the page card. `e2e/daily.spec.ts`, `e2e/daily-screens.spec.ts`.
 
 ## Rules

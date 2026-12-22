@@ -14,7 +14,7 @@ import {
 } from "../../convex/modes";
 import type { MenuSlotRefs } from "@/components/game/menuSlots";
 import { ResignButton } from "@/components/match/ResignButton";
-import { Group, fullModeLabel } from "@/components/parts";
+import { Group, WholeWords, fullModeLabel } from "@/components/parts";
 import { Rules } from "@/components/Rules";
 import { Button, IconButton } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
@@ -58,7 +58,9 @@ export function SideMenu({
       <DrawerContent className="w-[86%] max-w-sm overflow-hidden" aria-describedby={undefined}>
         <div className="flex h-full flex-col gap-6 overflow-y-auto overscroll-contain pl-4 pr-[max(1rem,var(--safe-right))] pb-[calc(var(--safe-bottom)+20px)] pt-[calc(var(--safe-top)+34px)]">
           <DrawerHeader className="flex-row items-center justify-between gap-2 px-1 py-0 text-left">
-            <DrawerTitle className="min-w-0 font-display text-title">{title}</DrawerTitle>
+            <DrawerTitle className="min-w-0 font-display text-title">
+              <WholeWords text={title} />
+            </DrawerTitle>
             <DrawerClose asChild>
               <IconButton label="Close" variant="secondary" className="shrink-0">
                 <XIcon weight="bold" />

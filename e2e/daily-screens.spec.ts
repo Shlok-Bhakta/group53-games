@@ -58,6 +58,11 @@ for (const scheme of ["dark", "light"] as const) {
     await page.goto("/daily");
     await expect(page.getByRole("list", { name: "Scrandle today" })).toBeVisible();
     await shot("page", true);
+    await page.getByRole("button", { name: "Menu" }).click();
+    await expect(page.getByRole("dialog", { name: "Dailies" })).toBeVisible();
+    await shot("menu");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
     await page.getByRole("button", { name: "Paste result" }).click();
     await page
       .getByRole("dialog", { name: "Paste your result" })

@@ -75,7 +75,7 @@ function Owned({ state, seat }: { state: MonoState; seat: number }) {
   const props = BUYABLE.filter((i) => state.props[i]!.owner === seat);
   if (!props.length) return null;
   return (
-    <div className="flex flex-wrap gap-0.5 pt-1" aria-label={plural(props.length, "property", "properties")}>
+    <div className="flex basis-full flex-wrap gap-0.5 pt-1" aria-label={plural(props.length, "property", "properties")}>
       {props.map((i) => {
         const sq = BOARD[i];
         return (

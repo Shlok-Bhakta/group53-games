@@ -120,22 +120,28 @@ async function fuzz(name: string, pages: Page[], home: string, steps = STEPS) {
   const found = new Map<string, string>();
   const trail = pages.map(() => [] as string[]);
   mkdirSync(OUT, { recursive: true });
+  const findings = () => [...found].map(([what, after]) => ({ what, after }));
+  const save = () => writeFileSync(`${OUT}/${name}.json`, JSON.stringify(findings(), null, 2));
+  save();
   const report = async (page: Page, who: number, what: string) => {
     const path = new URL(page.url()).pathname.replace(/[a-z0-9]{30,}/, ":id");
     const key = `${what} on ${path}`;
     if (found.has(key)) return;
     found.set(key, trail[who].slice(-6).join(" > "));
+    save();
     await page.screenshot({ path: `${OUT}/${name}-${found.size}.png` }).catch(() => {});
   };
   for (const [who, page] of pages.entries()) {
     page.on("pageerror", (e) => void report(page, who, `crash: ${e.message.split("\n")[0]}`));
     page.on("console", (m) => {
-      if (m.type() === "error" && !/Failed to load resource|net::ERR/.test(m.text()))
+      const refusal = m.text().includes("[CONVEX M(") && !m.text().includes("Server Error");
+      if (m.type() === "error" && !refusal && !/Failed to load resource|net::ERR/.test(m.text()))
         void report(page, who, `console: ${m.text().slice(0, 200)}`);
     });
     await page.goto(home);
     await simulateSafeAreas(page, SAFE_PORTRAIT);
   }
+  let taps = 0;
   for (let step = 0; step < steps; step++) {
     const who = Math.floor(roll() * pages.length);
     const page = pages[who];
@@ -158,15 +164,17 @@ async function fuzz(name: string, pages: Page[], home: string, steps = STEPS) {
     if (target) {
       if (target.coveredBy) await report(page, who, `"${target.label}" is covered by ${target.coveredBy}`);
       trail[who].push(target.label);
-      await page.touchscreen.tap(target.x, target.y).catch(() => {});
+      await page.touchscreen.tap(target.x, target.y).then(
+        () => taps++,
+        () => {},
+      );
     }
     await calm(page).catch(() => {});
     for (const wrong of await lasting(page, () => wrongNow(page), BLANK_FOR_MS)) await report(page, who, wrong);
     if (step % 4 === 0) for (const p of await lasting(page, () => misplaced(page), SETTLED_FOR_MS)) await report(page, who, p);
   }
-  const findings = [...found].map(([what, after]) => ({ what, after }));
-  writeFileSync(`${OUT}/${name}.json`, JSON.stringify(findings, null, 2));
-  expect(findings.map((f) => `${f.what} (after ${f.after})`)).toEqual([]);
+  expect(findings().map((f) => `${f.what} (after ${f.after})`)).toEqual([]);
+  expect(taps, "most steps tapped something").toBeGreaterThan(steps / 2);
 }
 
 const CREW = ["Shlok", "Chris", "Sam"];

@@ -7,8 +7,10 @@ export type Draft = { partner: number; give: Side; get: Side; lift: number[] };
 
 export const blankDraft = (partner = -1): Draft => ({ partner, give: empty(), get: empty(), lift: [] });
 
+export const retarget = (was: Draft, partner: number): Draft => ({ ...blankDraft(partner), give: was.give });
+
 export function openDraft(was: Draft, start: TradeStart): Draft {
-  const draft = start.with === undefined || start.with === was.partner ? was : blankDraft(start.with);
+  const draft = start.with === undefined || start.with === was.partner ? was : retarget(was, start.with);
   if (start.want === undefined || draft.get.props.includes(start.want)) return draft;
   return { ...draft, get: { ...draft.get, props: [...draft.get.props, start.want] } };
 }

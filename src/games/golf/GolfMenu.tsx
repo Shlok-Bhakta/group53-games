@@ -8,6 +8,7 @@ import type { GolfState } from "../../../convex/golf/round";
 import { GameMenu, MenuResign } from "@/components/GameMenu";
 import { Button } from "@/components/ui/button";
 import { Group, SectionTitle } from "@/components/parts";
+import { MenuSection } from "@/components/game/MenuParts";
 import { Scorecard } from "./Scorecard";
 import { ITEMS, itemsIn } from "./items";
 import { golfRules } from "./rules";
@@ -32,7 +33,11 @@ export function GolfMenu({
       open={open}
       onOpenChange={onOpenChange}
       match={match}
-      scores={<Scorecard match={match} st={st} meId={meId} />}
+      scores={
+        <MenuSection title="Scores">
+          <Scorecard match={match} st={st} meId={meId} />
+        </MenuSection>
+      }
       rules={golfRules(match.mode as ModeKey, settingsOf(match.mode, match.settings))}
       footer={
         playing && (

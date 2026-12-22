@@ -393,7 +393,7 @@ test("a profile stays inside the page, glow and all", async ({ phones }) => {
   expect(past, "nothing reaches past the page's edges").toEqual([]);
 });
 
-test("an untouched account shows no change, and Share sits beside Pro", async ({ phones }) => {
+test("an untouched account shows no change, and the menu beside Pro has the scores, the rules and Share", async ({ phones }) => {
   const page = await intoStonks(phones, await createPlayer("Shlok"));
   const money = page.getByRole("region", { name: "Your money" });
   await expect(money).toContainText("$0.00 (0.00%)");
@@ -403,10 +403,17 @@ test("an untouched account shows no change, and Share sits beside Pro", async ({
   await expect(mine).toContainText("0.00%");
   await expect(mine).not.toContainText("+");
   await ready(page);
-  const share = (await page.getByRole("button", { name: "Share Stonks" }).boundingBox())!;
+  const open = page.getByRole("button", { name: "Menu" });
   const pro = (await page.getByRole("button", { name: "Pro mode" }).boundingBox())!;
-  expect(pro.x - (share.x + share.width), "room between Share and Pro").toBeGreaterThanOrEqual(4);
-  expect(pro.x + pro.width, "Pro stays on screen").toBeLessThanOrEqual(393);
+  const beside = (await open.boundingBox())!;
+  expect(beside.x - (pro.x + pro.width), "room between Pro and the menu").toBeGreaterThanOrEqual(4);
+  expect(beside.x + beside.width, "the menu button stays on screen").toBeLessThanOrEqual(393);
+  await open.click();
+  const menu = page.getByRole("dialog", { name: "Stonks" });
+  await expect(menu.getByRole("list", { name: "Scores" }).getByRole("link", { name: /^You/ })).toContainText("$10,000.00");
+  await expect(menu.getByRole("button", { name: "Share this game" })).toBeVisible();
+  await menu.getByRole("button", { name: "How to play" }).click();
+  await expect(menu.getByText("Everyone has $10,000 of paper money.")).toBeVisible();
 });
 
 test("with everything invested, Buy and Short say why they're off", async ({ phones }) => {

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { useQuery } from "convex/react";
 import { ArrowSquareOutIcon, ClockCounterClockwiseIcon, CrownSimpleIcon } from "@phosphor-icons/react";
@@ -9,11 +10,14 @@ import { NavBar } from "@/components/AppHeader";
 import { Group, Section } from "@/components/parts";
 import { ListRow } from "@/components/ListRow";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
-import { ShareButton } from "@/components/ShareButton";
+import { MenuButton, SideMenu } from "@/components/GameMenu";
+import { MenuSection } from "@/components/game/MenuParts";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { plural } from "@/lib/text";
+import { cn } from "@/lib/utils";
 import { PasteButton } from "./Paste";
+import { DAILY_RULES } from "./rules";
 import { Standings, useFaces } from "./Standings";
 import { useToday } from "./today";
 
@@ -65,10 +69,20 @@ function PlayRow({ game, result, history }: { game: DailyGame; result?: string; 
 
 type BoardRow = { userId: string; crowns: number; played: number; streak: number };
 
-function Board({ label, rows, meId }: { label: string; rows: BoardRow[]; meId: Id<"users"> | undefined }) {
+function Board({
+  label,
+  rows,
+  meId,
+  surface = "bg-card",
+}: {
+  label: string;
+  rows: BoardRow[];
+  meId: Id<"users"> | undefined;
+  surface?: "bg-card" | "bg-muted/50";
+}) {
   const faces = useFaces();
   return (
-    <ol data-slot="card" aria-label={label} className="divide-y divide-border overflow-hidden rounded-lg bg-card">
+    <ol data-slot="card" aria-label={label} className={cn("divide-y divide-border overflow-hidden rounded-lg", surface)}>
       {rows.map((r) => {
         const face = faces.get(r.userId);
         const detail = [`${r.played} played`, r.streak > 1 ? `${r.streak}-day streak` : null].filter(Boolean).join(", ");
@@ -94,6 +108,7 @@ function Board({ label, rows, meId }: { label: string; rows: BoardRow[]; meId: I
 }
 
 export function Daily() {
+  const [menu, setMenu] = useState(false);
   const day = useToday();
   const meId = useMe();
   const rounds = useQuery(api.daily.today, { day });
@@ -104,7 +119,22 @@ export function Daily() {
   return (
     <div className="flex flex-col gap-7">
       <div className="flex flex-col gap-3">
-        <NavBar title="Dailies" action={<ShareButton path="/daily" name="Dailies" />} />
+        <NavBar title="Dailies" action={<MenuButton onClick={() => setMenu(true)} />} />
+        <SideMenu
+          open={menu}
+          onOpenChange={setMenu}
+          title="Dailies"
+          scores={
+            week &&
+            week.length > 0 && (
+              <MenuSection title="This week">
+                <Board label="Scores" rows={week} meId={meId} surface="bg-muted/50" />
+              </MenuSection>
+            )
+          }
+          rules={DAILY_RULES}
+          share={{ path: "/daily", text: "Dailies on Group 53:" }}
+        />
         <PasteButton />
       </div>
       {rounds === undefined && <Skeleton className="h-40 rounded-lg" />}

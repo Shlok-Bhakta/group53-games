@@ -343,7 +343,10 @@ function Dock({
         pending={pending}
         onClick={() => void move({ kind: "catch", target: forgot })}
       >
-        <span className="min-w-0 truncate">Catch {match.players[forgot]?.name}: no UNO</span>
+        <span className="min-w-0 truncate">
+          Catch {match.players[forgot]?.name}
+          {!besideToggle && ": no UNO"}
+        </span>
       </Button>
     );
   else if (isOutOfHand(state, seat))
@@ -575,7 +578,7 @@ function PlayerSheet({
     <Sheet open={seat !== null} onClose={onClose} title={pl ? (seat === me ? "You" : pl.name) : ""} closable>
       {pl && seat !== null && (
         <>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 pt-1">
             <PlayerAvatar player={pl} size={56} seat={seatColor(pl, out)} />
             <div className="flex flex-col gap-0.5">
               <span className="font-display text-title tabular-nums">{out ? "Out" : plural(state.counts[seat], "card")}</span>

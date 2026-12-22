@@ -13,7 +13,7 @@ import { Sheet } from "@/components/ui/sheet";
 import { seatColor } from "@/games/seats";
 import { cn } from "@/lib/utils";
 import { useLandlordMove } from "./Deed";
-import { blankDraft, currentDraft, type Draft } from "./draft";
+import { blankDraft, currentDraft, retarget, type Draft } from "./draft";
 
 export function TradeSheet({
   open,
@@ -67,7 +67,7 @@ export function TradeSheet({
                 size="chip"
                 role="radio"
                 aria-checked={partner === i}
-                onClick={() => partner !== i && onDraft(blankDraft(i))}
+                onClick={() => partner !== i && onDraft(retarget(draft, i))}
                 className={cn(
                   "shrink-0 gap-2 rounded-full py-1 pl-1 pr-3 transition-colors duration-150",
                   partner === i ? "bg-primary text-primary-foreground" : "bg-muted",

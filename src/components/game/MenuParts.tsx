@@ -1,15 +1,16 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { Id } from "../../../convex/_generated/dataModel";
 import type { MatchView } from "../../../convex/matches";
 import { SectionTitle } from "@/components/parts";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
+import { Button } from "@/components/ui/button";
 import { SeatDot } from "@/components/game/SeatDot";
 import { seatColor } from "@/games/seats";
 import type { Player } from "@/games/types";
 import { useHere } from "@/presence";
 import { cn } from "@/lib/utils";
 
-const LOG_SHOWN = 40;
+const LATEST = 8;
 
 export function MenuSection({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -70,11 +71,13 @@ function ScoreRow({ player, isMe, score, label, detail, up, out }: ScoreLine & {
 export type LogLine = { key: string | number; text: ReactNode; icon?: ReactNode; aside?: ReactNode };
 
 export function MenuLog({ lines, title = "What happened" }: { lines: LogLine[]; title?: string }) {
+  const [all, setAll] = useState(false);
   if (lines.length === 0) return null;
+  const folded = !all && lines.length > LATEST;
   return (
     <MenuSection title={title}>
       <ol data-slot="card" className="divide-y divide-border overflow-hidden rounded-lg bg-muted/50 text-callout" aria-label={title}>
-        {lines.slice(0, LOG_SHOWN).map((l) => (
+        {(folded ? lines.slice(0, LATEST) : lines).map((l) => (
           <li key={l.key} className="flex min-h-11 items-center gap-2.5 px-3 py-2">
             {l.icon}
             <span className="min-w-0 flex-1">{l.text}</span>
@@ -82,6 +85,11 @@ export function MenuLog({ lines, title = "What happened" }: { lines: LogLine[]; 
           </li>
         ))}
       </ol>
+      {folded && (
+        <Button variant="ghost" className="w-full" onClick={() => setAll(true)}>
+          Show all {lines.length}
+        </Button>
+      )}
     </MenuSection>
   );
 }

@@ -236,9 +236,9 @@ export function ClassicGame({
             landscape && (
               <BesideTheBoard finished={finished}>
                 {finished && moveList}
-                {above}
+                {!inReview && above}
                 {!finished && moveList}
-                {below}
+                {!inReview && below}
               </BesideTheBoard>
             )
           }

@@ -70,7 +70,7 @@ export function StockSearch({ onActive }: { onActive: (active: boolean) => void 
           value={q}
           onChange={(e) => setQ(e.target.value)}
           onFocus={() => setFocused(true)}
-          onBlur={() => setTimeout(() => setFocused(false), LET_A_RESULT_TAP_LAND_MS)}
+          onBlur={() => setTimeout(() => setFocused(document.activeElement === input.current), LET_A_RESULT_TAP_LAND_MS)}
           className={`${S.search} rounded-md border-0 bg-muted pr-11 pl-10 text-body [&::-webkit-search-cancel-button]:hidden`}
         />
         {active && (

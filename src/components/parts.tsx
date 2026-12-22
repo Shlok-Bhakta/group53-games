@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 import { useMutation, useQuery } from "convex/react";
 import { motion } from "motion/react";
@@ -22,6 +22,14 @@ export const fullModeLabel = (mode: string) => {
   if (!m) return mode;
   return modesOf(m.game).length === 1 ? GAMES[m.game].name : `${GAMES[m.game].name} ${m.name}`;
 };
+
+export const WholeWords = ({ text }: { text: string }) =>
+  text.split(" ").map((word, i) => (
+    <Fragment key={i}>
+      {i > 0 && " "}
+      <span className="whitespace-nowrap">{word}</span>
+    </Fragment>
+  ));
 
 export function SectionTitle({ children, action, className }: { children: ReactNode; action?: ReactNode; className?: string }) {
   return (

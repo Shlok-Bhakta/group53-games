@@ -87,8 +87,9 @@ test.describe("landscape", () => {
       await expect(menu).toHaveCount(0);
       await expect(me.getByRole("button", { name: "Rematch" })).toBeVisible();
       await holdsStill(me);
-      const offScreen = (await screenProblems(me, SAFE_LANDSCAPE)).filter((problem) => !problem.endsWith("under 44px"));
-      expect(offScreen).toEqual([]);
+      const squares = await me.locator(".ll-sq").evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")));
+      const smallSquare = (problem: string) => problem.endsWith("under 44px") && squares.some((name) => problem.includes(`"${name}"`));
+      expect((await screenProblems(me, SAFE_LANDSCAPE)).filter((problem) => !smallSquare(problem))).toEqual([]);
     });
 });
 

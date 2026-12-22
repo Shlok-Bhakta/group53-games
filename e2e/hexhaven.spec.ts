@@ -204,7 +204,7 @@ test("a trade: offered on one phone, accepted on the other", async ({ phones }) 
   await expect(getting).toHaveText("0");
   await offer.getByRole("button", { name: "More lumber" }).first().click();
   await offer.getByRole("radio").nth(1).click();
-  await expect(giving, "picking who it's for starts it over").toHaveText("0");
+  await expect(giving, "picking who it's for keeps it").toHaveText("1");
   await up.keyboard.press("Escape");
   await expect(up.locator('[data-res="4"]')).toHaveAttribute("data-count", "1");
 });
@@ -232,7 +232,11 @@ test("the menu has everyone's points, building costs, the log and Resign", async
   await expect(scores.locator('[aria-current="true"]')).toContainText("1 card");
   await expect(scores.getByLabel("2 points")).toHaveCount(3);
   await expect(menu.getByRole("list", { name: "Building costs" })).toBeVisible();
-  await expect(menu.getByRole("list", { name: "What happened" })).toContainText("You built a road.");
+  const log = menu.getByRole("list", { name: "What happened" });
+  await expect(log).toContainText("You built a road.");
+  await expect(log.getByRole("listitem")).toHaveCount(8);
+  await menu.getByRole("button", { name: /^Show all \d+$/ }).click();
+  await expect.poll(() => log.getByRole("listitem").count()).toBeGreaterThan(8);
   await holdsStill(page);
   await expectFitsScreen(page, SAFE_PORTRAIT);
   await shot(page, "menu");
@@ -379,6 +383,7 @@ test("hexhaven-screens", async ({ phones }) => {
   await up.getByRole("button", { name: "Menu" }).click();
   const log = up.getByRole("list", { name: "What happened" });
   await expect(log).toBeVisible();
+  await up.getByRole("button", { name: /^Show all/ }).click();
   await readyForShot(up);
   await log.getByRole("listitem").nth(8).scrollIntoViewIfNeeded();
   await expect(log.getByRole("listitem").nth(8)).toBeInViewport();

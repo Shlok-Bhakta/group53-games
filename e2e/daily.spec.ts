@@ -87,12 +87,17 @@ test.describe("dailies", () => {
     if (process.env.SCREENS) await page.screenshot({ path: "e2e/.state/screens/daily-tomorrow-scrandle.png" });
   });
 
-  test("a game's name in the Play list opens the game, and the page can be shared", async ({ phones }) => {
+  test("a game's name in the Play list opens the game, and the menu has the rules and Share", async ({ phones }) => {
     const page = await phoneOn(utcToday(), phones, await createPlayer("Shlok"));
     await page.context().route("https://scrandle.com/**", (route) => route.fulfill({ contentType: "text/html", body: "Scrandle" }));
     await page.goto("/daily");
     await ready(page);
-    await expect(page.getByRole("button", { name: "Share Dailies" })).toBeVisible();
+    await page.getByRole("button", { name: "Menu" }).click();
+    const menu = page.getByRole("dialog", { name: "Dailies" });
+    await expect(menu.getByRole("button", { name: "How to play" })).toBeVisible();
+    await expect(menu.getByRole("button", { name: "Share this game" })).toBeVisible();
+    await menu.getByRole("button", { name: "Close" }).click();
+    await expect(menu).toHaveCount(0);
     const play = page.getByRole("region", { name: "Play" });
     const opened = page.waitForEvent("popup");
     await play.getByText("Scrandle", { exact: true }).click();

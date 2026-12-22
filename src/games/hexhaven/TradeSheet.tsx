@@ -182,7 +182,7 @@ function NewOffer({
               size="chip"
               role="radio"
               aria-checked={partner === i}
-              onClick={() => partner !== i && onDraft(blankOffer(i))}
+              onClick={() => partner !== i && onDraft({ to: i, give, get })}
               className={cn(
                 "shrink-0 gap-2 rounded-full py-1 pr-3 transition-colors duration-150",
                 i < 0 ? "pl-3" : "pl-1",

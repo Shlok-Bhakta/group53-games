@@ -250,10 +250,10 @@ export const plan = mutation({
     const { userId, match, seat } = await seated(ctx, id, { game: "poker", active: false });
     const state = match.state as PokerState;
     if (match.status === "active" && (state.hand !== hand || state.street !== street)) return;
+    const actedSince = match.status === "active" && seen !== undefined && state.log.slice(seen).some((e) => e.seat === seat);
+    if (actedSince) throw new Error(MOVED_ON);
     await clearDraft(ctx, id, userId);
     if (!kind || match.status !== "active") return;
-    const actedSince = seen !== undefined && state.log.slice(seen).some((e) => e.seat === seat);
-    if (actedSince) throw new Error(MOVED_ON);
     const pre: Pre = { kind, amount: amount ?? 0, hand: state.hand, street: state.street };
     if (state.turn === seat) {
       const now = plannedMove(state, seat, pre);

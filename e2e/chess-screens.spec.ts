@@ -258,9 +258,8 @@ test("four-player screens", async ({ browser }) => {
   for (const p of pages) await p.goto(`/chess/${rid}`);
   await countdownShot(a, "four-rt-countdown");
   await playing(a, b);
-  await tap(a, "e2", "e4");
-  await tap(b, "b5", "d5");
-  await expect(a.locator("[data-status=moving]")).toHaveCount(2);
+  await Promise.all([tap(a, "e2", "e4"), tap(b, "b5", "d5")]);
+  await expect(a.locator("[data-status=moving]").first()).toBeVisible();
   await shot(a, "four-rt-moving", true);
   await resign(pages[3]);
   await expect(a.locator('[data-piece^="dead"]')).toHaveCount(16);

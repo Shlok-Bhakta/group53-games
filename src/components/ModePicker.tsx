@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import { motion } from "motion/react";
 import { HourglassMediumIcon, LightningIcon, UsersThreeIcon } from "@phosphor-icons/react";
 import { MODES, MODE_KEYS, modePath, type ModeKey } from "../../convex/modes";
+import { WholeWords } from "@/components/parts";
 import { cn } from "@/lib/utils";
 
 const KINDS = {
@@ -92,13 +93,15 @@ function ModeCard({
     <Link
       to={modePath(mode)}
       data-slot="card"
-      className="relative flex min-h-44 flex-col gap-2 overflow-hidden rounded-lg bg-card p-3.5 transition-[transform,background-color] duration-100 ease-out active:scale-[0.97] active:bg-muted"
+      className="relative flex h-full min-h-44 flex-col gap-2 overflow-hidden rounded-lg bg-card p-3.5 transition-[transform,background-color] duration-100 ease-out active:scale-[0.97] active:bg-muted"
       aria-label={m.name}
       data-mode={mode}
     >
       {art}
       <span className="mt-auto flex flex-col gap-0.5">
-        <span className="font-display text-heading">{m.name}</span>
+        <span className="font-display text-heading">
+          <WholeWords text={m.name} />
+        </span>
         <span className="flex items-center justify-between gap-2">
           <span className="flex items-center gap-1 text-footnote text-muted-foreground">
             {showKind && <span className="[&_svg]:size-3.5 [&_svg]:text-primary">{KINDS[m.kind].icon}</span>}

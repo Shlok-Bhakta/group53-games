@@ -721,17 +721,18 @@ test("the clipped-ring check catches a ring its scrolling or hidden parent cuts 
   await page.goto("/");
   await ready(page);
   await page.evaluate(() => {
-    const strip = (pad: string, label: string) => {
+    const strip = (pad: string, label: string, before = 0) => {
       const el = document.createElement("div");
       el.style.cssText = `display:flex;overflow-x:auto;padding:${pad};width:200px`;
       const pill = document.createElement("span");
       pill.setAttribute("aria-label", label);
-      pill.style.cssText = "display:block;width:80px;height:44px;flex-shrink:0;box-shadow:0 0 0 2px red";
+      pill.style.cssText = `display:block;width:80px;height:44px;flex-shrink:0;margin-left:${before}px;box-shadow:0 0 0 2px red`;
       el.append(pill);
       document.body.append(el);
     };
     strip("0 12px", "Cut pill");
     strip("4px 12px", "Roomy pill");
+    strip("0 12px", "Pill to scroll to", 400);
     const box = document.createElement("div");
     box.style.cssText = "overflow:hidden;width:60px;padding:4px";
     const wide = document.createElement("span");
@@ -750,7 +751,8 @@ test("the clipped-ring check catches a ring its scrolling or hidden parent cuts 
     document.body.append(zoomed, camera);
   });
   const found = await clippedRings(page);
-  expect(found).toHaveLength(2);
+  expect(found).toHaveLength(3);
   expect(found[0]).toContain('"Cut pill" loses its top and bottom edge');
-  expect(found[1]).toContain('"Hidden pill" loses its right edge');
+  expect(found[1]).toContain('"Pill to scroll to" loses its top and bottom edge');
+  expect(found[2]).toContain('"Hidden pill" loses its right edge');
 });

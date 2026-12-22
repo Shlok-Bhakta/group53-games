@@ -452,4 +452,17 @@ describe("hidden information and stale taps", () => {
     await lineUp(sinceMyCall);
     expect((await stateOf(t, id)).folded[0]).toBe(true);
   });
+
+  test("taking back a move that already played leaves the one lined up since", async () => {
+    const t = setup();
+    const { id, seats } = await game(t, 3);
+    const [a, b] = seats;
+    const beforeMyCall = (await stateOf(t, id)).log.length;
+    await (await up(t, id, seats)).move("call");
+    await b.as.mutation(api.poker.move, { id, hand: 1, street: 0, kind: "raise", to: 100 });
+    const seen = (await stateOf(t, id)).log.length;
+    await a.as.mutation(api.poker.plan, { id, hand: 1, street: 0, seen, kind: "call", amount: 100 });
+    await expect(a.as.mutation(api.poker.plan, { id, hand: 1, street: 0, seen: beforeMyCall })).rejects.toThrow("The hand moved on.");
+    expect(await a.as.query(api.poker.myPlan, { id })).toMatchObject({ kind: "call", amount: 100 });
+  });
 });
