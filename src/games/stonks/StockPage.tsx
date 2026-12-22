@@ -10,6 +10,7 @@ import type { ProfileStats } from "../../../convex/stonks/profile";
 import { NavBar } from "@/components/AppHeader";
 import { Section } from "@/components/parts";
 import { Button } from "@/components/ui/button";
+import { plural } from "@/lib/text";
 import { useNow } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { ink, Pairs, RangeRow, Stat } from "./bits";
@@ -194,7 +195,9 @@ function ProStats({ stats: s, price: p, unit }: { stats: ProfileStats; price: nu
             {price(s.targetMean, unit)}
             <span className="ml-1 text-footnote text-muted-foreground">({frac(s.targetMean / p - 1, true)})</span>
           </Stat>
-          {s.rating && <Stat label="Rating">{`${RATING[s.rating] ?? s.rating}${s.analysts ? ` · ${s.analysts} analysts` : ""}`}</Stat>}
+          {s.rating && (
+            <Stat label="Rating">{`${RATING[s.rating] ?? s.rating}${s.analysts ? ` · ${plural(s.analysts, "analyst")}` : ""}`}</Stat>
+          )}
         </Section>
       )}
       {(s.summary || s.sector) && (

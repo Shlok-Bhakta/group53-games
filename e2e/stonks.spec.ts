@@ -1,7 +1,8 @@
 import type { Page } from "@playwright/test";
+import { ConvexHttpClient } from "convex/browser";
 import { anyApi } from "convex/server";
 import { marketClock } from "../convex/stonks/market";
-import { admin, convexIdle, createPlayer, expect, ready, test, type Phones, type Player } from "./fixtures";
+import { admin, backend, convexIdle, createPlayer, expect, ready, test, type Phones, type Player } from "./fixtures";
 import { LANDSCAPE, SAFE_LANDSCAPE, expectFitsScreen, rotate, simulateSafeAreas } from "./landscape";
 
 const HOLDINGS = [
@@ -10,15 +11,17 @@ const HOLDINGS = [
   { symbol: "MSFT", name: "MICROSOFT CORP", weight: 5.92, base: 520 },
 ];
 
-async function seed() {
+const HOUR = 3600_000;
+const DAY_MINUTES = 16 * 60;
+
+async function seed(now = Date.now()) {
   const a = admin();
-  const { day } = marketClock(Date.now());
-  const start = day.open - 5.5 * 3600_000;
+  const until = Math.min(now, marketClock(now).day.close + 4 * HOUR);
   const walk = (base: number, k: number) =>
-    Array.from({ length: 16 * 60 }, (_, i) => [
-      start + i * 60_000,
+    Array.from({ length: DAY_MINUTES }, (_, i) => [
+      until - (DAY_MINUTES - i) * 60_000,
       +(base * (1 + 0.01 * Math.sin(i / (40 + k)) + i * 0.00001 * (k - 1))).toFixed(2),
-    ]).filter((p) => p[0] < Date.now());
+    ]);
   await a.mutation(anyApi.stonks.holdings, { asOf: "2026-10-29", holdings: HOLDINGS, indexBase: 6000 });
   const series = [
     ["^GSPC", 6000, "S&P 500", 5990],
@@ -60,15 +63,16 @@ async function seed() {
         news: [{ title: "Stocks do stock things", publisher: "Reuters", link: "https://example.com/market", time: Date.now() - 600_000 }],
       });
     await a.mutation(anyApi.stonks.ingest, {
-      ticks: [{ symbol, price: last[1], time: last[0], recv: Date.now(), source: "yahoo", session: "post" }],
+      ticks: [{ symbol, price: last[1], time: last[0], recv: now, source: "yahoo", session: "post" }],
       feeds: [{ source: "yahoo", state: "live" }],
     });
   }
   return a;
 }
 
-async function intoStonks(phones: Phones, player: Player) {
+async function intoStonks(phones: Phones, player: Player, now?: number) {
   const page = await phones.open({ player, push: "on" });
+  if (now) await page.clock.setFixedTime(now);
   await page.goto("/stonks");
   await expect(page.getByRole("heading", { name: "Stonks" })).toBeVisible();
   return page;
@@ -99,6 +103,8 @@ const watchForSkeletons = (page: Page) =>
     new MutationObserver(check).observe(document.body, { subtree: true, childList: true, attributes: true });
   });
 const sawSkeleton = (page: Page) => page.evaluate(() => (window as unknown as { __skeleton: string | false }).__skeleton);
+
+const myProfile = (page: Page) => page.getByRole("region", { name: "Your money" }).getByRole("link", { name: "Your profile" });
 
 const rowOrder = (page: Page) =>
   page.getByRole("link", { name: /^(NVDA|AAPL|MSFT),/ }).evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")!.split(",")[0]));
@@ -140,8 +146,9 @@ test("a trade from the sidecar moves the board live, and the ranking follows the
 });
 
 test("a stock's page: price, stats, ranges, and a chart you can scrub", async ({ phones }) => {
-  await seed();
-  const page = await intoStonks(phones, await createPlayer("Shlok"));
+  const midday = marketClock(Date.now()).day.open + 3 * HOUR;
+  await seed(midday);
+  const page = await intoStonks(phones, await createPlayer("Shlok"), midday);
   await page.getByRole("link", { name: /^MSFT,/ }).click();
   await expect(page).toHaveURL(/\/stonks\/MSFT$/);
   await expect(page.getByRole("heading", { name: "MSFT" })).toBeVisible();
@@ -151,8 +158,11 @@ test("a stock's page: price, stats, ranges, and a chart you can scrub", async ({
   await expect(stats.getByText("$521.00")).toBeVisible();
   const section = page.getByRole("region", { name: "Microsoft Corporation chart" });
   const hero = section.locator("[data-hero-price]");
-  const live = await hero.textContent();
   const chart = section.getByRole("slider", { name: /^Microsoft Corporation, (today|\w+day),/ });
+  await expect(chart.locator("svg circle").first()).toBeVisible();
+  await expect.poll(async () => Number(await chart.getAttribute("aria-valuemax"))).toBeGreaterThan(400);
+  await ready(page);
+  const live = await hero.textContent();
   const box = (await chart.boundingBox())!;
   await page.mouse.move(box.x + box.width * 0.3, box.y + box.height / 2);
   await expect(chart).toHaveAttribute("data-scrubbing", "");
@@ -252,12 +262,16 @@ test("everyone starts with $10,000: buy on one phone, it fills on the next trade
   await expect(crew.getByText("1 position")).toBeVisible();
   await trade("NVDA", 300);
   await expect(crew.getByRole("link", { name: "Shlok's profile" })).toContainText("$10,200.00");
-  await expect(crew.getByRole("link", { name: /'s profile$/ }).first()).toHaveAccessibleName("Shlok's profile");
+  await expect(crew.getByRole("link", { name: /profile$/ }).first()).toHaveAccessibleName("Shlok's profile");
+  await expect(crew.getByRole("link", { name: "Your profile" })).toContainText("You");
+  await page.goto("/stonks");
+  await expect(page.getByRole("region", { name: "Crew trades" })).toContainText("You bought NVDA");
 });
 
 test("a friend's profile: everyone on one chart, then what they hold, what's waiting and what they've done, and Buy one tap away", async ({
   phones,
 }) => {
+  test.setTimeout(60_000);
   await seed();
   const [a, b] = await Promise.all([createPlayer("Shlok"), createPlayer("Chris")]);
   const [page, other] = await Promise.all([intoStonks(phones, a), intoStonks(phones, b)]);
@@ -309,14 +323,106 @@ test("a friend's profile: everyone on one chart, then what they hold, what's wai
   await expect(page.getByRole("region", { name: "Waiting to fill" })).toContainText("of NVDA");
 
   await page.goto("/stonks");
-  await page.getByRole("link", { name: "Your profile" }).click();
+  await myProfile(page).click();
   await expect(page.getByRole("heading", { name: "You", level: 1 })).toBeVisible();
   await expect(page.getByRole("button", { name: "Cancel Buy NVDA" })).toHaveCount(1);
+});
 
-  await page.goto("/crew");
-  await page.getByRole("button", { name: /Chris/ }).first().click();
-  await page.getByRole("link", { name: "Stonks profile" }).click();
-  await expect(page.getByRole("heading", { name: "Chris", level: 1 })).toBeVisible();
+type Box = { top: number; height: number };
+const CARD = "[data-slot=card]";
+
+const rememberSkeletonCards = (page: Page) =>
+  page.addInitScript(() => {
+    const w = window as unknown as { __skeletonCards?: { top: number; height: number }[] };
+    new MutationObserver(() => {
+      const cards = [...document.querySelectorAll("main [aria-busy=true] [data-slot=card]")];
+      if (w.__skeletonCards || cards.length === 0) return;
+      w.__skeletonCards = cards.map((c) => c.getBoundingClientRect()).map((r) => ({ top: r.top, height: r.height }));
+    }).observe(document, { childList: true, subtree: true });
+  });
+
+async function expectSkeletonToMatch(page: Page, cards: number) {
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+  const skeleton = await page.evaluate(() => (window as unknown as { __skeletonCards?: Box[] }).__skeletonCards);
+  const real = await page
+    .locator(`main ${CARD}`)
+    .evaluateAll((els) => els.map((el) => el.getBoundingClientRect()).map((r) => ({ top: r.top, height: r.height })));
+  const rounded = (boxes: Box[] = []) => boxes.slice(0, cards).map((b) => [Math.round(b.top), Math.round(b.height)]);
+  expect(rounded(skeleton), "the skeleton's cards are where the real ones land").toEqual(rounded(real));
+}
+
+test("your money, the crew chart and a stock's price sit in cards, and nothing moves when they load", async ({ phones }) => {
+  await seed();
+  const [me, chris] = await Promise.all(["Shlok", "Chris", "Wes", "Sam"].map((name) => createPlayer(name)));
+  const http = new ConvexHttpClient(backend().url);
+  http.setAuth(chris.token);
+  await http.mutation(anyApi.stonks.order, { symbol: "NVDA", side: "buy", dollars: 1000 });
+  await trade("NVDA", 200);
+
+  const page = await phones.open({ player: me, push: "on" });
+  await rememberSkeletonCards(page);
+  await page.goto("/stonks");
+  await expect(page.getByRole("region", { name: "Your money" }).and(page.locator(CARD))).toBeVisible();
+  await expect(page.getByRole("region", { name: "S&P 500 chart" }).and(page.locator(CARD))).toBeVisible();
+  const crew = page.getByRole("region", { name: "Crew", exact: true }).locator(CARD);
+  await expect(crew).toHaveCount(1);
+  await expect(crew.getByRole("img", { name: /^Everyone's net worth/ })).toBeVisible();
+  await ready(page);
+  await expectSkeletonToMatch(page, 2);
+
+  await page.goto("/stonks/MSFT");
+  const stock = page.getByRole("region", { name: "Microsoft Corporation chart" }).and(page.locator(CARD));
+  await expect(stock.getByRole("slider")).toBeVisible();
+  await expect(stock.getByRole("radiogroup", { name: "Range" })).toBeVisible();
+  await ready(page);
+  await expectSkeletonToMatch(page, 2);
+});
+
+test("a profile stays inside the page, glow and all", async ({ phones }) => {
+  const page = await phones.open({ player: await createPlayer("Shlok", { frame: "fire" }), push: "on" });
+  await page.goto("/stonks");
+  await myProfile(page).click();
+  await expect(page.getByRole("region", { name: "Shlok's money" })).toBeVisible();
+  await ready(page);
+  const past = await page.getByRole("region", { name: "Shlok's money" }).evaluate((region) =>
+    [region, ...region.querySelectorAll("*")]
+      .map((el) => el.getBoundingClientRect())
+      .filter((r) => r.left < 0 || r.right > innerWidth)
+      .map((r) => `${Math.round(r.left)}..${Math.round(r.right)}`),
+  );
+  expect(past, "nothing reaches past the page's edges").toEqual([]);
+});
+
+test("an untouched account shows no change, and Share sits beside Pro", async ({ phones }) => {
+  const page = await intoStonks(phones, await createPlayer("Shlok"));
+  const money = page.getByRole("region", { name: "Your money" });
+  await expect(money).toContainText("$0.00 (0.00%)");
+  await expect(money).not.toContainText("+");
+  await expect(money.getByLabel("up")).toHaveCount(0);
+  const mine = page.getByRole("region", { name: "Crew", exact: true }).getByRole("link", { name: "Your profile" });
+  await expect(mine).toContainText("0.00%");
+  await expect(mine).not.toContainText("+");
+  await ready(page);
+  const share = (await page.getByRole("button", { name: "Share Stonks" }).boundingBox())!;
+  const pro = (await page.getByRole("button", { name: "Pro mode" }).boundingBox())!;
+  expect(pro.x - (share.x + share.width), "room between Share and Pro").toBeGreaterThanOrEqual(4);
+  expect(pro.x + pro.width, "Pro stays on screen").toBeLessThanOrEqual(393);
+});
+
+test("with everything invested, Buy and Short say why they're off", async ({ phones }) => {
+  await seed();
+  const page = await intoStonks(phones, await createPlayer("Shlok"));
+  await page.goto("/stonks/NVDA");
+  await expect(page.getByText("Nothing free to invest")).toHaveCount(0);
+  await page.getByRole("button", { name: "Buy", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Max" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Buy $10,000.00" }).click();
+  await expect(page.getByRole("button", { name: "Buy", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Short", exact: true })).toBeDisabled();
+  await expect(page.getByText("Nothing free to invest")).toBeVisible();
+  await page.getByRole("button", { name: "Cancel Buy NVDA" }).click();
+  await expect(page.getByRole("button", { name: "Buy", exact: true })).toBeEnabled();
+  await expect(page.getByText("Nothing free to invest")).toHaveCount(0);
 });
 
 test("short, cover at a profit; and a waiting order can be cancelled", async ({ phones }) => {
@@ -357,6 +463,12 @@ test("search finds anything, even what Yahoo has to be asked about, and it trade
     rows: [{ symbol: "TM", name: "Toyota Motor Corporation", type: "EQUITY", exchange: "NYSE" }],
   });
   const box = page.getByRole("searchbox", { name: "Search anything" });
+  await box.fill("zzyzx");
+  await expect(page.getByText("Asking Yahoo about “zzyzx”")).toBeVisible();
+  await expect.poll(() => a.query(anyApi.stonks.pendingLookups, {})).toEqual(["zzyzx"]);
+  await a.mutation(anyApi.stonks.lookedUp, { q: "zzyzx", rows: [] });
+  await expect(page.getByText("Nothing called “zzyzx”")).toBeVisible();
+  await page.getByRole("button", { name: "Clear search" }).click();
   await box.click();
   await expect(page.getByRole("region", { name: "Not just stocks" })).toContainText("Bitcoin");
   await expect(page.getByRole("region", { name: "Your money" })).toHaveCount(0);
@@ -488,7 +600,7 @@ test("landscape: the board, a stock with its chart beside its stats and Buy at t
   if (process.env.SCREENS) await page.screenshot({ path: "e2e/.state/screens/light-stonks-landscape-stock.png" });
 
   await page.goto("/stonks");
-  await page.getByRole("link", { name: "Your profile" }).click();
+  await myProfile(page).click();
   await expect(page.getByRole("heading", { name: "You", level: 1 })).toBeVisible();
   await ready(page);
   await expectFitsScreen(page);

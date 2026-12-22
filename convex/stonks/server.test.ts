@@ -363,7 +363,9 @@ describe("paper trading", () => {
     expect(later).toMatchObject({ worth: 10200, gain: 200 });
     expect(later?.positions[0]).toMatchObject({ value: 1200, gain: 200, gainPct: 0.2 });
     expect((await as.query(api.stonks.crew, {}))[0].worth).toBe(10200);
-    expect((await as.query(api.stonks.trades, {}))[0]).toMatchObject({ side: "buy", symbol: "NVDA", amount: 1000, price: 250 });
+    expect((await as.query(api.stonks.trades, {}))[0]).toMatchObject({ me: true, side: "buy", symbol: "NVDA", amount: 1000, price: 250 });
+    const chris = await signedIn(t, "Chris");
+    expect((await chris.as.query(api.stonks.trades, {}))[0]).toMatchObject({ me: false, side: "buy", symbol: "NVDA" });
   });
 
   test("short, then cover at a profit", async () => {
@@ -406,6 +408,30 @@ describe("paper trading", () => {
     await as.mutation(api.stonks.cancelOrder, { id: a });
     await tickAt(t, "NVDA", 210, open + 5000);
     expect(await as.query(api.stonks.portfolio, {})).toMatchObject({ cash: 10000, positions: [], waiting: [] });
+  });
+
+  test("a submission sent twice is one order, even after it filled, and a new one is a new order", async () => {
+    const t = await market();
+    const { as } = await signedIn(t);
+    const chris = await signedIn(t, "Chris");
+    const buy = { symbol: "NVDA", side: "buy" as const, dollars: 10_000, submission: "tap-1" };
+    vi.setSystemTime(open + 1000);
+    const first = await as.mutation(api.stonks.order, buy);
+    await tickAt(t, "NVDA", 200, open + 2000);
+    vi.setSystemTime(open + 2500);
+    expect(await as.mutation(api.stonks.order, buy)).toBe(first);
+    expect(await as.query(api.stonks.portfolio, {})).toMatchObject({ waiting: [], positions: [{ symbol: "NVDA", shares: 50 }] });
+    expect(await chris.as.mutation(api.stonks.order, buy)).not.toBe(first);
+
+    const sell = { symbol: "NVDA", side: "sell" as const, submission: "tap-2" };
+    const sold = await as.mutation(api.stonks.order, sell);
+    await tickAt(t, "NVDA", 200, open + 3000);
+    expect(await as.mutation(api.stonks.order, sell)).toBe(sold);
+
+    const again = { symbol: "TSLA", side: "buy" as const, dollars: 100 };
+    const third = await as.mutation(api.stonks.order, { ...again, submission: "tap-3" });
+    expect(await as.mutation(api.stonks.order, { ...again, submission: "tap-4" })).not.toBe(third);
+    expect((await as.query(api.stonks.portfolio, {}))?.waiting).toHaveLength(2);
   });
 
   test("an order that waited reports back, and betting against a friend tells them", async () => {
@@ -539,6 +565,17 @@ describe("paper trading", () => {
     await as.mutation(api.stonks.lookup, { q: "toyota" });
     expect(await t.query(api.stonks.pendingLookups, {})).toEqual([]);
     expect((await as.query(api.stonks.search, { q: "toyota" })).map((r) => r.symbol)).toEqual(["TM", "7203.T"]);
+  });
+
+  test("a search knows when Yahoo has answered, even with nothing", async () => {
+    const t = await market();
+    const { as } = await signedIn(t);
+    expect(await as.query(api.stonks.answered, { q: "Zzyzx" })).toBe(false);
+    await as.mutation(api.stonks.lookup, { q: "Zzyzx" });
+    expect(await as.query(api.stonks.answered, { q: "Zzyzx" })).toBe(false);
+    await t.mutation(internal.stonks.lookedUp, { q: "zzyzx", rows: [] });
+    expect(await as.query(api.stonks.answered, { q: " ZZYZX " })).toBe(true);
+    expect(await as.query(api.stonks.search, { q: "Zzyzx" })).toEqual([]);
   });
 
   test("charts nobody has opened in two weeks are cleared out", async () => {

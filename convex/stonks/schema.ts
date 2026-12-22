@@ -68,9 +68,11 @@ export const stonksTables = {
     amount: v.optional(v.number()),
     realized: v.optional(v.number()),
     reason: v.optional(v.string()),
+    submission: v.optional(v.string()),
   })
     .index("by_symbol_status", ["symbol", "status"])
     .index("by_user_status", ["userId", "status"])
+    .index("by_user_submission", ["userId", "submission"])
     .index("by_status_filled", ["status", "filledAt"]),
   stockSymbols: defineTable({
     symbol: v.string(),

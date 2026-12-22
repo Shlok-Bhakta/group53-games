@@ -35,6 +35,7 @@ export function StockSearch({ onActive }: { onActive: (active: boolean) => void 
   const lookup = useMutation(api.stonks.lookup);
   const text = q.trim();
   const found = useQuery(api.stonks.search, text ? { q: text } : "skip");
+  const answered = useQuery(api.stonks.answered, text ? { q: text } : "skip");
   const held = useRef<Result[]>([]);
   if (found) held.current = found;
   const active = focused || !!text;
@@ -86,7 +87,9 @@ export function StockSearch({ onActive }: { onActive: (active: boolean) => void 
             ))}
           </Group>
         ) : found ? (
-          <p className="px-1 text-callout text-muted-foreground">Asking Yahoo about “{text}”</p>
+          <p className="px-1 text-callout text-muted-foreground">
+            {answered ? `Nothing called “${text}”` : `Asking Yahoo about “${text}”`}
+          </p>
         ) : null
       ) : (
         focused && (

@@ -498,7 +498,7 @@ export function CrewChart({
             textAnchor="end"
             className="text-caption font-medium tabular-nums"
             fill="var(--muted-foreground)"
-            stroke="var(--background)"
+            stroke="var(--card)"
             strokeWidth={3}
             paintOrder="stroke"
           >
@@ -541,7 +541,7 @@ export function CrewChart({
                 transition={at !== null || still ? { duration: 0 } : { type: "spring", bounce: 0, duration: 0.45 }}
                 r={4}
                 fill={l.color}
-                stroke="var(--background)"
+                stroke="var(--card)"
                 strokeWidth={2}
               />
             );

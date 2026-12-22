@@ -22,10 +22,19 @@ export const S = {
 export const PINNED_DOCK =
   "sticky pin-bottom bleed-x flex gap-2.5 px-page pt-5 pb-[calc(var(--safe-bottom)+12px)] mb-[calc(-1*(var(--safe-bottom)+16px))]";
 
+export const MONEY_CARD = "rounded-lg bg-card px-4 py-3";
+
+export const CHART_CARD = "flex flex-col gap-3 rounded-lg bg-card px-4 py-3";
+
+export const CREW_CHART = "px-4 py-3";
+
+export const BOARD_NAV_BAR = "grid-cols-[92px_minmax(0,1fr)_92px]";
+
 export const WIDE_NAV_BAR = "phone-landscape:mx-0";
 
 export const STOCK_COLUMNS = "flex flex-col gap-6 phone-landscape:grid phone-landscape:grid-cols-2 phone-landscape:items-start";
 
+const BLANK_LINE = "\u00a0";
 const MOVERS = 6;
 const STATS = 6;
 
@@ -39,7 +48,7 @@ function SectionHead({ wide = "w-24" }: { wide?: string }) {
 
 function HeroSkeleton({ extended }: { extended?: boolean }) {
   return (
-    <div className="px-1">
+    <div>
       <div className={`flex ${S.heroTop} items-center justify-between`}>
         <Skeleton className="h-4 w-28" />
         <Skeleton className="h-3.5 w-32" />
@@ -84,28 +93,32 @@ function RowSkeleton() {
 export function BoardSkeleton() {
   return (
     <div className="flex flex-col gap-6" aria-busy="true">
-      <NavBar title="Stonks" back="/games" />
+      <NavBar title="Stonks" back="/games" className={BOARD_NAV_BAR} />
       <Skeleton className={`${S.search} w-full rounded-md`} />
-      <HeroSkeleton extended />
+      <div data-slot="card" className={MONEY_CARD}>
+        <HeroSkeleton extended />
+      </div>
       <section>
         <SectionHead wide="w-16" />
-        <div className="pb-3" aria-hidden>
-          <Skeleton className="w-full rounded-sm opacity-60" style={{ height: S.crewChart }} />
-        </div>
         <Group>
+          <div className={CREW_CHART} aria-hidden>
+            <Skeleton className="w-full rounded-sm opacity-60" style={{ height: S.crewChart }} />
+          </div>
           {Array.from({ length: 4 }, (_, i) => (
-            <div key={i} className={`flex ${S.crew} items-center gap-3 px-4`}>
-              <Skeleton className="size-9 shrink-0 rounded-full" />
-              <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                <Skeleton className="h-4 w-24" />
-                <Skeleton className="h-3 w-16" />
+            <div key={i}>
+              <div className={`flex ${S.crew} items-center gap-3 px-4`}>
+                <Skeleton className="size-9 shrink-0 rounded-full" />
+                <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                  <Skeleton className="h-4 w-24" />
+                  <Skeleton className="h-3 w-16" />
+                </div>
+                <Skeleton className="h-4 w-20 shrink-0" />
               </div>
-              <Skeleton className="h-4 w-20 shrink-0" />
             </div>
           ))}
         </Group>
       </section>
-      <section className="flex flex-col gap-3">
+      <section data-slot="card" className={CHART_CARD}>
         <HeroSkeleton />
         <ChartSkeleton />
         <Skeleton className={`${S.segmented} w-full rounded-md`} />
@@ -121,8 +134,10 @@ export function BoardSkeleton() {
         <SectionHead wide="w-36" />
         <Group>
           {Array.from({ length: MOVERS }, (_, i) => (
-            <div key={i} className={`flex ${S.mover} items-center px-4`}>
-              <Skeleton className="h-3.5 w-full" />
+            <div key={i}>
+              <div className={`flex ${S.mover} items-center px-4`}>
+                <Skeleton className="h-3.5 w-full" />
+              </div>
             </div>
           ))}
         </Group>
@@ -131,7 +146,9 @@ export function BoardSkeleton() {
         <SectionHead />
         <Group>
           {Array.from({ length: 20 }, (_, i) => (
-            <RowSkeleton key={i} />
+            <div key={i}>
+              <RowSkeleton />
+            </div>
           ))}
         </Group>
       </section>
@@ -164,9 +181,9 @@ export function StockSkeleton() {
   const { symbol = "" } = useParams();
   return (
     <div data-wide className="flex flex-col gap-6" aria-busy="true">
-      <NavBar title={display(symbol)} subtitle={<span className="inline-block h-[17px]" />} back="/stonks" className={WIDE_NAV_BAR} />
+      <NavBar title={display(symbol)} subtitle={BLANK_LINE} back="/stonks" className={WIDE_NAV_BAR} />
       <div className={STOCK_COLUMNS}>
-        <section className="flex flex-col gap-3">
+        <section data-slot="card" className={CHART_CARD}>
           <HeroSkeleton extended={symbol !== INDEX} />
           <ChartSkeleton />
           <Skeleton className={`${S.segmented} w-full rounded-md`} />
@@ -184,7 +201,7 @@ export function StockSkeleton() {
 export function PlayerSkeleton() {
   return (
     <div className="flex flex-col gap-6" aria-busy="true">
-      <NavBar title="" subtitle={<span className="inline-block h-[17px]" />} back="/stonks" />
+      <NavBar title="" subtitle={BLANK_LINE} back="/stonks" />
       <div className="flex gap-4">
         <Skeleton className="aspect-[3/4] w-[132px] shrink-0 rounded-lg" />
         <div className="flex min-w-0 flex-1 flex-col justify-center gap-3">
@@ -199,7 +216,9 @@ export function PlayerSkeleton() {
         <SectionHead wide="w-28" />
         <Group>
           {Array.from({ length: 4 }, (_, i) => (
-            <RowSkeleton key={i} />
+            <div key={i}>
+              <RowSkeleton />
+            </div>
           ))}
         </Group>
       </section>

@@ -44,9 +44,11 @@ export function TradeDock({
             { side: "short", label: "Short more" },
           ];
   const closes = (s: Side) => s === "sell" || s === "cover";
+  const blocked = rate === undefined ? "Waiting for an exchange rate" : canOpen ? null : "Nothing free to invest";
   return (
     <>
-      <div className={`${PINNED_DOCK} z-10 bg-linear-to-t from-background from-70% to-transparent`}>
+      <div className={`${PINNED_DOCK} z-10 flex-wrap bg-linear-to-t from-background from-70% to-transparent`}>
+        {blocked && <p className="w-full text-center text-footnote font-semibold text-muted-foreground">{blocked}</p>}
         <Button
           size="xl"
           className="flex-1"
@@ -106,6 +108,7 @@ function TradeSheet({
   const order = useMutation(api.stonks.order);
   const closing = side === "sell" || side === "cover";
   const max = closing ? 100 : Math.floor(free);
+  const [submission] = useState(() => crypto.randomUUID());
   const [amount, setAmount] = useState(() => (closing ? 100 : Math.min(max, Math.max(MIN_ORDER, Math.round(free / 40) * 10))));
   const exactMax = amount >= max;
   const dollars = closing ? (Math.abs(held) * amount * usd) / 100 : exactMax ? free : amount;
@@ -132,7 +135,9 @@ function TradeSheet({
       confirm={`${VERB[side]} ${price(dollars)}`}
       onConfirm={async () => {
         await order(
-          closing ? { symbol, side, shares: amount >= 100 ? undefined : shares } : { symbol, side, dollars: exactMax ? free : amount },
+          closing
+            ? { symbol, side, shares: amount >= 100 ? undefined : shares, submission }
+            : { symbol, side, dollars: exactMax ? free : amount, submission },
         );
         sfx("place");
         onClose();

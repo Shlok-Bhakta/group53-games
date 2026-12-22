@@ -101,15 +101,27 @@ export function Change({
   label?: string;
   instant?: boolean;
 }) {
+  const pct = (change / base) * 100;
+  const flat = !/[1-9]/.test(small ? percent(pct) : price(Math.abs(change), unit));
   const dir: Dir = change < 0 ? "down" : "up";
   const Icon = dir === "up" ? CaretUpIcon : CaretDownIcon;
-  const pct = (change / base) * 100;
-  const text = small ? `${change < 0 ? "−" : "+"}${percent(pct)}` : `${signed(change, unit)} (${percent(pct)})`;
+  const text = small
+    ? `${flat ? "" : change < 0 ? "−" : "+"}${percent(pct)}`
+    : `${flat ? price(0, unit) : signed(change, unit)} (${percent(pct)})`;
   return (
-    <span className={cn("inline-flex items-center gap-1 whitespace-nowrap font-semibold", small ? "text-footnote" : "text-callout")}>
-      <Icon weight="fill" className="shrink-0" style={{ color: moveInk((dir === "up" ? 1 : -1) * Math.abs(pct / 100)) }} aria-label={dir} />
+    <span
+      className={cn("inline-flex min-w-0 items-center gap-1 whitespace-nowrap font-semibold", small ? "text-footnote" : "text-callout")}
+    >
+      {!flat && (
+        <Icon
+          weight="fill"
+          className="shrink-0"
+          style={{ color: moveInk((dir === "up" ? 1 : -1) * Math.abs(pct / 100)) }}
+          aria-label={dir}
+        />
+      )}
       <Ticker value={change} text={text} instant={instant} />
-      {label && <span className="font-medium text-muted-foreground">{label}</span>}
+      {label && <span className="truncate font-medium text-muted-foreground">{label}</span>}
     </span>
   );
 }

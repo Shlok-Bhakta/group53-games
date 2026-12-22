@@ -509,6 +509,17 @@ export const search = query({
   },
 });
 
+export const answered = query({
+  args: { q: v.string() },
+  handler: async (ctx, { q }) => {
+    const asked = await ctx.db
+      .query("stockLookups")
+      .withIndex("by_q", (x) => x.eq("q", normal(q)))
+      .unique();
+    return !!asked?.done;
+  },
+});
+
 const KEEP_SERIES_MS = 14 * 86_400_000;
 export const sweepSeries = internalMutation({
   args: {},
@@ -732,9 +743,22 @@ const DOUBLE_TAP_MS = 3000;
 const SIDE = v.union(v.literal("buy"), v.literal("sell"), v.literal("short"), v.literal("cover"));
 
 export const order = mutation({
-  args: { symbol: v.string(), side: SIDE, dollars: v.optional(v.number()), shares: v.optional(v.number()) },
-  handler: async (ctx, { symbol, side, dollars, shares }) => {
+  args: {
+    symbol: v.string(),
+    side: SIDE,
+    dollars: v.optional(v.number()),
+    shares: v.optional(v.number()),
+    submission: v.optional(v.string()),
+  },
+  handler: async (ctx, { symbol, side, dollars, shares, submission }) => {
     const userId = await requireUser(ctx);
+    const sent =
+      submission !== undefined &&
+      (await ctx.db
+        .query("stockOrders")
+        .withIndex("by_user_submission", (q) => q.eq("userId", userId).eq("submission", submission))
+        .first());
+    if (sent) return sent._id;
     if (!(await quoteOf(ctx, symbol))) throw new Error("You can't trade that.");
     const ask: Ask = { side, symbol, dollars, shares };
     const book = await bookOf(ctx, userId);
@@ -746,7 +770,13 @@ export const order = mutation({
       .collect();
     const now = Date.now();
     const twin = waiting.find(
-      (o) => o.symbol === symbol && o.side === side && o.dollars === dollars && o.shares === shares && now - o.at < DOUBLE_TAP_MS,
+      (o) =>
+        submission === undefined &&
+        o.symbol === symbol &&
+        o.side === side &&
+        o.dollars === dollars &&
+        o.shares === shares &&
+        now - o.at < DOUBLE_TAP_MS,
     );
     if (twin) return twin._id;
     if (opens(side)) {
@@ -758,7 +788,7 @@ export const order = mutation({
       const free = buyingPower(book, (s) => usd.get(s)) - waiting.reduce((n, o) => n + (o.dollars ?? 0), 0);
       if (dollars > free + 0.005) throw new Error(`You have ${money(Math.max(0, free))} to invest.`);
     } else if (shares !== undefined && !(shares > 0)) throw new Error("Pick how many.");
-    return ctx.db.insert("stockOrders", { userId, symbol, side, dollars, shares, status: "waiting", at: now });
+    return ctx.db.insert("stockOrders", { userId, symbol, side, dollars, shares, submission, status: "waiting", at: now });
   },
 });
 
@@ -991,7 +1021,8 @@ export const player = query({
 export const trades = query({
   args: { symbol: v.optional(v.string()) },
   handler: async (ctx, { symbol }) => {
-    if ((await getAuthUserId(ctx)) === null) return [];
+    const me = await getAuthUserId(ctx);
+    if (me === null) return [];
     const recent = await ctx.db
       .query("stockOrders")
       .withIndex("by_status_filled", (q) => q.eq("status", "filled"))
@@ -1004,6 +1035,7 @@ export const trades = query({
         return {
           id: o._id,
           userId: o.userId,
+          me: o.userId === me,
           name: u?.name ?? "Someone",
           image: u?.image,
           side: o.side,

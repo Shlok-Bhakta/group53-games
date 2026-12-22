@@ -11,7 +11,7 @@ import { Change } from "./bits";
 import { movingAverage, PriceChart, type Dir } from "./Chart";
 import { opensAt, periodName, pointTime, price, sessionName, soon, unitOf } from "./format";
 import { usePro } from "./pro";
-import { S } from "./skeletons";
+import { CHART_CARD, S } from "./skeletons";
 import { Ticker } from "./Ticker";
 import { savedRange } from "./warm";
 
@@ -115,8 +115,8 @@ export function StockChart({
   }, [pro, range, points]);
 
   return (
-    <section aria-label={`${title ?? display(symbol)} chart`} className="flex flex-col gap-3">
-      <div className="px-1">
+    <section aria-label={`${title ?? display(symbol)} chart`} data-slot="card" className={CHART_CARD}>
+      <div>
         <div className={`flex ${S.heroTop} items-center justify-between gap-3`}>
           <span className="truncate text-callout font-semibold text-muted-foreground">{title ?? quote?.name ?? display(symbol)}</span>
           <MarketState market={market} earnings={stats?.earnings} now={now} />
@@ -156,6 +156,7 @@ export function StockChart({
         reveal={`${symbol}:${range}`}
         overlays={overlays}
         height={S.chart}
+        surface="var(--card)"
       />
       <Segmented label="Range" value={range} onChange={setRange} options={RANGES.map((r) => ({ value: r, label: r }))} />
     </section>

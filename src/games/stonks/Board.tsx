@@ -9,6 +9,7 @@ import type { Point } from "../../../convex/stonks/board";
 import { display, INDEX, marketClock } from "../../../convex/stonks/market";
 import { NavBar } from "@/components/AppHeader";
 import { Group, Section } from "@/components/parts";
+import { ShareButton } from "@/components/ShareButton";
 import { ago, useNow } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { Change, Flash, ink, RangeRow, useHereNow, useWarmWhileSeen } from "./bits";
@@ -19,7 +20,7 @@ import { News } from "./News";
 import { Positions, Waiting } from "./Positions";
 import { usePro, ProToggle } from "./pro";
 import { StockSearch } from "./Search";
-import { BoardSkeleton, S } from "./skeletons";
+import { BOARD_NAV_BAR, BoardSkeleton, S } from "./skeletons";
 import { axisFor, dayDomain, dirOf, earningsSoon, HOUR, StockChart, withLive } from "./StockChart";
 import { Ticker } from "./Ticker";
 import { Money, useFillNotice } from "./Trade";
@@ -51,7 +52,17 @@ export function StonksBoard() {
 
   return (
     <div className="flex flex-col gap-6">
-      <NavBar title="Stonks" back="/games" action={<ProToggle />} />
+      <NavBar
+        title="Stonks"
+        back="/games"
+        className={BOARD_NAV_BAR}
+        action={
+          <span className="flex items-center gap-1">
+            <ShareButton path="/stonks" name="Stonks" />
+            <ProToggle />
+          </span>
+        }
+      />
       <StockSearch onActive={setSearching} />
       {searching ? null : (
         <>
