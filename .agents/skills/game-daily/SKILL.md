@@ -5,7 +5,7 @@ description: The Dailies package's feature map. Use for any Dailies work: the sh
 
 # Dailies
 
-Players paste what a daily web game copied (Scrandle, Krillion, Minellion, Quarkillion, Connections, Strands, the Mini, Framed, Globle, Worldle, Costcodle, Bandle, Contexto, Nerdle, Quordle, Waffle, Travle, TimeGuessr, Queens, Tango, Zip, Pinpoint) and the crew sees who beat who. Not in `GAMES`: no lobbies, matches or ratings. Wordle is left out on purpose: the crew's streak lives in Discord, and PvP Wordle is its own game.
+Players paste what a daily web game copied (Scrandle, Krillion, Minellion, Quarkillion, Connections, Strands, the Mini, Framed, Globle, Worldle, Costcodle Checkout and Classic, Bandle, Contexto, Nerdle, Quordle, Waffle, Travle, TimeGuessr, Queens, Tango, Zip, Pinpoint) and the crew sees who beat who. Not in `GAMES`: no lobbies, matches or ratings. Wordle is left out on purpose: the crew's streak lives in Discord, and PvP Wordle is its own game.
 
 ## Files
 
@@ -29,6 +29,10 @@ Players paste what a daily web game copied (Scrandle, Krillion, Minellion, Quark
 ## Quarkillion
 
 Quarkillion is ours: a STEM Krillion in its own public repo (`Shlok-Bhakta/quarkillion`), a static page on GitHub Pages that keeps nothing on kiwi. Its prompts are Wikidata categories and an answer's rarity is its Wikidata sitelink count (its pages across Wikipedia's languages and sister sites), so it needs no players' data. A GitHub Action there writes each day's puzzle. Its share text comes from `shared/share.ts` in that repo and its points from `shared/tiers.ts`; `QUARK` and the `quarkillion` reader here must change with them. The reader refuses a result whose seven depths don't add up to the score it states, and works out the puzzle's date from its number (`QUARKILLION_FIRST_DAY` here is `FIRST_DAY` in that repo's `shared/days.ts`), so a result is filed under its own day and an old one is refused. 🌌 (150) is the rarest answer on a prompt's list, past ✨, so a perfect day is 1050.
+
+## Costcodle
+
+Costcodle has two modes a day, and each is its own daily, because people play both and dollars don't compare with guesses. Checkout (`costcodle-checkout`, what the site opens on) is five prices, scored by the total dollars you were off, lowest wins. The reader needs all five lines, adds them up, and works out the date from the number (#1 was `COSTCODLE_CHECKOUT_FIRST_DAY`), so an archived receipt is refused. Classic (`costcodle`, at `?mode=classic`) is six guesses at one price; its text reads the same from the archive, and it's filed under the day it's pasted. The share texts come from the site's `scripts/checkout/share.js` and `scripts/main.js`.
 
 ## Adding a daily
 

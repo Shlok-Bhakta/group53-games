@@ -229,13 +229,35 @@ const worldle: DailyGame = {
 
 const costcodle: DailyGame = {
   key: "costcodle",
-  name: "Costcodle",
-  url: "https://costcodle.com",
+  name: "Costcodle Classic",
+  url: "https://costcodle.com/?mode=classic",
   blurb: "Guess the Costco price",
   read: (text) => {
     const m = text.match(/^Costcodle (?:Classic )?#(\d+) ([\dX])\/6/m);
     if (!m) return null;
     return { puzzle: Number(m[1]), ...guessesOutOf(m[2], 6) };
+  },
+};
+
+const MOST_CENTS = 100_000_000;
+const COSTCODLE_CHECKOUT_FIRST_DAY = "2026-11-10";
+const costcodleCheckout: DailyGame = {
+  key: "costcodle-checkout",
+  name: "Costcodle Checkout",
+  url: "https://costcodle.com",
+  blurb: "Five Costco prices, lowest total off wins",
+  read: (text) => {
+    const m = text.match(/^Costcodle Checkout #([1-9]\d{0,4})[ \t]*\r?\n((?:[1-5]\. .+ — off \$[\d,]+\.\d{2}[ \t]*(?:\r?\n|$)){5})/m);
+    if (!m) return null;
+    const puzzle = Number(m[1]);
+    const cents = [...m[2].matchAll(/ — off \$([\d,]+\.\d{2})[ \t]*$/gm)].reduce((t, off) => t + num(off[1]), 0);
+    return {
+      puzzle,
+      date: addDays(COSTCODLE_CHECKOUT_FIRST_DAY, puzzle - 1),
+      score: MOST_CENTS - cents,
+      display: `$${(cents / 100).toFixed(2)}`,
+      solved: true,
+    };
   },
 };
 
@@ -390,6 +412,7 @@ export const DAILY_GAMES: readonly DailyGame[] = [
   framed,
   globle,
   worldle,
+  costcodleCheckout,
   costcodle,
   bandle,
   contexto,
