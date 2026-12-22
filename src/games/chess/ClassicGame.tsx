@@ -181,7 +181,16 @@ export function ClassicGame({
   const finishedDock =
     finished && state.moves.length > 0 ? (
       <>
-        {inReview && <ReviewDock chess={chessReview} match={match} sans={sans} history={history} onClose={() => setReviewing(null)} />}
+        {inReview && (
+          <ReviewDock
+            chess={chessReview}
+            match={match}
+            sans={sans}
+            history={history}
+            askedForRematch={!!me && match.rematch?.status === "pending" && match.rematch.waitingOn.includes(me.userId)}
+            onClose={() => setReviewing(null)}
+          />
+        )}
         <div hidden={inReview}>
           {dock()}
           <div className="mt-2.5 grid grid-cols-[1fr_auto] gap-2.5 phone-landscape:grid-cols-1">

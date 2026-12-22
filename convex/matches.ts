@@ -63,7 +63,6 @@ async function rematchView(ctx: QueryCtx, match: Doc<"matches">) {
     status: next.status === "waiting" ? ("pending" as const) : next.status === "cancelled" ? ("declined" as const) : ("accepted" as const),
     yes: next.players.map((p) => p.userId),
     waitingOn: invitesUnanswered(next),
-    declinedBy: next.declinedBy,
   };
 }
 
@@ -234,8 +233,10 @@ export const sweep = internalMutation({
       const key = `${m.createdBy}:${m.mode}:${m.rematchOf ?? ""}:${[...m.invited].sort().join(",")}`;
       const duplicate = m.invited.length > 0 && seen.has(key);
       seen.add(key);
+      const rematchAwaited = m.rematchOf && invitesUnanswered(m).length > 0;
+      const quietSince = m.rematchOf ? m.lastActivityAt : m._creationTime;
       const stale =
-        (!m.rematchOf && now - m._creationTime > DAY_MS) ||
+        (!rematchAwaited && now - quietSince > DAY_MS) ||
         (MODES[m.mode as ModeKey]?.kind === "realtime" && now - m._creationTime > REALTIME_LOBBY_MS);
       if (duplicate || stale) await ctx.db.patch(m._id, { status: "cancelled", lastActivityAt: now });
     }
@@ -273,7 +274,7 @@ export async function create(
 ) {
   const now = Date.now();
   const changed = changedSettings(mode, withSeeds(mode, settings));
-  const leavesSeatsForCrew = invited.length > 0 && invited.length < MODES[mode].players - 1;
+  const leavesSeatsForCrew = !rematchOf && invited.length > 0 && invited.length < MODES[mode].players - 1;
   const id = await ctx.db.insert("matches", {
     mode,
     status: "waiting",
@@ -452,7 +453,7 @@ export const decline = mutation({
     const left = { ...match, invited };
     const tooFewLeft = match.players.length + invitesUnanswered(left).length < mode.minPlayers;
     if (mode.players === 2 || (match.rematchOf && flexible && tooFewLeft)) {
-      await ctx.db.patch(match._id, { status: "cancelled", declinedBy: userId, lastActivityAt: Date.now() });
+      await ctx.db.patch(match._id, { status: "cancelled", invited, lastActivityAt: Date.now() });
       for (const p of match.players) {
         await notifyMatch(ctx, p.userId, match, {
           title: `${name} declined`,
@@ -496,10 +497,11 @@ export const leave = mutation({
     if (!isPlayer(match, userId)) return true;
     if (match.createdBy === userId) throw new Error("Cancel the game instead.");
     const invited = match.invited.filter((x) => x !== userId);
+    const staysAmongPlayers = match.rematchOf && flexibleSeats(match.mode);
     await ctx.db.patch(id, {
       players: match.players.filter((p) => p.userId !== userId),
       invited,
-      openSeats: match.invited.length > 0 ? true : match.openSeats,
+      openSeats: match.invited.length > 0 && !staysAmongPlayers ? true : match.openSeats,
       lastActivityAt: Date.now(),
     });
     return true;

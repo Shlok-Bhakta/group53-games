@@ -213,7 +213,7 @@ test.describe("4-player chess", () => {
     await expect(g.red.getByText("Last one standing")).toBeVisible();
   });
 
-  test("a rematch needs all four, and lands everyone in the new game", async ({ phones }) => {
+  test("a rematch needs all four, whoever passed can still take the free seat, and everyone lands in the new game", async ({ phones }) => {
     const g = await fourGame(phones, "chess:four");
     await Promise.all(
       [g.green, g.yellow, g.blue].map(async (p) => {
@@ -227,7 +227,12 @@ test.describe("4-player chess", () => {
     await expect(g.red.getByText(/Rematch sent to .* and /)).toBeVisible();
     for (const p of [g.blue, g.yellow]) await p.getByRole("button", { name: "Accept rematch" }).click();
     await expect(g.green.getByText("(3/4 in)")).toBeVisible();
-    await g.green.getByRole("button", { name: "Accept rematch" }).click();
+    await g.green.getByRole("button", { name: "No thanks" }).click();
+    for (const p of [g.red, g.blue]) {
+      await expect(p.getByText("You're in. Waiting for 1 more")).toBeVisible();
+      await expect(p.getByText(`${g.players[3].name} passed on a rematch.`)).toBeVisible();
+    }
+    await g.green.getByRole("button", { name: "Rematch", exact: true }).click();
     for (const p of g.pages) await expect.poll(() => matchIdOf(p)).not.toBe(g.id);
     const next = matchIdOf(g.red);
     for (const p of g.pages) {

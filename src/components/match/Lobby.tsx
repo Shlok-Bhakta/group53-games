@@ -92,6 +92,7 @@ export function Lobby({
 
   const asked = match.rematchOf ? `${host.name} wants a rematch` : `${host.name} challenged you`;
   const sent = match.rematchOf ? "Rematch sent" : "Challenge sent";
+  const [onlyInvited] = mode.players === 2 && isHost ? match.invitedPeople : [];
   const title = flexible
     ? isHost
       ? enough
@@ -108,7 +109,9 @@ export function Lobby({
           : `${host.name} wants a game`
     : isHost
       ? match.invited.length > 0 && !open && match.players.length === 1
-        ? sent
+        ? onlyInvited
+          ? `${sent} to ${onlyInvited.name}`
+          : sent
         : mode.players === 2
           ? "Looking for an opponent"
           : `Waiting for ${needed} more`
@@ -130,7 +133,13 @@ export function Lobby({
   return (
     <div className="flex flex-1 flex-col">
       <div className="flex flex-1 flex-col items-center justify-center gap-5 py-6 text-center">
-        {mode.players > 2 ? <Seats match={match} /> : <PlayerAvatar player={host} badge={host.badge} size={96} />}
+        {mode.players > 2 ? (
+          <Seats match={match} />
+        ) : onlyInvited ? (
+          <PlayerAvatar name={onlyInvited.name} image={onlyInvited.image} size={96} />
+        ) : (
+          <PlayerAvatar player={host} badge={host.badge} size={96} />
+        )}
         <h2 className="font-display text-title">{title}</h2>
       </div>
       <LobbySettings match={match} editable={isHost} setup={setup} />

@@ -464,11 +464,16 @@ describe("a marathon", () => {
 describe("seeds", () => {
   test("a game's seed is rolled when it's made, shown, and a rematch rolls a new one", async () => {
     const t = setup();
-    const { id } = await game(t, 2, "golf:turns", { holes: 3 }, false);
+    const { id, players } = await game(t, 2, "golf:turns", { holes: 3 }, false);
     const m = await get(t, id);
     expect(m.settings?.seed).toBeGreaterThan(0);
-    const again = await get(t, id);
-    expect((again as Doc<"matches">).settings?.seed).toBe(m.settings?.seed);
+    await players[0].as.mutation(api.matches.resign, { id });
+    await players[0].as.mutation(api.matches.rematch, { id });
+    const next = await get(t, (await players[1].as.mutation(api.matches.rematch, { id }))!);
+    expect(next).toMatchObject({ status: "active", rematchOf: id, settings: { holes: 3, seed: expect.any(Number) } });
+    expect(next.settings?.seed).toBeGreaterThan(0);
+    expect(next.settings?.seed).not.toBe(m.settings?.seed);
+    expect((await get(t, id)).settings?.seed, "the old one stays, to replay").toBe(m.settings?.seed);
   });
 });
 

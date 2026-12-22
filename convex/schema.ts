@@ -73,7 +73,6 @@ export default defineSchema({
     ),
     ratingChanges: v.optional(v.array(v.object({ userId: v.id("users"), before: v.number(), after: v.number() }))),
     rematchOf: v.optional(v.id("matches")),
-    declinedBy: v.optional(v.id("users")),
     rematch: v.optional(
       v.object({
         by: v.id("users"),

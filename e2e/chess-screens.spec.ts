@@ -154,9 +154,16 @@ test("chess screens", async ({ browser }) => {
   await b.goto(`/chess/${id}`);
   await expect(b.getByRole("button", { name: "Accept rematch" })).toBeVisible();
   await shot(b, "rematch-asked", true);
+  await b.getByRole("button", { name: "Game review" }).click();
+  await expect(b.getByRole("button", { name: "Rematch?" })).toBeVisible();
+  await shot(b, "rematch-review");
+  await b.getByRole("button", { name: "Rematch?" }).click();
   await a.goto("/");
   await expect(a.getByRole("region", { name: "Waiting" })).toBeVisible();
   await shot(a, "rematch-waiting-home");
+  await a.getByRole("region", { name: "Waiting" }).getByRole("link").first().click();
+  await expect(a.getByRole("heading", { name: /Rematch sent to/ })).toBeVisible();
+  await shot(a, "rematch-lobby");
   await b.getByRole("button", { name: "Accept rematch" }).click();
   await expect(b.getByRole("grid", { name: "Classic chess board" })).toBeVisible();
   await a.goto(`/chess/${id}`);

@@ -301,6 +301,9 @@ describe("four-player chess", () => {
     await g.yellow.as.mutation(api.matches.decline, { id: (await offer()).matchId });
     const next = await offer();
     expect(next).toMatchObject({ status: "pending", waitingOn: [] });
+    vi.advanceTimersByTime(20 * 3600_000);
+    await t.mutation(internal.matches.sweep, {});
+    expect((await offer()).status, "the free seat gets a day").toBe("pending");
     await fifth.as.mutation(api.matches.join, { id: next.matchId });
     const m = (await match(t, next.matchId))!;
     expect(m.status).toBe("active");
@@ -308,6 +311,29 @@ describe("four-player chess", () => {
       m.players.map((p) => p.userId),
       "the newcomer sits last",
     ).toEqual([g.blue.userId, g.green.userId, g.red.userId, fifth.userId]);
+  });
+
+  test("a rematch waits as long as someone hasn't answered, then a free seat waits a day like any lobby", async () => {
+    const t = setup();
+    const g = await fourGame(t);
+    for (const p of [g.green, g.blue, g.red]) await p.as.mutation(api.matches.resign, { id: g.id });
+    await g.red.as.mutation(api.matches.rematch, { id: g.id });
+    const offer = async () => (await g.red.as.query(api.matches.get, { id: g.id }))!.rematch!;
+    const next = (await offer()).matchId;
+    const daysPass = async (days: number) => {
+      vi.advanceTimersByTime(days * 24 * 3600_000 + 1);
+      await t.mutation(internal.matches.sweep, {});
+    };
+    for (const p of [g.blue, g.green]) {
+      await p.as.mutation(api.matches.decline, { id: next });
+      await daysPass(9);
+      expect((await offer()).status).toBe("pending");
+    }
+    await g.yellow.as.mutation(api.matches.decline, { id: next });
+    await t.mutation(internal.matches.sweep, {});
+    expect((await offer()).status).toBe("pending");
+    await daysPass(1);
+    expect((await offer()).status).toBe("declined");
   });
 });
 

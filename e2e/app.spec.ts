@@ -11,6 +11,7 @@ import {
   getMatch,
   holdsStill,
   iPhone,
+  matchIdOf,
   onScreen,
   openLobby,
   ready,
@@ -453,6 +454,38 @@ test.describe("signed in", () => {
     await expect(page.getByRole("img", { name: "Chris playing now" })).toHaveCount(0);
     await chrisPage.goto("/chess");
     await expect(page.getByRole("img", { name: "Chris playing now" })).toBeVisible();
+  });
+
+  test("a bigger table's rematch: whoever's in can leave and come back, and the host can start without the rest", async ({ phones }) => {
+    test.setTimeout(60_000);
+    const [host, chris, sam] = await Promise.all(
+      ["Shlok", "Chris", "Sam"].map(async (name) => phones.open({ player: await createPlayer(name), push: "on" })),
+    );
+    await openLobby(host, "uno", "classic");
+    await fillLobby(host, [chris, sam]);
+    const played = matchIdOf(host);
+    for (const p of [chris, sam]) {
+      await expect(p.getByRole("group", { name: "Your hand" })).toBeVisible();
+      await resign(p);
+    }
+
+    await host.getByRole("button", { name: "Rematch" }).click();
+    await expect(host.getByText(/Rematch sent to (Chris and Sam|Sam and Chris)/)).toBeVisible();
+    await chris.getByRole("button", { name: "Accept rematch" }).click();
+    await expect(host.getByText("You're in. Waiting for Sam")).toBeVisible();
+    await chris.getByRole("button", { name: "Leave" }).click();
+    await expect(host.getByText("Rematch sent to Sam")).toBeVisible();
+    await expect(host.getByText("Chris passed on a rematch.")).toBeVisible();
+    await chris.getByRole("button", { name: "Rematch", exact: true }).click();
+    await expect(chris.getByText("You're in. Waiting for Sam")).toBeVisible();
+
+    await host.getByRole("button", { name: "Cancel" }).click();
+    await host.getByRole("alertdialog", { name: "Cancel the rematch?" }).getByRole("button", { name: "Keep it" }).click();
+    await host.getByRole("button", { name: "Start with 2" }).click();
+    for (const p of [host, chris]) await expect.poll(() => matchIdOf(p)).not.toBe(played);
+    expect(matchIdOf(host)).toBe(matchIdOf(chris));
+    await expect(sam.getByRole("link", { name: "Watch the rematch" })).toBeVisible();
+    expect(matchIdOf(sam), "nobody's pulled into a game they're not in").toBe(played);
   });
 
   test("old links land on the right mode page", async ({ phones }) => {

@@ -397,7 +397,7 @@ test.describe("chess", () => {
     await expect(review.locator("[data-review-line]")).toContainText("Start position");
     await expect(white.locator("[data-best-move]")).toHaveCount(0);
 
-    await review.getByRole("button", { name: "Result" }).click();
+    await review.getByRole("button", { name: "Rematch?" }).click();
     await expect(white.getByRole("heading", { name: "You lost" })).toBeAttached();
     await expect(white.getByText("Chris wants a rematch"), "looking at the review doesn't turn the rematch down").toBeVisible();
 
@@ -470,6 +470,7 @@ test.describe("chess", () => {
     await a.getByRole("button", { name: "Challenge Chris" }).click();
     await expect(a.getByRole("heading", { name: "Challenge sent" })).toBeVisible();
 
+    await expect(a.getByRole("heading", { name: "Challenge sent to Chris" }), "the lobby says who it's waiting on").toBeVisible();
     await b.goto("/");
     const invite = b.getByRole("region", { name: "Challenge from Shlok" });
     await expect(invite, "the challenge shows up live on Home").toBeVisible();
@@ -753,10 +754,9 @@ test.describe("chess", () => {
     await expect(g.black.getByRole("grid", { name: "Classic chess board" })).toBeVisible();
     const next = matchIdOf(g.black);
     expect(g.black.url()).not.toBe(oldUrl);
-    await expect(
-      g.white.getByRole("region", { name: "Waiting" }).getByRole("link", { name: new RegExp(g.blackPlayer.name) }),
-      "it's on",
-    ).toHaveAttribute("href", `/chess/${next}`);
+    const row = g.white.getByRole("region", { name: "Waiting" }).getByRole("link", { name: new RegExp(g.blackPlayer.name) });
+    await expect(row, "it's on").toContainText("Their move");
+    await expect(row).toHaveAttribute("href", `/chess/${next}`);
 
     await g.white.goto(oldUrl);
     await expect(g.white.getByRole("heading", { name: "You lost" }), "the old game can still be looked at").toBeVisible();
@@ -767,7 +767,21 @@ test.describe("chess", () => {
   test("rematch: no thanks, and taking it back", async ({ phones }) => {
     const g = await startClassic(phones);
     await resign(g.white);
+    const secondTapHits = g.white.evaluate(
+      () =>
+        new Promise<string>((resolve) =>
+          new MutationObserver((_, observer) => {
+            const cancel = [...document.querySelectorAll("button")].find((b) => b.textContent === "Cancel");
+            if (!cancel) return;
+            observer.disconnect();
+            const { x, y, width, height } = cancel.getBoundingClientRect();
+            const hit = document.elementFromPoint(x + width / 2, y + height / 2);
+            resolve(!hit ? "off screen" : cancel.contains(hit) ? "Cancel" : "nothing");
+          }).observe(document.body, { childList: true, subtree: true }),
+        ),
+    );
     await g.white.getByRole("button", { name: "Rematch" }).click();
+    expect(await secondTapHits, "a double tap on Rematch doesn't take it straight back").toBe("nothing");
     await expect(g.black.getByText(`${g.whitePlayer.name} wants a rematch`)).toBeVisible();
     await g.white.getByRole("button", { name: "Cancel" }).click();
     for (const p of [g.white, g.black]) await expect(p.getByRole("button", { name: "Rematch", exact: true })).toBeVisible();
