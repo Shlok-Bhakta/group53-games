@@ -178,6 +178,7 @@ test("a wild takes two taps, and both ways to pick its color close when someone 
   await drag(pa, "wW", "table", "ok", async () => {
     await play(pb, "r9");
     await expect(table(pa)).toHaveAttribute("data-seq", String(seq + 3));
+    await expect(pa.locator("[data-pile]")).toHaveAttribute("data-aim", "no");
   });
   await expect(card(pa, "wW")).toBeVisible();
   await expect(colorSheet(pa)).toHaveCount(0);
