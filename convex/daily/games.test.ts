@@ -58,6 +58,10 @@ describe("share texts", () => {
     ["Costcodle #1147 4/6\n⬇️🟨\n⬇️🟨\n⬆️🟨\n✅\nhttps://costcodle.com", { game: "costcodle", puzzle: 1147, display: "4/6" }],
     ["Costcodle Classic #1158 3/6\n⬇️🟥\n⬆️🟨\n✅\n\nPlay now at https://www.costcodle.com", { game: "costcodle", display: "3/6" }],
     [
+      "Went full Bulk Buyer on today's Costcodle and walked out $25.99 off the mark!\n\nCostcodle Checkout #43\n1. LYCHEE NECT — off $2.00\n2. SANDW THINS — off $5.50\n3. DOUGH BREAD — off $7.49\n4. RIBEYE/LB — off $2.00\n5. GRND BEEF — off $9.00\n\nPlay now at https://www.costcodle.com",
+      { game: "costcodle-checkout", puzzle: 43, date: "2026-12-22", display: "$25.99", solved: true },
+    ],
+    [
       "Bandle #1555 5/6\n⬛⬛🟥🟥🟩⬜\nFound: 207/207 (100%)\nCurrent Streak: 191 (max 191)\n#Bandle \nhttps://bandle.app",
       { game: "bandle", puzzle: 1555, display: "5/6" },
     ],
@@ -108,6 +112,17 @@ describe("share texts", () => {
     expect(parseShare("my Quarkillion #12 🔬\n300\n\n🧬💥🍃🦠⬛⚛️✨")).toBeNull();
   });
 
+  test("a Costcodle Checkout needs all five prices, and an archive's summary isn't a result", () => {
+    const five = ["2.00", "1,205.50", "0.00", "2.00", "9.00"].map((off, i) => `${i + 1}. ITEM — off $${off}`);
+    expect(parseShare(`Costcodle Checkout #1\r\n${five.join("\r\n")}`)).toMatchObject({ date: "2026-11-10", display: "$1218.50" });
+    expect(parseShare(`Costcodle Checkout #1\n${five.slice(0, 4).join("\n")}`)).toBeNull();
+    expect(
+      parseShare(
+        "Went full Bulk Buyer on Costcodle Checkout #43 and walked out $25.99 off the mark!\n\nPlay now at https://www.costcodle.com",
+      ),
+    ).toBeNull();
+  });
+
   test("the atom keeps its emoji look in the grid", () => {
     expect(parseShare("Quarkillion #12 🔬\n300\n\n🧬💥🍃🦠⬛⚛✨")?.grid).toBe("🧬💥🍃🦠⬛⚛️✨");
   });
@@ -141,6 +156,9 @@ describe("share texts", () => {
     );
     expect(score("Quarkillion #1 🔬\n315\n\n🌌🧬🍃🦠⬛💥🦠")).toBeGreaterThan(score("Quarkillion #1 🔬\n265\n\n✨🧬🍃🦠⬛💥🦠"));
     expect(score("Quarkillion #1 🔬\n265\n\n✨🧬🍃🦠⬛💥🦠")).toBeGreaterThan(score("Quarkillion #1 🔬\n155\n\n🍃🍃🧬🧬🦠🧬🍃"));
+    const checkout = (off: string) => score(`Costcodle Checkout #1\n${[1, 2, 3, 4, 5].map((i) => `${i}. ITEM — off $${off}`).join("\n")}`);
+    expect(checkout("0.00")).toBeGreaterThan(checkout("9.99"));
+    expect(checkout("9.99")).toBeGreaterThan(checkout("1,000.00"));
     expect(score("Zip #1 | 0:12 🏁")).toBeGreaterThan(score("Zip #1 | 1:02 🏁"));
     expect(score("Connections\nPuzzle #1\n🟪🟦🟪🟪\n🟪🟪🟪🟪\n🟦🟦🟦🟦\n🟨🟨🟨🟨\n🟩🟩🟩🟩")).toBeGreaterThan(
       score("Connections\nPuzzle #1\n🟪🟪🟪🟪\n🟨🟨🟨🟨\n🟦🟦🟩🟦\n🟦🟩🟦🟦\n🟩🟦🟩🟦\n🟦🟩🟩🟦"),
