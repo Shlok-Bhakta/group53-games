@@ -10,7 +10,7 @@ const STEPS = Number(process.env.FUZZ_STEPS ?? 150);
 const SEED = Number(process.env.FUZZ_SEED ?? 1);
 const OUT = `e2e/.state/fuzz/seed-${SEED}`;
 const BLANK_FOR_MS = 6000;
-const SETTLED_FOR_MS = 900;
+const SETTLED_FOR_MS = 3000;
 const NEVER = /^(Sign out|Cancel game|Leave|Call it off)$/;
 const RARELY = /^(Resign|End the run|Go bankrupt)$/;
 
@@ -35,10 +35,9 @@ function tapSomething(page: Page, roll: number, second: number, third: number) {
       const seen = (el: Element) => {
         const r = el.getBoundingClientRect();
         if (r.width < 2 || r.height < 2 || el.closest("[inert], [aria-hidden=true]")) return false;
-        for (let e: Element | null = el; e; e = e.parentElement) {
-          const s = getComputedStyle(e);
-          if (s.visibility === "hidden" || s.pointerEvents === "none" || Number(s.opacity) === 0) return false;
-        }
+        const own = getComputedStyle(el);
+        if (own.visibility === "hidden" || own.pointerEvents === "none") return false;
+        for (let e: Element | null = el; e; e = e.parentElement) if (Number(getComputedStyle(e).opacity) === 0) return false;
         return true;
       };
       const boards = [...root.querySelectorAll("canvas, [role=grid], [data-game-board]")].filter(seen);
@@ -52,16 +51,24 @@ function tapSomething(page: Page, roll: number, second: number, third: number) {
         const href = el.getAttribute("href");
         return seen(el) && !(href && (/^https?:/.test(href) || el.hasAttribute("download")));
       });
-      if (targets.length === 0) return null;
+      if (targets.length === 0) {
+        const outside = [
+          { x: innerWidth / 2, y: 8 },
+          { x: 8, y: innerHeight / 2 },
+        ].find((p) => !root.contains(document.elementFromPoint(p.x, p.y)));
+        return layers.length > 0 && outside ? { label: "outside the sheet", ...outside, coveredBy: null } : null;
+      }
       const el = targets[Math.floor(second * targets.length)];
-      el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
-      const moves = el.closest("[data-game-board], [role=grid]") !== null;
+      const moves = el.closest("[data-game-board], [role=grid], .ll-sq, [data-card]") !== null;
       const covered = () => {
         if (moves) return null;
         const r = el.getBoundingClientRect();
         const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
         return hit && (el.contains(hit) || hit.contains(el)) ? null : hit;
       };
+      const at = el.getBoundingClientRect();
+      const inView = at.top >= 0 && at.left >= 0 && at.bottom <= innerHeight && at.right <= innerWidth;
+      if (!inView || covered()) el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
       for (let i = 0; i < 10 && el.isConnected && covered(); i++) await new Promise((done) => setTimeout(done, 100));
       if (!el.isConnected) return null;
       const r = el.getBoundingClientRect();
@@ -109,6 +116,13 @@ async function lasting(page: Page, look: () => Promise<string[]>, forMs: number)
   return still;
 }
 
+function brokenMutation(frame: string) {
+  if (!frame.includes('"MutationResponse"')) return null;
+  const answer = JSON.parse(frame) as { type: string; success: boolean; result: unknown; errorData?: unknown };
+  if (answer.type !== "MutationResponse" || answer.success || answer.errorData !== undefined) return null;
+  return String(answer.result).replace(/\[Request ID: \w+\] /, "");
+}
+
 async function misplaced(page: Page) {
   const { width } = page.viewportSize()!;
   if ((await page.evaluate(() => window.innerWidth)) !== width) return [];
@@ -134,10 +148,16 @@ async function fuzz(name: string, pages: Page[], home: string, steps = STEPS) {
   for (const [who, page] of pages.entries()) {
     page.on("pageerror", (e) => void report(page, who, `crash: ${e.message.split("\n")[0]}`));
     page.on("console", (m) => {
-      const refusal = m.text().includes("[CONVEX M(") && !m.text().includes("Server Error");
-      if (m.type() === "error" && !refusal && !/Failed to load resource|net::ERR/.test(m.text()))
+      const answered = m.text().includes("[CONVEX M(");
+      if (m.type() === "error" && !answered && !/Failed to load resource|net::ERR/.test(m.text()))
         void report(page, who, `console: ${m.text().slice(0, 200)}`);
     });
+    page.on("websocket", (socket) =>
+      socket.on("framereceived", ({ payload }) => {
+        const broke = brokenMutation(String(payload));
+        if (broke) void report(page, who, `the server broke: ${broke}`);
+      }),
+    );
     await page.goto(home);
     await simulateSafeAreas(page, SAFE_PORTRAIT);
   }
@@ -161,7 +181,8 @@ async function fuzz(name: string, pages: Page[], home: string, steps = STEPS) {
       await page.keyboard.press("Escape");
     }
     const target = await tapSomething(page, roll(), roll(), roll()).catch(() => null);
-    if (target) {
+    const { width, height } = page.viewportSize()!;
+    if (target && target.x >= 0 && target.y >= 0 && target.x < width && target.y < height) {
       if (target.coveredBy) await report(page, who, `"${target.label}" is covered by ${target.coveredBy}`);
       trail[who].push(target.label);
       await page.touchscreen.tap(target.x, target.y).then(

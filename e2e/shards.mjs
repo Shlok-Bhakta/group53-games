@@ -45,7 +45,8 @@ export function planShards(keys, seconds, total) {
   weighed.sort((a, b) => b.s - a.s || (a.key < b.key ? -1 : 1));
   const shards = Array.from({ length: total }, () => ({ keys: [], seconds: 0 }));
   for (const t of weighed) {
-    const lightest = shards.reduce((best, s) => (s.seconds < best.seconds ? s : best));
+    const lighter = (s, best) => s.seconds < best.seconds || (s.seconds === best.seconds && s.keys.length < best.keys.length);
+    const lightest = shards.reduce((best, s) => (lighter(s, best) ? s : best));
     lightest.keys.push(t.key);
     lightest.seconds += t.s;
   }

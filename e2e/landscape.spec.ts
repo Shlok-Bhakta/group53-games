@@ -1,5 +1,5 @@
 import { createPlayer, expect, fillLobby, holdsStill, openLobby, ready, test } from "./fixtures";
-import { LANDSCAPE, SAFE_LANDSCAPE, SAFE_PORTRAIT, barGap, expectFitsScreen, rotate, screenProblems, simulateSafeAreas } from "./landscape";
+import { LANDSCAPE, SAFE_LANDSCAPE, SAFE_PORTRAIT, barGap, expectFitsScreen, rotate, simulateSafeAreas } from "./landscape";
 
 test.describe("landscape", () => {
   test("the tabs fit a phone on its side", async ({ phones }) => {
@@ -87,9 +87,7 @@ test.describe("landscape", () => {
       await expect(menu).toHaveCount(0);
       await expect(me.getByRole("button", { name: "Rematch" })).toBeVisible();
       await holdsStill(me);
-      const squares = await me.locator(".ll-sq").evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")));
-      const smallSquare = (problem: string) => problem.endsWith("under 44px") && squares.some((name) => problem.includes(`"${name}"`));
-      expect((await screenProblems(me, SAFE_LANDSCAPE)).filter((problem) => !smallSquare(problem))).toEqual([]);
+      await expectFitsScreen(me);
     });
 });
 

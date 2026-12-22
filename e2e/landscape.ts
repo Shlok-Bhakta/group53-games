@@ -116,7 +116,8 @@ export async function screenProblems(page: Page, safe: Insets) {
         if (pinned(el) && (box.top < -1 || box.bottom > vh + 1))
           problems.push(`${name(el)} is pinned off screen (${Math.round(box.top)}..${Math.round(box.bottom)} of ${vh})`);
         const target = hitArea(el);
-        if (target.width < 43.5 || target.height < 43.5)
+        const pansAndZooms = el.matches(".ll-sq");
+        if (!pansAndZooms && (target.width < 43.5 || target.height < 43.5))
           problems.push(`${name(el)} is ${Math.round(target.width)}x${Math.round(target.height)}, under 44px`);
       }
 

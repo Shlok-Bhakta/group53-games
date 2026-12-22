@@ -729,10 +729,15 @@ test("the clipped-ring check catches a ring its scrolling or hidden parent cuts 
       pill.style.cssText = `display:block;width:80px;height:44px;flex-shrink:0;margin-left:${before}px;box-shadow:0 0 0 2px red`;
       el.append(pill);
       document.body.append(el);
+      return el;
     };
     strip("0 12px", "Cut pill");
     strip("4px 12px", "Roomy pill");
     strip("0 12px", "Pill to scroll to", 400);
+    const wrapped = document.createElement("div");
+    wrapped.style.cssText = "overflow:hidden;width:224px";
+    document.body.append(wrapped);
+    wrapped.append(strip("4px 12px", "Pill half scrolled away", 170));
     const box = document.createElement("div");
     box.style.cssText = "overflow:hidden;width:60px;padding:4px";
     const wide = document.createElement("span");

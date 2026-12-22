@@ -335,11 +335,13 @@ export function clippedRings(page: Page | Frame) {
       if (!out || !visible(el) || looping(el)) continue;
       const r = el.getBoundingClientRect();
       let onCamera = false;
+      let slidesX = false;
+      let slidesY = false;
       for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
         const s = getComputedStyle(a);
-        const clipsX = s.overflowX !== "visible";
-        const clipsY = s.overflowY !== "visible";
-        if (!clipsX && !clipsY) {
+        const clipsX = s.overflowX !== "visible" && !slidesX;
+        const clipsY = s.overflowY !== "visible" && !slidesY;
+        if (s.overflowX === "visible" && s.overflowY === "visible") {
           onCamera ||= s.transform !== "none";
           continue;
         }
@@ -347,7 +349,8 @@ export function clippedRings(page: Page | Frame) {
         const scrollsX = s.overflowX === "auto" || s.overflowX === "scroll";
         const scrollsY = s.overflowY === "auto" || s.overflowY === "scroll";
         const outOfReach =
-          (!scrollsX && (r.right <= box.left || r.left >= box.right)) || (!scrollsY && (r.bottom <= box.top || r.top >= box.bottom));
+          (clipsX && !scrollsX && (r.right <= box.left || r.left >= box.right)) ||
+          (clipsY && !scrollsY && (r.bottom <= box.top || r.top >= box.bottom));
         if (outOfReach) break;
         const zoom = zoomOf(a);
         const left = box.left + (a.clientLeft - (scrollsX ? a.scrollLeft : 0)) * zoom;
@@ -364,6 +367,8 @@ export function clippedRings(page: Page | Frame) {
           problems.push(`${named(el)} loses its ${cut.join(" and ")} edge inside ${named(a)} on ${location.pathname}`);
           break;
         }
+        slidesX ||= scrollsX && a.scrollWidth > a.clientWidth;
+        slidesY ||= scrollsY && a.scrollHeight > a.clientHeight;
       }
     }
     return problems;

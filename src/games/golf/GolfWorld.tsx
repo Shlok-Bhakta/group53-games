@@ -118,10 +118,12 @@ export default function GolfWorld({ course: COURSE, hole, round }: { course: Cou
     cam.current.y = (bounds.y0 + bounds.y1) / 2;
   };
   const layout = useEffectEvent(() => {
-    const r = wrap.current!.getBoundingClientRect();
+    const canvas = cv.current;
+    if (!wrap.current || !canvas) return;
+    const r = wrap.current.getBoundingClientRect();
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    cv.current!.width = Math.round(r.width * dpr);
-    cv.current!.height = Math.round(r.height * dpr);
+    canvas.width = Math.round(r.width * dpr);
+    canvas.height = Math.round(r.height * dpr);
     const b = box.current;
     b.w = r.width;
     b.h = r.height;
