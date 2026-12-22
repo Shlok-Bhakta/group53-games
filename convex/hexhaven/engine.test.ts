@@ -382,6 +382,7 @@ describe("trading", () => {
     expect(rateFor(g.s, 0, 3)).toBe(4);
     g.s.players[0].res = [0, 0, 2, 0, 0];
     const after = play(g, 0, { k: "bank", give: 2, get: 4 });
+    expect(say(after.events[0], () => "you")).toBe(`You traded ${rateFor(g.s, 0, 2)} wool with the bank for 1 ore.`);
     expect(after.s.players[0].res).toEqual([0, 0, 0, 0, 1]);
     expect(bankOf(after.s)[4]).toBe(LAYOUTS.standard.supply - 1 - g.s.players[1].res[4]);
   });

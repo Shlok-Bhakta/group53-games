@@ -29,10 +29,12 @@ const PIECE = { road: "a road", village: "a settlement", town: "a city" } as con
 
 type Name = (seat: number) => string;
 const cap = (s: string) => s.replace(/^./, (c) => c.toUpperCase());
+const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
 
 export function say(e: Ev, name: Name): string | null {
   const who = (seat: number) => name(seat);
   const verb = (seat: number, you: string, them: string) => (who(seat) === "you" ? you : them);
+  const whose = (seat: number) => verb(seat, "your", `${who(seat)}'s`);
   switch (e.t) {
     case "build":
       return cap(`${who(e.seat)} built ${PIECE[e.kind]}.`);
@@ -59,18 +61,20 @@ export function say(e: Ev, name: Name): string | null {
       if (e.card === "corner") return cap(`${who(e.seat)} played ${CARD_NAMES[e.card]} and took ${e.took ?? 0} ${resName(e.r ?? 0)}.`);
       return cap(`${who(e.seat)} played ${CARD_NAMES[e.card]}.`);
     case "bank":
-      return cap(`${who(e.seat)} traded ${e.n} ${resName(e.give)} with the bank for 1 ${resName(e.get)}.`);
+      return cap(
+        `${who(e.seat)} traded ${e.paid === undefined ? "" : `${e.paid} `}${resName(e.give)} with the bank for 1 ${resName(e.get)}.`,
+      );
     case "offer":
       return cap(
         `${who(e.offer.from)} offered ${e.offer.to >= 0 ? who(e.offer.to) : "anyone"} ${handText(e.offer.give)} for ${handText(e.offer.get)}.`,
       );
     case "traded":
-      return cap(`${who(e.by)} took ${who(e.offer.from)}'s ${handText(e.offer.give)} for ${handText(e.offer.get)}.`);
+      return cap(`${who(e.by)} took ${whose(e.offer.from)} ${handText(e.offer.give)} for ${handText(e.offer.get)}.`);
     case "untrade":
       if (e.why === "lapse")
         return cap(`${who(e.offer.from)} no longer ${verb(e.offer.from, "hold", "holds")} ${handText(e.offer.give)}, so that offer's off.`);
-      if (e.why === "reject" && e.all) return cap(`everyone turned down ${who(e.offer.from)}'s trade.`);
-      return e.why === "reject" ? cap(`${who(e.by)} turned down ${who(e.offer.from)}'s trade.`) : null;
+      if (e.why === "reject" && e.all) return cap(`everyone turned down ${whose(e.offer.from)} trade.`);
+      return e.why === "reject" ? cap(`${who(e.by)} turned down ${whose(e.offer.from)} trade.`) : null;
     case "award":
       if (e.seat < 0) return `Nobody has the ${e.kind === "road" ? "longest road" : "largest army"} now.`;
       return cap(`${who(e.seat)} ${verb(e.seat, "have", "has")} the ${e.kind === "road" ? "longest road" : "largest army"}.`);
@@ -79,6 +83,6 @@ export function say(e: Ev, name: Name): string | null {
     case "out":
       return cap(`${who(e.seat)} left the game.`);
     case "win":
-      return cap(`${who(e.seat)} won with ${e.points} points.`);
+      return cap(`${who(e.seat)} won with ${plural(e.points, "point")}.`);
   }
 }

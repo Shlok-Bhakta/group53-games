@@ -135,6 +135,9 @@ const ICONS: Partial<Record<Square["kind"], ReactNode>> = {
   rail: <TrainIcon weight="fill" />,
 };
 
+const LONGEST_FITTING_WORD = 12;
+const hasLongWord = (name: string) => name.split(" ").some((word) => word.length > LONGEST_FITTING_WORD);
+
 function Face({ sq, box }: { sq: Square; box: Box }) {
   const corner = box.edge === "corner";
   const icon =
@@ -158,7 +161,7 @@ function Face({ sq, box }: { sq: Square; box: Box }) {
   const sub = sq.kind === "go" ? "Collect $200" : "price" in sq ? money(sq.price) : sq.kind === "tax" ? `Pay ${money(sq.amount)}` : null;
   return (
     <span className={cn("ll-face", corner && "ll-corner", sq.kind === "street" && `ll-banded-${box.edge}`)}>
-      {sq.kind !== "go" && <span className="ll-name">{sq.name}</span>}
+      {sq.kind !== "go" && <span className={cn("ll-name", hasLongWord(sq.name) && "ll-long")}>{sq.name}</span>}
       {icon && <span className="ll-icon">{icon}</span>}
       {sub && <span className="ll-price">{sub}</span>}
     </span>

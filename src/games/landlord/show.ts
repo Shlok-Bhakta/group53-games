@@ -88,7 +88,6 @@ function apply(s0: MonoState, e: Ev): MonoState {
 }
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const capitalized = (text: string) => text.replace(/^./, (c) => c.toUpperCase());
 
 type LogPage = NonNullable<FunctionReturnType<typeof api.landlord.log>>;
 type Inputs = { real: MonoState; mySeat: number; nameOf: (seat: number) => string; onLook: (pos: number, fresh: boolean) => void };
@@ -152,8 +151,7 @@ class ShowRunner {
     const { mySeat, nameOf } = this.inputs;
     const text = say(e, (seat) => (seat === mySeat ? "you" : nameOf(seat)));
     if (!text) return;
-    const line = capitalized(text);
-    this.patch({ line, feed: [...this.snap.feed.slice(-FEED_KEPT), { key: ++this.keys, text: line }] });
+    this.patch({ line: text, feed: [...this.snap.feed.slice(-FEED_KEPT), { key: ++this.keys, text }] });
   }
   private startCatchingUp() {
     this.catchingUp = true;
@@ -316,7 +314,11 @@ class ShowRunner {
           highlight: null,
           dice: null,
           line:
-            e.seat === mySeat ? (e.again ? "Doubles: roll again" : "Your turn") : `${nameOf(e.seat)}'s ${e.again ? "roll again" : "turn"}`,
+            e.seat === mySeat
+              ? e.again
+                ? "Doubles: roll again"
+                : "Your move"
+              : `${nameOf(e.seat)}${e.again ? " rolls again" : "'s turn"}`,
         });
         onLook(s.players[e.seat].pos, true);
         if (e.seat === mySeat && live) sfx("turn", { live: true });

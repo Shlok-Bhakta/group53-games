@@ -69,7 +69,7 @@ export type EvBody =
   | { t: "steal"; seat: number; from: number; r: number }
   | { t: "buy"; seat: number }
   | { t: "play"; seat: number; card: Exclude<Dev, "point">; got?: Hand; r?: number; took?: number }
-  | { t: "bank"; seat: number; give: number; n: number; get: number }
+  | { t: "bank"; seat: number; give: number; paid?: number; get: number }
   | { t: "offer"; offer: Offer }
   | { t: "traded"; offer: Offer; by: number }
   | { t: "untrade"; offer: Offer; by: number; why: "reject" | "withdraw" | "lapse"; all?: boolean }
@@ -834,7 +834,7 @@ function apply(game: Game, seat: number, a: Action, rng: Rng): Game {
       if (bankOf(s)[a.get] < 1) throw new Error("The bank's out of that.");
       p.res[a.give] -= n;
       p.res[a.get]++;
-      t.emit({ t: "bank", seat, give: a.give, n, get: a.get });
+      t.emit({ t: "bank", seat, give: a.give, paid: n, get: a.get });
       return g;
     }
     case "end": {

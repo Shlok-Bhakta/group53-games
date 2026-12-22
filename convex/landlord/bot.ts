@@ -3,8 +3,8 @@ import {
   cantAccept,
   cantBuild,
   cantMortgage,
+  cantOffer,
   cantSell,
-  cantTrade,
   cantUnmortgage,
   actor,
   ownsGroup,
@@ -60,7 +60,7 @@ export function spare(s: MonoState, seat: number, rng: Rng): Action | null {
         give: { cash: Math.max(0, cash), props: [], free: [] },
         get: { cash: 0, props: [i], free: [] },
       };
-      if (cash > 0 && !cantTrade(s, offer)) return { k: "offer", to: owner, give: offer.give, get: offer.get };
+      if (cash > 0 && !cantOffer(s, offer)) return { k: "offer", to: owner, give: offer.give, get: offer.get };
     }
   }
   return null;

@@ -1,11 +1,12 @@
 import { BOARD } from "./board";
 import { DECKS } from "./cards";
-import { BANK, POT, type Ev, type Side, type Trade } from "./engine";
+import { BANK, POT, type Ev, type Side } from "./engine";
 
 export const money = (n: number) => `$${n.toLocaleString("en-US")}`;
 export const squareName = (pos: number) => BOARD[pos]?.name ?? "somewhere";
 
 type Name = (seat: number) => string;
+const cap = (s: string) => s.replace(/^./, (c) => c.toUpperCase());
 const party = (seat: number, name: Name) => (seat === BANK ? "the bank" : seat === POT ? "the jackpot" : name(seat));
 
 export function sideText(side: Side): string {
@@ -13,9 +14,14 @@ export function sideText(side: Side): string {
   return parts.length ? parts.join(", ") : "nothing";
 }
 
-export const tradeText = (t: Trade, name: Name) => `${name(t.from)} offers ${sideText(t.give)} for ${sideText(t.get)}`;
-
 export function say(e: Ev, name: Name): string | null {
+  const text = sentence(e, name);
+  return text && cap(text);
+}
+
+function sentence(e: Ev, name: Name): string | null {
+  const verb = (seat: number, you: string, them: string) => (name(seat) === "you" ? you : them);
+  const whose = (seat: number) => verb(seat, "your", `${name(seat)}'s`);
   switch (e.t) {
     case "roll":
       return e.util ? `${name(e.seat)} rolled ${e.dice[0] + e.dice[1]} for the utility.` : null;
@@ -71,7 +77,7 @@ export function say(e: Ev, name: Name): string | null {
         : e.how === "card"
           ? `${name(e.seat)} used a get-out-of-jail card.`
           : e.how === "third"
-            ? `${name(e.seat)} paid their way out of jail.`
+            ? `${name(e.seat)} paid ${verb(e.seat, "your", "their")} way out of jail.`
             : null;
     case "build":
       return e.houses === 5 ? `A hotel went up on ${squareName(e.pos)}.` : null;
@@ -86,11 +92,11 @@ export function say(e: Ev, name: Name): string | null {
     case "unsold":
       return `Nobody bid on ${squareName(e.pos)}.`;
     case "debt":
-      return `${name(e.seat)} owes ${party(e.to, name)} ${money(e.amount)} and has to raise it.`;
+      return `${name(e.seat)} ${verb(e.seat, "owe", "owes")} ${party(e.to, name)} ${money(e.amount)} and ${verb(e.seat, "have", "has")} to raise it.`;
     case "offer":
-      return `${tradeText(e.trade, name)}.`;
+      return `${name(e.trade.from)} ${verb(e.trade.from, "offer", "offers")} ${sideText(e.trade.give)} for ${sideText(e.trade.get)}.`;
     case "traded":
-      return `${name(e.trade.to)} took ${name(e.trade.from)}'s trade.`;
+      return `${name(e.trade.to)} took ${whose(e.trade.from)} trade.`;
     case "untrade":
       return e.why === "reject" ? `${name(e.by)} turned a trade down.` : null;
     case "out":

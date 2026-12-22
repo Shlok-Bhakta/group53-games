@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { noHand } from "../../../convex/hexhaven/board";
+import { noHand, type Hand } from "../../../convex/hexhaven/board";
 import { bankOf, cantAccept, cantOffer, cantTrade, rateFor, type HexState, type Offer } from "../../../convex/hexhaven/engine";
 import { handText, resName } from "../../../convex/hexhaven/text";
 import type { MatchView } from "../../../convex/matches";
@@ -15,20 +15,25 @@ import { Counts, ResPicker, useHexMove } from "./parts";
 export const offersFor = (s: HexState, seat: number) =>
   s.offers.filter((o) => o.from !== seat && (o.to === seat || (o.to < 0 && !o.no.includes(seat))));
 
+type OfferDraft = { to: number; give: Hand; get: Hand };
+export const blankOffer = (to = -1): OfferDraft => ({ to, give: noHand(), get: noHand() });
+
 export function TradeSheet({
   open,
   onClose,
   match,
   state,
   seat,
-  partner,
+  draft,
+  onDraft,
 }: {
   open: boolean;
   onClose: () => void;
   match: MatchView;
   state: HexState;
   seat: number;
-  partner?: number;
+  draft: OfferDraft;
+  onDraft: (draft: OfferDraft) => void;
 }) {
   const toMe = offersFor(state, seat);
   const fromMe = state.offers.filter((o) => o.from === seat);
@@ -47,7 +52,7 @@ export function TradeSheet({
       ) : (
         <>
           {bank && <BankTrade match={match} state={state} seat={seat} />}
-          <NewOffer key={partner ?? -1} match={match} state={state} seat={seat} partner={partner} />
+          <NewOffer match={match} state={state} seat={seat} draft={draft} onDraft={onDraft} />
         </>
       )}
     </Sheet>
@@ -147,12 +152,22 @@ function BankTrade({ match, state, seat }: { match: MatchView; state: HexState; 
   );
 }
 
-function NewOffer({ match, state, seat, partner: chosen }: { match: MatchView; state: HexState; seat: number; partner?: number }) {
+function NewOffer({
+  match,
+  state,
+  seat,
+  draft,
+  onDraft,
+}: {
+  match: MatchView;
+  state: HexState;
+  seat: number;
+  draft: OfferDraft;
+  onDraft: (draft: OfferDraft) => void;
+}) {
   const act = useHexMove(match._id, state.seq);
   const others = state.players.flatMap((p, i) => (i !== seat && !p.out ? [i] : []));
-  const [partner, setPartner] = useState(chosen ?? -1);
-  const [give, setGive] = useState(noHand);
-  const [get, setGet] = useState(noHand);
+  const { to: partner, give, get } = draft.to < 0 || others.includes(draft.to) ? draft : blankOffer();
   const why = cantOffer(state, seat, partner, give, get);
   const name = (i: number) => match.players[i]?.name ?? "Someone";
   return (
@@ -167,7 +182,7 @@ function NewOffer({ match, state, seat, partner: chosen }: { match: MatchView; s
               size="chip"
               role="radio"
               aria-checked={partner === i}
-              onClick={() => setPartner(i)}
+              onClick={() => partner !== i && onDraft(blankOffer(i))}
               className={cn(
                 "shrink-0 gap-2 rounded-full py-1 pr-3 transition-colors duration-150",
                 i < 0 ? "pl-3" : "pl-1",
@@ -181,19 +196,14 @@ function NewOffer({ match, state, seat, partner: chosen }: { match: MatchView; s
         </div>
       )}
       <span className="px-1 text-footnote text-muted-foreground">You give</span>
-      <Counts label="You give" value={give} max={state.players[seat].res} onChange={setGive} />
+      <Counts label="You give" value={give} max={state.players[seat].res} onChange={(next) => onDraft({ to: partner, give: next, get })} />
       <span className="px-1 text-footnote text-muted-foreground">You get</span>
-      <Counts label="You get" value={get} onChange={setGet} />
+      <Counts label="You get" value={get} onChange={(next) => onDraft({ to: partner, give, get: next })} />
       <AsyncButton
         size="xl"
         className="w-full"
         disabled={!!why}
-        onClick={() =>
-          act({ k: "offer", to: partner, give, get }).then(() => {
-            setGive(noHand());
-            setGet(noHand());
-          })
-        }
+        onClick={() => act({ k: "offer", to: partner, give, get }).then(() => onDraft(blankOffer(partner)))}
       >
         {partner < 0 ? "Offer to everyone" : `Send to ${name(partner)}`}
       </AsyncButton>

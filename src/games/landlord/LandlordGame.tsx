@@ -17,13 +17,14 @@ import { Board } from "./Board";
 import { CLOSE, UNMEASURED_VIEW, useCamera, type CameraView } from "./camera";
 import { DeedSheet, useLandlordMove } from "./Deed";
 import { Dock } from "./Dock";
+import { blankDraft, openDraft, type TradeStart } from "./draft";
 import { centerOf } from "./geometry";
 import { HoldingsSheet } from "./Holdings";
 import { usePhoneLandscape } from "@/components/game/landscape";
 import { LandlordMenu, PlayerSheet } from "./LandlordMenu";
 import { Overlays } from "./Overlays";
 import { useShow } from "./show";
-import { TradeSheet, type TradeStart } from "./Trade";
+import { TradeSheet } from "./Trade";
 
 type MeasuredView = CameraView & { landscape: boolean };
 
@@ -112,7 +113,12 @@ export default function LandlordGame({ match, meId }: { match: MatchView; meId: 
   const [menu, setMenu] = useState(false);
   const [deed, setDeed] = useState<number | null>(null);
   const [holdings, setHoldings] = useState(false);
-  const [trade, setTrade] = useState<TradeStart | null>(null);
+  const [trading, setTrading] = useState(false);
+  const [draft, setDraft] = useState(() => blankDraft());
+  const openTrade = (start: TradeStart = {}) => {
+    setDraft((was) => openDraft(was, start));
+    setTrading(true);
+  };
   const [player, setPlayer] = useState<number | null>(null);
   const [pick, setPick] = useState<number | null>(null);
   const act = useLandlordMove(match._id);
@@ -125,7 +131,7 @@ export default function LandlordGame({ match, meId }: { match: MatchView; meId: 
   const status = over
     ? "Game over"
     : shown.busy
-      ? (shown.line ?? (state.current === mySeat ? "Your turn" : `${nameOf(state.current)}'s turn`))
+      ? (shown.line ?? (state.current === mySeat ? "Your move" : `${nameOf(state.current)}'s turn`))
       : up === mySeat
         ? ph.k === "auction"
           ? `Auction: ${squareName(ph.pos)}`
@@ -133,7 +139,7 @@ export default function LandlordGame({ match, meId }: { match: MatchView; meId: 
             ? "You owe money"
             : ph.k === "buy"
               ? `Buy ${squareName(ph.pos)}?`
-              : "Your turn"
+              : "Your move"
         : `${nameOf(up)}${ph.k === "auction" ? " to bid" : ph.k === "debt" ? " is raising money" : ph.k === "buy" ? " is deciding" : "'s turn"}`;
 
   const bar = (
@@ -194,7 +200,7 @@ export default function LandlordGame({ match, meId }: { match: MatchView; meId: 
         if (p && !p.out) look(p.pos, true);
       }}
       onHoldings={() => setHoldings(true)}
-      onTrade={() => setTrade({})}
+      onTrade={() => openTrade()}
       over={over}
     />
   );
@@ -256,7 +262,7 @@ export default function LandlordGame({ match, meId }: { match: MatchView; meId: 
         busy={shown.busy}
         onTrade={(seat, pos) => {
           setDeed(null);
-          setTrade({ with: seat, want: pos });
+          openTrade({ with: seat, want: pos });
         }}
       />
       {mySeat >= 0 && (
@@ -270,7 +276,15 @@ export default function LandlordGame({ match, meId }: { match: MatchView; meId: 
             busy={shown.busy}
             onDeed={(pos) => setDeed(pos)}
           />
-          <TradeSheet open={trade !== null} start={trade ?? {}} onClose={() => setTrade(null)} match={match} state={state} seat={mySeat} />
+          <TradeSheet
+            open={trading}
+            draft={draft}
+            onDraft={setDraft}
+            onClose={() => setTrading(false)}
+            match={match}
+            state={state}
+            seat={mySeat}
+          />
         </>
       )}
       <PlayerSheet
@@ -282,7 +296,7 @@ export default function LandlordGame({ match, meId }: { match: MatchView; meId: 
         onDeed={(pos) => setDeed(pos)}
         onTrade={(seat) => {
           setPlayer(null);
-          setTrade({ with: seat });
+          openTrade({ with: seat });
         }}
       />
       <Sheet open={pick !== null} onClose={() => setPick(null)} title={pick !== null ? `Go to ${squareName(pick)}?` : ""} closable>

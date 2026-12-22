@@ -1,6 +1,18 @@
 import type { Page } from "@playwright/test";
 import { anyApi } from "convex/server";
-import { admin, createPlayer, expect, fillLobby, getMatch, holdsStill, openLobby, readyForShot, test, type Phones } from "./fixtures";
+import {
+  admin,
+  createPlayer,
+  expect,
+  fillLobby,
+  getMatch,
+  holdsStill,
+  openLobby,
+  readyForShot,
+  resign,
+  test,
+  type Phones,
+} from "./fixtures";
 import { SAFE_LANDSCAPE, SAFE_PORTRAIT, expectFitsScreen, rotate, simulateSafeAreas } from "./landscape";
 
 type Hex = {
@@ -53,6 +65,8 @@ test("Catan has a card on Games and a mode page with its settings", async ({ pho
   await expect(page.getByRole("heading", { name: "Catan" })).toBeVisible();
   await page.goto("/Hexhaven/mode/classic");
   await expect(page).toHaveURL(/\/catan\/mode\/classic$/);
+  await page.goto("/catan");
+  await expect(page.getByRole("heading", { name: "Catan", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Settings" }).click();
   for (const group of ["Points to win", "Hand limit on a 7", "Friendly robber", "Numbers", "Hands"])
     await expect(page.getByRole("radiogroup", { name: group })).toBeVisible();
@@ -143,8 +157,8 @@ test("details: tap a hex, tap a build you can't afford, hold one you can, tap a 
   await up.keyboard.press("Escape");
   await expect(info).toHaveCount(0);
 
-  const box = (await road.boundingBox())!;
-  await up.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await holdsStill(up);
+  await road.hover();
   await up.mouse.down();
   await expect(info).toHaveAttribute("data-info", "piece");
   await up.mouse.up();
@@ -170,17 +184,87 @@ test("a trade: offered on one phone, accepted on the other", async ({ phones }) 
   await admin().mutation(anyApi.testing.hexhavenPatch, { id, state: { phase: { k: "main" }, current: seat, players } });
   await up.getByRole("button", { name: "Trade" }).click();
   const offer = up.getByRole("region", { name: "New offer" });
+  const giving = offer.getByLabel("You give: Lumber");
+  const getting = offer.getByLabel("You get: Ore");
   await offer.getByRole("button", { name: "More lumber" }).first().click();
   await offer.getByRole("group", { name: "You get" }).getByRole("button", { name: "More ore" }).click();
   await shot(up, "trade");
+  await up.keyboard.press("Escape");
+  await expect(offer).toHaveCount(0);
+  await up.getByRole("button", { name: "Trade" }).click();
+  await expect(giving, "closing the sheet to look at the board keeps the offer").toHaveText("1");
+  await expect(getting).toHaveText("1");
   await offer.getByRole("button", { name: "Offer to everyone" }).click();
   await expect.poll(async () => (await stateOf(id)).offers.length).toBe(1);
   await expect(other.getByRole("button", { name: "Trade" })).toContainText("1", { timeout: 15_000 });
   await other.getByRole("button", { name: "Trade" }).click();
   await other.getByRole("button", { name: "Accept" }).click();
   await expect.poll(async () => (await stateOf(id)).players[seat].res).toEqual([1, 0, 0, 0, 1]);
+  await expect(giving, "sending clears it").toHaveText("0");
+  await expect(getting).toHaveText("0");
+  await offer.getByRole("button", { name: "More lumber" }).first().click();
+  await offer.getByRole("radio").nth(1).click();
+  await expect(giving, "picking who it's for starts it over").toHaveText("0");
   await up.keyboard.press("Escape");
   await expect(up.locator('[data-res="4"]')).toHaveAttribute("data-count", "1");
+});
+
+test("the menu has everyone's points, building costs, the log and Resign", async ({ phones }) => {
+  test.setTimeout(150_000);
+  const [a, b, c] = await Promise.all([createPlayer("Shlok"), createPlayer("Chris"), createPlayer("Sam")]);
+  const pages = await Promise.all([a, b, c].map((player) => phones.open({ player, push: "on" })));
+  const id = await openLobby(pages[0], "hexhaven", "classic");
+  await fillLobby(pages[0], pages.slice(1));
+  for (const p of pages) await expect(p.getByRole("group", { name: "The island" })).toBeVisible({ timeout: 20_000 });
+  await admin().mutation(anyApi.testing.hexhavenBots, { id, steps: 12 });
+  const m = await getMatch(id);
+  const s = m.state as Hex;
+  const page = pages[[a, b, c].findIndex((p) => p.userId === m.players[s.current].userId)];
+  const players = s.players.map((p, i) => ({ ...p, res: i === s.current ? [1, 0, 0, 0, 0] : [2, 0, 0, 0, 0] }));
+  await admin().mutation(anyApi.testing.hexhavenPatch, { id, state: { phase: { k: "main" }, players } });
+  await expect(page.getByRole("button", { name: "End turn" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Log" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Menu" }).click();
+  const menu = page.getByRole("dialog", { name: "Catan" });
+  const scores = menu.getByRole("list", { name: "Scores" });
+  await expect(scores.getByRole("listitem")).toHaveCount(3);
+  await expect(scores.locator('[aria-current="true"]')).toContainText("You");
+  await expect(scores.locator('[aria-current="true"]')).toContainText("1 card");
+  await expect(scores.getByLabel("2 points")).toHaveCount(3);
+  await expect(menu.getByRole("list", { name: "Building costs" })).toBeVisible();
+  await expect(menu.getByRole("list", { name: "What happened" })).toContainText("You built a road.");
+  await holdsStill(page);
+  await expectFitsScreen(page, SAFE_PORTRAIT);
+  await shot(page, "menu");
+  await menu.getByRole("button", { name: "Close" }).click();
+  await expect(menu).toHaveCount(0);
+
+  await resign(page);
+  await expect.poll(async () => (await getMatch(id)).state.players[s.current].out).toBe(true);
+  expect((await getMatch(id)).status).toBe("active");
+  await expect(page.getByText("You're out. Stick around to see who wins.")).toBeVisible();
+  await page.getByRole("button", { name: "Menu" }).click();
+  await expect(scores).toContainText("Resigned");
+  await expect(menu.getByRole("button", { name: "Resign" })).toHaveCount(0);
+});
+
+test("the Cards badge counts only the cards you can play", async ({ phones }) => {
+  test.setTimeout(120_000);
+  const { id, up } = await startGame(phones);
+  await pastSetup(id);
+  const s = await stateOf(id);
+  const mine = [
+    { c: "knight", t: s.turn - 1 },
+    { c: "knight", t: s.turn },
+    { c: "point", t: s.turn - 1 },
+  ];
+  const players = s.players.map((p, i) => (i === s.current ? { ...p, devs: mine.length } : p));
+  const held = s.players.map((_, i) => (i === s.current ? mine : []));
+  await admin().mutation(anyApi.testing.hexhavenPatch, { id, state: { phase: { k: "main" }, players }, held });
+  const cards = up.locator("[data-dock]").getByRole("button", { name: /^Cards/ });
+  await expect(cards).toHaveText("Cards1");
+  await cards.click();
+  await expect(up.locator('[data-card="knight"]')).toContainText("×2");
 });
 
 test("an offer made off-turn outlasts the turn, lists who declined, and goes once everyone has", async ({ phones }) => {
@@ -245,9 +329,10 @@ test("a 7: the other phone gives back half, and the roller moves the bandit", as
   await other.getByRole("button", { name: "Give back 4", exact: true }).click();
   await expect.poll(async () => (await stateOf(id)).phase.k).toBe("bandit");
   await up.locator('[data-pick="hex"]').first().click();
-  const rob = up.getByRole("button", { name: /^Rob / });
-  if (await rob.count()) await rob.first().click();
-  else await up.getByRole("button", { name: "Move the robber here" }).click();
+  await up
+    .getByRole("button", { name: /^(Rob |Move the robber here)/ })
+    .first()
+    .click();
   await expect.poll(async () => (await stateOf(id)).phase.k).toBe("main");
   const bandit = String(((await getMatch(id)).state as { bandit: number }).bandit);
   for (const p of [up, other]) await expect(p.locator("[data-pieces]")).toHaveAttribute("data-bandit-at", bandit);
@@ -291,8 +376,13 @@ test("hexhaven-screens", async ({ phones }) => {
   await up.reload();
   await expect(up.getByRole("group", { name: "The island" })).toBeVisible();
   await shot(up, "midgame");
-  await up.getByRole("button", { name: "Log" }).click();
-  await shot(up, "log");
+  await up.getByRole("button", { name: "Menu" }).click();
+  const log = up.getByRole("list", { name: "What happened" });
+  await expect(log).toBeVisible();
+  await readyForShot(up);
+  await log.getByRole("listitem").nth(8).scrollIntoViewIfNeeded();
+  await expect(log.getByRole("listitem").nth(8)).toBeInViewport();
+  await up.screenshot({ path: "e2e/.state/screens/hexhaven-log.png" });
   await up.keyboard.press("Escape");
   await up.locator("[data-seat]").first().click();
   await shot(up, "player");

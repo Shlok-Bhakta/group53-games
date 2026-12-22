@@ -4,7 +4,7 @@ import type { Id } from "../_generated/dataModel";
 import { setup, signedIn } from "../test.setup";
 import { REMIND_MS, load, store } from "../hexhaven";
 import { geometryOf, noHand } from "./board";
-import { actor, bankOf, roadSpots, villageSpots, type Game, type HexState } from "./engine";
+import { actor, bankOf, roadSpots, standings, villageSpots, type Game, type HexState } from "./engine";
 import { botMove, nextBotSeat } from "./bot";
 
 beforeEach(() => {
@@ -103,6 +103,16 @@ describe("a game of Catan", () => {
     expect(actor(s)).toBe(1);
   });
 
+  test("ending your turn tells the next player it's their move", async () => {
+    const t = setup();
+    const { id, seats } = await game(t, 2);
+    await botsUntil(t, id, seats, (s) => s.phase.k === "main");
+    const up = (await stateOf(t, id)).current;
+    await clearPushes(t);
+    await seats[up].as.mutation(api.hexhaven.move, { id, hands: true, action: { k: "end" } });
+    expect(await pushes(t)).toEqual([expect.objectContaining({ userId: seats[1 - up].userId, title: "Your move" })]);
+  });
+
   test("bought cards are only in the buyer's secret, and the cards query returns only mine", async () => {
     const t = setup();
     const { id, seats } = await game(t, 2);
@@ -137,6 +147,42 @@ describe("a game of Catan", () => {
     await expect(
       seats[up].as.mutation(api.hexhaven.move, { id, hands: true, action: { k: "bank", give: 0, get: 4 }, seen: now.seq }),
     ).rejects.toThrow("changed");
+  });
+
+  test("the same offer sent from two views at once goes out once", async () => {
+    const t = setup();
+    const { id, seats } = await game(t, 2);
+    await botsUntil(t, id, seats, (s) => s.phase.k === "main");
+    const s = await stateOf(t, id);
+    const up = s.current;
+    await patchState(t, id, (x) => (x.players[up].res = [4, 0, 0, 0, 0]));
+    const send = () =>
+      seats[up].as.mutation(api.hexhaven.move, {
+        id,
+        hands: true,
+        action: { k: "offer", to: 1 - up, give: [1, 0, 0, 0, 0], get: [0, 0, 0, 0, 1] },
+        seen: s.seq,
+      });
+    await send();
+    await expect(send()).rejects.toThrow("changed");
+    expect((await stateOf(t, id)).offers).toHaveLength(1);
+  });
+
+  test("resigning with others left takes your hand, leaves your pieces earning nothing, and they play on above you", async () => {
+    const t = setup();
+    const { id, seats } = await game(t, 3);
+    await botsUntil(t, id, seats, (s) => s.phase.k === "main");
+    const up = (await stateOf(t, id)).current;
+    await patchState(t, id, (x) => (x.players[up].res = [2, 0, 0, 0, 0]));
+    const before = await stateOf(t, id);
+    await seats[up].as.mutation(api.matches.resign, { id });
+    const s = await stateOf(t, id);
+    expect((await get(t, id))!.status).toBe("active");
+    expect(s.players[up]).toMatchObject({ out: true, res: noHand() });
+    expect(s.spots).toEqual(before.spots);
+    expect(s.roads).toEqual(before.roads);
+    expect(bankOf(s)[0]).toBe(bankOf(before)[0] + 2);
+    expect(standings(await loadGame(t, id)).at(-1)).toEqual([up]);
   });
 
   test("a free-road tap seen before the free roads ended isn't charged as a paid road", async () => {

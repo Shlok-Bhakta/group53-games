@@ -1,5 +1,5 @@
 import { BOARD, BUYABLE } from "../../../convex/landlord/board";
-import { actor, worth, type MonoState } from "../../../convex/landlord/engine";
+import { actor, alive, worth, type MonoState } from "../../../convex/landlord/engine";
 import { money } from "../../../convex/landlord/text";
 import { settingsOf, type ModeKey } from "../../../convex/modes";
 import type { MatchView } from "../../../convex/matches";
@@ -9,6 +9,7 @@ import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { Button } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/sheet";
 import { seatColor } from "@/games/seats";
+import { plural } from "@/lib/text";
 import { cn } from "@/lib/utils";
 import { landlordRules } from "./rules";
 
@@ -34,14 +35,7 @@ export function LandlordMenu({
       onOpenChange={onOpenChange}
       match={match}
       rules={landlordRules(match.mode as ModeKey, settingsOf(match.mode, match.settings))}
-      footer={
-        playing && (
-          <MenuResign
-            match={match}
-            detail="You go bankrupt to the bank: your properties are auctioned off and the others play on. You place last."
-          />
-        )
-      }
+      footer={playing && <MenuResign match={match} detail={resignDetail(match, state, mySeat)} />}
       scores={
         <Scores
           match={match}
@@ -57,6 +51,7 @@ export function LandlordMenu({
               detail: !p.out && (
                 <>
                   worth {money(w)}
+                  {p.jail >= 0 && " · in jail"}
                   <Owned state={state} seat={seat} />
                 </>
               ),
@@ -69,11 +64,18 @@ export function LandlordMenu({
   );
 }
 
+function resignDetail(match: MatchView, state: MonoState, seat: number) {
+  const others = alive(state).filter((i) => i !== seat);
+  if (others.length < 2) return `The game ends and ${match.players[others[0]]?.name ?? "nobody"} wins.`;
+  if (state.rules.short && state.out.length > 0) return "That's the second bankruptcy, so the game ends and whoever's richest wins.";
+  return "You go bankrupt: what you own goes to whoever you owe, or back to the bank. The others play on, and you place below them.";
+}
+
 function Owned({ state, seat }: { state: MonoState; seat: number }) {
   const props = BUYABLE.filter((i) => state.props[i]!.owner === seat);
   if (!props.length) return null;
   return (
-    <div className="flex flex-wrap gap-0.5 pt-1" aria-label={`${props.length} properties`}>
+    <div className="flex flex-wrap gap-0.5 pt-1" aria-label={plural(props.length, "property", "properties")}>
       {props.map((i) => {
         const sq = BOARD[i];
         return (
@@ -119,7 +121,7 @@ export function PlayerSheet({
               <div className="font-display text-title tabular-nums">{p.out ? "Bankrupt" : money(p.cash)}</div>
               <div className="text-footnote text-muted-foreground">
                 worth {money(worth(state, seat))}
-                {p.free.length > 0 && ` · ${p.free.length} get-out-of-jail card${p.free.length > 1 ? "s" : ""}`}
+                {p.free.length > 0 && ` · ${plural(p.free.length, "get-out-of-jail card")}`}
                 {p.jail >= 0 && " · in jail"}
               </div>
             </div>

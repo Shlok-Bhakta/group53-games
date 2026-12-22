@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import { CheckIcon } from "@phosphor-icons/react";
 import { BOARD, BUYABLE, groupOf, unmortgageOf } from "../../../convex/landlord/board";
-import { cantAccept, cantTrade, feesOn, type Deck, type MonoState, type Side, type Trade } from "../../../convex/landlord/engine";
+import { cantAccept, cantOffer, feesOn, type Deck, type MonoState, type Side, type Trade } from "../../../convex/landlord/engine";
 import { money, sideText } from "../../../convex/landlord/text";
 import type { MatchView } from "../../../convex/matches";
 import { AsyncButton } from "@/components/AsyncButton";
@@ -13,30 +13,20 @@ import { Sheet } from "@/components/ui/sheet";
 import { seatColor } from "@/games/seats";
 import { cn } from "@/lib/utils";
 import { useLandlordMove } from "./Deed";
-
-const empty = (): Side => ({ cash: 0, props: [], free: [] });
-export type TradeStart = { with?: number; want?: number; counter?: Trade };
-type Draft = { partner: number; give: Side; get: Side };
-
-function draftFor(start: TradeStart, others: number[]): Draft {
-  if (start.counter) return { partner: start.counter.from, give: { ...start.counter.get }, get: { ...start.counter.give } };
-  return {
-    partner: start.with ?? others[0] ?? -1,
-    give: empty(),
-    get: start.want !== undefined ? { ...empty(), props: [start.want] } : empty(),
-  };
-}
+import { blankDraft, currentDraft, type Draft } from "./draft";
 
 export function TradeSheet({
   open,
-  start,
+  draft: kept,
+  onDraft,
   onClose,
   match,
   state,
   seat,
 }: {
   open: boolean;
-  start: TradeStart;
+  draft: Draft;
+  onDraft: (draft: Draft) => void;
   onClose: () => void;
   match: MatchView;
   state: MonoState;
@@ -44,26 +34,24 @@ export function TradeSheet({
 }) {
   const act = useLandlordMove(match._id);
   const others = state.players.flatMap((p, i) => (i !== seat && !p.out ? [i] : []));
-  const [draft, setDraft] = useState<Draft>(() => ({ partner: others[0] ?? -1, give: empty(), get: empty() }));
-  const [lift, setLift] = useState<number[]>([]);
-  const [openedWith, setOpenedWith] = useState<TradeStart | null>(null);
-  if (open && openedWith !== start) {
-    setOpenedWith(start);
-    setDraft(draftFor(start, others));
-    setLift([]);
-  }
+  const draft = currentDraft(state, seat, others, kept);
   const { partner, give, get } = draft;
-  const setGive = (side: Side) => setDraft((d) => ({ ...d, give: side }));
-  const setGet = (side: Side) => setDraft((d) => ({ ...d, get: side }));
+  const lift = draft.lift.filter((i) => get.props.includes(i));
   const toMe = state.trades.filter((t) => t.to === seat);
   const fromMe = state.trades.filter((t) => t.from === seat);
-  const offer = { from: seat, to: partner, give, get };
-  const why = partner >= 0 ? cantTrade(state, offer) : "Nobody left to trade with.";
+  const why = partner >= 0 ? cantOffer(state, { from: seat, to: partner, give, get, lift }) : "Nobody left to trade with.";
   const name = (i: number) => match.players[i]?.name ?? "Someone";
   return (
     <Sheet open={open} onClose={onClose} title="Trade" closable>
       {toMe.map((t) => (
-        <Offer key={t.id} t={t} state={state} match={match} mine={false} onCounter={() => setDraft(draftFor({ counter: t }, others))} />
+        <Offer
+          key={t.id}
+          t={t}
+          state={state}
+          match={match}
+          mine={false}
+          onCounter={() => onDraft({ partner: t.from, give: t.get, get: t.give, lift: [] })}
+        />
       ))}
       {fromMe.map((t) => (
         <Offer key={t.id} t={t} state={state} match={match} mine />
@@ -79,7 +67,7 @@ export function TradeSheet({
                 size="chip"
                 role="radio"
                 aria-checked={partner === i}
-                onClick={() => setDraft((d) => ({ ...d, partner: i, get: empty() }))}
+                onClick={() => partner !== i && onDraft(blankDraft(i))}
                 className={cn(
                   "shrink-0 gap-2 rounded-full py-1 pl-1 pr-3 transition-colors duration-150",
                   partner === i ? "bg-primary text-primary-foreground" : "bg-muted",
@@ -92,18 +80,20 @@ export function TradeSheet({
           </div>
           {partner >= 0 && (
             <>
-              <Stuff title="You give" state={state} seat={seat} side={give} onChange={setGive} />
-              <Stuff title={`${name(partner)} gives`} state={state} seat={partner} side={get} onChange={setGet} />
-              <Lifts state={state} props={get.props} lift={lift} onChange={setLift} />
+              <Stuff title="You give" state={state} seat={seat} side={give} onChange={(side) => onDraft({ ...draft, give: side })} />
+              <Stuff
+                title={`${name(partner)} gives`}
+                state={state}
+                seat={partner}
+                side={get}
+                onChange={(side) => onDraft({ ...draft, get: side })}
+              />
+              <Lifts state={state} props={get.props} lift={lift} onChange={(next) => onDraft({ ...draft, lift: next })} />
               <AsyncButton
                 size="xl"
                 className="w-full"
                 disabled={!!why}
-                onClick={async () => {
-                  await act({ k: "offer", to: partner, give, get, lift: lift.filter((p) => get.props.includes(p)) });
-                  setDraft((d) => ({ ...d, give: empty(), get: empty() }));
-                  setLift([]);
-                }}
+                onClick={() => act({ k: "offer", to: partner, give, get, lift }).then(() => onDraft(blankDraft(partner)))}
               >
                 Send to {name(partner)}
               </AsyncButton>
@@ -241,7 +231,7 @@ function Stuff({
               key={i}
               variant="bare"
               size="chip"
-              disabled={built(i)}
+              disabled={built(i) && !on}
               aria-pressed={on}
               onClick={() => toggle(i)}
               className="min-h-12 w-full gap-3 px-3"
@@ -285,7 +275,7 @@ function Stuff({
           <Input
             id={cashId}
             inputMode="numeric"
-            className="h-10 w-32 text-right tabular-nums"
+            className="h-11 w-32 text-right tabular-nums"
             value={side.cash ? String(side.cash) : ""}
             placeholder="$0"
             onChange={(e) => onChange({ ...side, cash: Math.max(0, Math.floor(Number(e.target.value.replace(/[^0-9]/g, "")) || 0)) })}

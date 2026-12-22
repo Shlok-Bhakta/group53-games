@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { MinusIcon, PlusIcon } from "@phosphor-icons/react";
 import { BOARD, GROUP_KEYS, mortgageOf, squaresIn, unmortgageOf } from "../../../convex/landlord/board";
 import { cantBuild, cantMortgage, cantSell, cantUnmortgage, raisable, type MonoState } from "../../../convex/landlord/engine";
@@ -7,6 +8,8 @@ import { AsyncButton } from "@/components/AsyncButton";
 import { Group } from "@/components/parts";
 import { Button } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/sheet";
+import { plural } from "@/lib/text";
+import { cn } from "@/lib/utils";
 import { ConfirmMortgage, useLandlordMove } from "./Deed";
 
 export function HoldingsSheet({
@@ -55,7 +58,7 @@ export function HoldingsSheet({
               : prop.houses === 5
                 ? "Hotel"
                 : prop.houses
-                  ? `${prop.houses} house${prop.houses > 1 ? "s" : ""}`
+                  ? plural(prop.houses, "house")
                   : money(sq.kind === "street" || sq.kind === "rail" || sq.kind === "util" ? sq.price : 0);
             return (
               <div key={pos} className="flex min-h-16 items-center gap-2 px-3 py-2">
@@ -77,25 +80,25 @@ export function HoldingsSheet({
                         Sell group
                       </AsyncButton>
                     ) : (
-                      <AsyncButton
-                        variant="secondary"
-                        size="icon"
-                        aria-label={`Sell a building on ${sq.name}`}
-                        disabled={busy || !!cantSell(state, seat, pos)}
+                      <BuildingButton
+                        label={`Sell a building on ${sq.name}`}
+                        why={cantSell(state, seat, pos)}
+                        busy={busy}
+                        onDeed={() => onDeed(pos)}
                         onClick={() => act({ k: "sell", pos })}
                       >
                         <MinusIcon weight="bold" />
-                      </AsyncButton>
+                      </BuildingButton>
                     )}
-                    <AsyncButton
-                      variant="secondary"
-                      size="icon"
-                      aria-label={`Build on ${sq.name}`}
-                      disabled={busy || !!cantBuild(state, seat, pos)}
+                    <BuildingButton
+                      label={`Build on ${sq.name}`}
+                      why={cantBuild(state, seat, pos)}
+                      busy={busy}
+                      onDeed={() => onDeed(pos)}
                       onClick={() => act({ k: "build", pos })}
                     >
                       <PlusIcon weight="bold" />
-                    </AsyncButton>
+                    </BuildingButton>
                   </>
                 )}
                 {prop.mortgaged ? (
@@ -129,6 +132,36 @@ export function HoldingsSheet({
         </Group>
       ))}
     </Sheet>
+  );
+}
+
+function BuildingButton({
+  label,
+  why,
+  busy,
+  onDeed,
+  onClick,
+  children,
+}: {
+  label: string;
+  why: string | null;
+  busy: boolean;
+  onDeed: () => void;
+  onClick: () => Promise<unknown>;
+  children: ReactNode;
+}) {
+  return (
+    <AsyncButton
+      variant="secondary"
+      size="icon"
+      aria-label={label}
+      className={cn(why && "opacity-50")}
+      aria-description={why ?? undefined}
+      disabled={busy}
+      onClick={why ? onDeed : onClick}
+    >
+      {children}
+    </AsyncButton>
   );
 }
 
