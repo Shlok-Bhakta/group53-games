@@ -108,7 +108,7 @@ function ModeScreen({ game, mode }: { game: GameUI; mode: ModeKey }) {
       {!retired && <Challenge mode={mode} meId={me?._id} settings={settings} sent={waiting} />}
       {!retired && joining && <div>{settingsSection}</div>}
 
-      {ratings && <Rules rules={game.rules(mode, settings)} defaultOpen={!ratings[mode]?.games} />}
+      {ratings && <Rules rules={game.rules(mode, settings)} defaultOpen={!retired && !ratings[mode]?.games} />}
 
       {lobby && lobby.live.length > 0 && (
         <Section title="Happening now">

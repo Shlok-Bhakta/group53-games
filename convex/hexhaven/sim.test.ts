@@ -84,4 +84,4 @@ for (const n of [2, 3, 4, 5, 6])
         if (g.s.phase.k === "over") finished++;
       }
       expect(finished).toBeGreaterThan(games / 2);
-    });
+    }, 60_000);

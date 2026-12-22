@@ -182,6 +182,7 @@ export type GameCard = {
   banner: () => ReactNode;
   shelf?: "wip" | "retired";
   by?: string;
+  shareOnCard?: boolean;
   prefetch?: (convex: ConvexReactClient) => void;
 };
 const STONKS: GameCard = {
@@ -196,6 +197,7 @@ const MEREDDIA: GameCard = {
   banner: () => <MereddiaBanner />,
   shelf: "wip",
   by: "Chris",
+  shareOnCard: true,
 };
 const DAILY: GameCard = {
   path: "/daily",

@@ -48,20 +48,22 @@ const portFree = (host, port) =>
 
 const PORT_WAIT_MS = 120_000;
 
-function holderOf(port) {
-  const { stdout } = spawnSync("docker", ["ps", "--filter", `publish=${port}`, "--format", "{{.Names}} (up {{.RunningFor}})"], {
-    encoding: "utf8",
-  });
-  return stdout?.trim().replaceAll("\n", ", ") || "something outside Docker";
+function holderOf(host, port) {
+  const { stdout } = spawnSync("docker", ["ps", "--format", "{{.Names}} {{.Ports}}"], { encoding: "utf8" });
+  const holder = stdout?.split("\n").find((line) => line.includes(`${host}:${port}->`));
+  return holder ? `the container ${holder.split(" ")[0]}` : "something outside Docker";
 }
 
 async function waitForPort(host, port) {
   const end = Date.now() + PORT_WAIT_MS;
   let told = false;
   while (!(await portFree(host, port))) {
-    if (!told) console.log(`${host}:${port} is held by ${holderOf(port)}; waiting for it to finish...`);
+    if (!told) console.log(`${host}:${port} is held by ${holderOf(host, port)}; waiting for it to finish...`);
     told = true;
-    if (Date.now() > end) throw new Error(`${host}:${port} is still held by ${holderOf(port)}. Stop it, then run this again.`);
+    if (Date.now() > end)
+      throw new Error(
+        `${host}:${port} is still held by ${holderOf(host, port)}. If another run is using it, wait for that; if a crash left it behind, remove it.`,
+      );
     await new Promise((r) => setTimeout(r, 2000));
   }
 }
@@ -140,7 +142,7 @@ export async function startBackend({ build = true, slot = 1 } = {}) {
   const url = `http://${host}:${apiPort}`;
   const siteUrl = `http://${host}:${sitePort}`;
   const dir = slotDir(slot);
-  running.set(name, path.join(dir, "backend.log"));
+  running.set(name, path.join(process.env.CI ? path.resolve("test-results") : dir, "backend.log"));
   mkdirSync(dir, { recursive: true });
   const built = build ? buildApp("e2e/.state/dist", url) : Promise.resolve();
   built.catch(() => {});
@@ -221,6 +223,7 @@ process.on("exit", stopRunning);
 function keepLogs(name) {
   const log = running.get(name);
   if (!log) return;
+  mkdirSync(path.dirname(log), { recursive: true });
   const out = openSync(log, "w");
   spawnSync("docker", ["logs", name], { stdio: ["ignore", out, out] });
   closeSync(out);

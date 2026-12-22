@@ -15,7 +15,7 @@ type Props = {
   className?: string;
 } & AriaAttributes &
   (
-    | { to: string; onClick?: never; disabled?: never }
+    | { to: string; onClick?: () => void; disabled?: never }
     | { onClick: () => void; to?: never; disabled?: boolean }
     | { to?: never; onClick?: never; disabled?: never }
   );
@@ -35,7 +35,9 @@ export function ListRow({ leading, title, detail, trailing, size = "md", selecte
   if (to)
     return (
       <Button {...rest} asChild variant="row" size="row" className={cls}>
-        <Link to={to}>{inner}</Link>
+        <Link to={to} onClick={onClick}>
+          {inner}
+        </Link>
       </Button>
     );
   if (onClick)

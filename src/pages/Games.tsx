@@ -9,6 +9,7 @@ import { LargeTitle } from "@/components/AppHeader";
 import { NotificationBanner } from "@/components/NotificationBanner";
 import { SectionTitle } from "@/components/parts";
 import { AvatarStack } from "@/components/PlayerAvatar";
+import { ShareButton } from "@/components/ShareButton";
 import { useNotifications } from "@/notifications";
 import { usePlayingIn } from "@/presence";
 import { cn } from "@/lib/utils";
@@ -79,6 +80,11 @@ function Card({ game: g, index: i, locked }: { game: GameCard; index: number; lo
           className="absolute inset-0 rounded-lg"
           onPointerDown={g.prefetch && (() => g.prefetch!(convex))}
         />
+      )}
+      {!locked && g.shareOnCard && (
+        <div className="absolute right-0 bottom-0">
+          <ShareButton path={g.path} name={g.name} />
+        </div>
       )}
     </motion.article>
   );

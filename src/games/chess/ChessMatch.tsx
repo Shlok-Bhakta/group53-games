@@ -63,11 +63,9 @@ export function ChessGame({ match, meId }: { match: MatchView; meId: Id<"users">
       ) : (
         <RealtimeGame match={match} meId={meId} above={top} below={bottom} overlay={seats} dock={dock()} />
       )}
-      {four && (
-        <InMenu part="scores">
-          <FourScores match={match} meId={meId} />
-        </InMenu>
-      )}
+      <InMenu part="scores">
+        <ChessScores match={match} meId={meId} />
+      </InMenu>
       {mine && match.status === "active" && (
         <InMenu part="footer">
           <Resign match={match} me={mine} />
@@ -297,12 +295,13 @@ function FourStatus({ match, meId }: { match: MatchView; meId: Id<"users"> | und
 const outText = (reason: string) =>
   ({ checkmate: "Mated", stalemate: "Stalemated", resign: "Resigned", timeout: "Timed out", king: "King fell" })[reason] ?? "Out";
 
-function FourScores({ match, meId }: { match: MatchView; meId: Id<"users"> | undefined }) {
+function ChessScores({ match, meId }: { match: MatchView; meId: Id<"users"> | undefined }) {
   const outOf = useOut(match);
   const classic = match.mode === "chess:four" ? (match.state as FourState) : null;
+  const toMove = classic ? classic.turn : sideToMove(match);
   const lines = match.players.map((p, seat) => {
     const out = outOf(p.color);
-    const up = match.status === "active" && classic?.turn === p.color;
+    const up = match.status === "active" && toMove === p.color;
     const points = classic?.points[p.color as keyof FourState["points"]];
     return {
       seat,

@@ -47,10 +47,10 @@ export function LandlordMenu({
               seat,
               out: p.out,
               up: !p.out && match.status === "active" && actor(state) === seat,
-              score: p.out ? "Bankrupt" : money(p.cash),
+              score: p.out ? "Bankrupt" : money(w),
               detail: !p.out && (
                 <>
-                  worth {money(w)}
+                  {money(p.cash)} cash
                   {p.jail >= 0 && " · in jail"}
                   <Owned state={state} seat={seat} />
                 </>
@@ -115,7 +115,7 @@ export function PlayerSheet({
     <Sheet open={seat !== null} onClose={onClose} title={player ? (seat === mySeat ? "You" : player.name) : ""} closable>
       {p && player && seat !== null && (
         <>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 pt-1">
             <PlayerAvatar player={player} size={56} seat={seatColor(player, p.out)} />
             <div>
               <div className="font-display text-title tabular-nums">{p.out ? "Bankrupt" : money(p.cash)}</div>

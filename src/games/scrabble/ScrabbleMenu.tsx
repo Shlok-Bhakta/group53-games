@@ -7,7 +7,7 @@ import { settingsOf, type ModeKey } from "../../../convex/modes";
 import type { ScrabbleState } from "../../../convex/scrabble/engine";
 import { GameMenu, MenuResign } from "@/components/GameMenu";
 import { Button } from "@/components/ui/button";
-import { MenuSection, Scores } from "@/components/game/MenuParts";
+import { LatestFirst, Scores } from "@/components/game/MenuParts";
 import { SeatDot } from "@/components/game/SeatDot";
 import { seatColor } from "@/games/seats";
 import type { Player } from "@/games/types";
@@ -112,15 +112,12 @@ export function WordsPlayed({ match, state, meId }: { match: MatchView; state: S
     .map((m, i) => ({ m, i }))
     .filter(({ m }) => m.kind === "play")
     .reverse();
-  if (plays.length === 0) return null;
   return (
-    <MenuSection title="Words played">
-      <ul data-slot="card" className="divide-y divide-border overflow-hidden rounded-lg bg-muted/50">
-        {plays.map(({ m, i }) => (
-          <PlayedWords key={i} words={m.words!} by={match.players[m.seat]} isMe={match.players[m.seat]?.userId === meId} score={m.score} />
-        ))}
-      </ul>
-    </MenuSection>
+    <LatestFirst title="Words played">
+      {plays.map(({ m, i }) => (
+        <PlayedWords key={i} words={m.words!} by={match.players[m.seat]} isMe={match.players[m.seat]?.userId === meId} score={m.score} />
+      ))}
+    </LatestFirst>
   );
 }
 

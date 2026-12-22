@@ -22,6 +22,7 @@ export function StonksMenu({ open, onOpenChange, crew }: { open: boolean; onOpen
               <li key={c.userId}>
                 <ListRow
                   to={playerPath(c.userId)}
+                  onClick={() => onOpenChange(false)}
                   selected={c.me}
                   leading={<PlayerAvatar player={c} size={36} />}
                   title={c.me ? "You" : c.name}

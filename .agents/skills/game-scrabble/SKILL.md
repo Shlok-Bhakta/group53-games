@@ -77,7 +77,7 @@ Every phone animates the latest play: its tiles (`fresh`, the cells of the last 
 - `e2e` reads `window.__sfx` (`sounds(page)`) and `window.__music`.
 
 ### Menu, bag, live clock
-- `ScrabbleMenu` (a `GameMenu`): scores sorted, titled "Round R" or "Round R of N" (`aria-current` on whoever's up, "Your move"/"Their move"/"N tiles"/"Resigned"; the bag's count is on the dock), Words played (tap a word for its definition from dictionaryapi.dev, cached per word for the session; "No definition found, but it's in the word list."), then the shared settings, how to play, Share, and Resign (`MenuResign`, with what happens to your tiles).
+- `ScrabbleMenu` (a `GameMenu`): scores sorted, titled "Round R" or "Round R of N" (`aria-current` on whoever's up, "Your move"/"Their move"/"N tiles"/"Resigned"; the bag's count is on the dock), Words played (the latest 8, then Show all; tap a word for its definition from dictionaryapi.dev, cached per word for the session; "No definition found, but it's in the word list."), then the shared settings, how to play, Share, and Resign (`MenuResign`, with what happens to your tiles).
 - `BagSheet`: "N in the bag" and every letter you haven't seen (the full bag for the settings minus the board and your rack), greyed at zero; 27 entries with the blank.
 - Live: `Countdown` in the pill (`aria-label` "N seconds left"); running out skips the turn.
 - Watching or out: the dock shows the bag and "You're watching." / "You're out. Stick around to see who wins."

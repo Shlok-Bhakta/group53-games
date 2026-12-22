@@ -39,17 +39,18 @@ export function listTests(args = []) {
 }
 
 export function planShards(keys, seconds, total) {
-  const known = keys.map((k) => seconds[k]).filter((s) => s !== undefined);
+  const known = keys.map((k) => seconds[k]).filter((s) => s > 0);
   const guess = known.length ? known.toSorted((a, b) => a - b)[Math.floor(known.length / 2)] : 1;
   const weighed = keys.map((key) => ({ key, s: seconds[key] ?? guess }));
   weighed.sort((a, b) => b.s - a.s || (a.key < b.key ? -1 : 1));
+  const usuallySkipped = weighed.filter((t) => t.s === 0);
   const shards = Array.from({ length: total }, () => ({ keys: [], seconds: 0 }));
-  for (const t of weighed) {
-    const lighter = (s, best) => s.seconds < best.seconds || (s.seconds === best.seconds && s.keys.length < best.keys.length);
-    const lightest = shards.reduce((best, s) => (lighter(s, best) ? s : best));
+  for (const t of weighed.filter((w) => w.s > 0)) {
+    const lightest = shards.reduce((best, s) => (s.seconds < best.seconds ? s : best));
     lightest.keys.push(t.key);
     lightest.seconds += t.s;
   }
+  for (const [i, t] of usuallySkipped.entries()) shards[i % total].keys.push(t.key);
   return shards;
 }
 

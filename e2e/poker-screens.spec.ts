@@ -71,13 +71,13 @@ for (const scheme of ["dark", "light"] as const) {
     const play = async (name: string | RegExp, before?: (p: Page) => Promise<void>) => {
       const m = await snap();
       const p = pageOf(m, m.state.turn);
-      await p
-        .getByRole("button", { name, exact: typeof name === "string" })
+      const onTurn = p.getByRole("button", { name, exact: typeof name === "string" }).and(p.locator("button:not([aria-pressed])"));
+      await onTurn
         .or(p.getByRole("button", { name: "Raise", exact: true }))
         .first()
         .waitFor({ timeout: 20_000 });
       await before?.(p);
-      await p.getByRole("button", { name, exact: typeof name === "string" }).click();
+      await onTurn.click();
       await expect.poll(async () => (await snap()).moveCount, { timeout: 15_000 }).not.toBe(m.moveCount);
       return p;
     };

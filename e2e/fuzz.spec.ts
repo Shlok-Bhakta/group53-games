@@ -62,8 +62,10 @@ function tapSomething(page: Page, roll: number, second: number, third: number) {
       const moves = el.closest("[data-game-board], [role=grid], .ll-sq") !== null;
       const aim = () => {
         const r = el.getBoundingClientRect();
-        const inHand = el.matches("[data-card]");
-        return inHand ? { x: r.left + 14, y: r.top + 16 } : { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        const middle = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        if (!el.matches("[data-card]")) return middle;
+        const edges = [0.5, 0.2, 0.8].flatMap((x) => [0.5, 0.15, 0.85].map((y) => ({ x: r.left + r.width * x, y: r.top + r.height * y })));
+        return edges.find((p) => el.contains(document.elementFromPoint(p.x, p.y))) ?? middle;
       };
       const covered = () => {
         if (moves) return null;

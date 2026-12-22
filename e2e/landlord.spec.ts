@@ -294,6 +294,7 @@ test("the menu lists who's in jail, and its Resign says what happens", async ({ 
   const menu = up.getByRole("dialog", { name: "Monopoly" });
   const mine = menu.getByRole("list", { name: "Scores" }).getByRole("listitem").filter({ hasText: "You" });
   await expect(mine).toContainText("in jail");
+  await expect(mine, "the big number is what the list is sorted by").toContainText("$1,500 cash");
   await expect(mine).toHaveAttribute("aria-current", "true");
   await menu.getByRole("button", { name: "Resign" }).click();
   await expect(up.getByRole("alertdialog")).toContainText("The game ends and");

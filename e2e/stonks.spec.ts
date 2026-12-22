@@ -414,6 +414,9 @@ test("an untouched account shows no change, and the menu beside Pro has the scor
   await expect(menu.getByRole("button", { name: "Share this game" })).toBeVisible();
   await menu.getByRole("button", { name: "How to play" }).click();
   await expect(menu.getByText("Everyone has $10,000 of paper money.")).toBeVisible();
+  await menu.getByRole("link", { name: /^You/ }).click();
+  await expect(page).toHaveURL(/\/stonks\/u\//);
+  await expect(menu, "a profile isn't left under the menu").toHaveCount(0);
 });
 
 test("with everything invested, Buy and Short say why they're off", async ({ phones }) => {

@@ -649,6 +649,7 @@ test.describe("chess", () => {
     expect(title.y, "the title starts below the strip covering the band iOS blurs").toBeGreaterThanOrEqual(32);
     await g.white.getByRole("button", { name: "Menu" }).click();
     const drawer = g.white.getByRole("dialog");
+    await expect(drawer.getByRole("region", { name: "Players" }).getByRole("listitem")).toContainText([/You.*Your move/, /Black/]);
     await drawer.getByRole("button", { name: "Settings" }).click();
     await expect(drawer.getByText("Time to move")).toBeVisible();
     await expect(drawer.getByRole("button", { name: "How to play" })).toBeVisible();

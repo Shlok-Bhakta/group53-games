@@ -71,23 +71,31 @@ function ScoreRow({ player, isMe, score, label, detail, up, out }: ScoreLine & {
 export type LogLine = { key: string | number; text: ReactNode; icon?: ReactNode; aside?: ReactNode };
 
 export function MenuLog({ lines, title = "What happened" }: { lines: LogLine[]; title?: string }) {
+  return (
+    <LatestFirst title={title}>
+      {lines.map((l) => (
+        <li key={l.key} className="flex min-h-11 items-center gap-2.5 px-3 py-2">
+          {l.icon}
+          <span className="min-w-0 flex-1">{l.text}</span>
+          {l.aside && <span className="shrink-0 text-footnote text-muted-foreground">{l.aside}</span>}
+        </li>
+      ))}
+    </LatestFirst>
+  );
+}
+
+export function LatestFirst({ title, children }: { title: string; children: ReactNode[] }) {
   const [all, setAll] = useState(false);
-  if (lines.length === 0) return null;
-  const folded = !all && lines.length > LATEST;
+  if (children.length === 0) return null;
+  const folded = !all && children.length > LATEST;
   return (
     <MenuSection title={title}>
       <ol data-slot="card" className="divide-y divide-border overflow-hidden rounded-lg bg-muted/50 text-callout" aria-label={title}>
-        {(folded ? lines.slice(0, LATEST) : lines).map((l) => (
-          <li key={l.key} className="flex min-h-11 items-center gap-2.5 px-3 py-2">
-            {l.icon}
-            <span className="min-w-0 flex-1">{l.text}</span>
-            {l.aside && <span className="shrink-0 text-footnote text-muted-foreground">{l.aside}</span>}
-          </li>
-        ))}
+        {folded ? children.slice(0, LATEST) : children}
       </ol>
       {folded && (
         <Button variant="ghost" className="w-full" onClick={() => setAll(true)}>
-          Show all {lines.length}
+          Show all {children.length}
         </Button>
       )}
     </MenuSection>
