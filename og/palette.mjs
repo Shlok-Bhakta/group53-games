@@ -24,6 +24,7 @@ export const RINGS = {
   holo: "linear-gradient(135deg, #f43f5e, #f59e0b, #84cc16, #06b6d4, #8b5cf6)",
   rgb: "linear-gradient(90deg, #ff0040, #ffbf00, #00ff80, #0080ff, #bf00ff)",
   ice: "linear-gradient(160deg, #f0f9ff, #7dd3fc 45%, #2563eb)",
+  horseshoe: "linear-gradient(135deg, #fff0f7, #ff8fbf 45%, #a83a6d 75%, #ffd3e6)",
 };
 
 export const TILE = { green: "#5fae57", yellow: "#e3b341", gray: "#5d6b66", hit: "#e5484d", blank: "#2b5a48", cream: "#f3e2bd" };

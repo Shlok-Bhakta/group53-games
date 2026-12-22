@@ -35,6 +35,7 @@ import type * as daily_games from "../daily/games.js";
 import type * as daily_standings from "../daily/standings.js";
 import type * as devAuth from "../devAuth.js";
 import type * as devCrew from "../devCrew.js";
+import type * as ears from "../ears.js";
 import type * as games from "../games.js";
 import type * as golf from "../golf.js";
 import type * as golf_battle from "../golf/battle.js";
@@ -165,6 +166,7 @@ declare const fullApi: ApiFromModules<{
   "daily/standings": typeof daily_standings;
   devAuth: typeof devAuth;
   devCrew: typeof devCrew;
+  ears: typeof ears;
   games: typeof games;
   golf: typeof golf;
   "golf/battle": typeof golf_battle;

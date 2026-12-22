@@ -10,6 +10,47 @@ const AVATARS = {
 };
 
 for (const scheme of ["dark", "light"] as const) {
+  test(`umamusume ${scheme}`, async ({ phones }) => {
+    test.setTimeout(120_000);
+    const me = await createPlayer("WashableBowl700", {
+      image: AVATARS.shlok,
+      frame: "horseshoe",
+      ears: "goldship",
+      badge: "🥕",
+      effect: "spurt",
+      tagline: "Last spurt!",
+    });
+    const chris = await createPlayer("chrisis14", { image: AVATARS.chris, frame: "gold", ears: "teio", badge: "🏇" });
+    await createPlayer("Boiler", { image: AVATARS.boiler, ears: "rice", effect: "spurt" });
+    await createPlayer("Wes", { frame: "horseshoe", ears: "urara", badge: "🌸" });
+    const chrisPage = await phones.open({ player: chris });
+    await chrisPage.goto("/crew");
+    const page = await phones.open({ player: me, push: "on" });
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.addInitScript(() => localStorage.setItem("palette", "umamusume"));
+    const shot = async (name: string, full = false) => {
+      await readyForShot(page);
+      await page.screenshot({ path: `e2e/.state/screens/${scheme}-uma-${name}.png`, fullPage: full, animations: "allow" });
+    };
+    for (const path of ["", "games", "crew", "chess", "chess/mode/classic", "stonks"]) {
+      await page.goto(`/${path}`);
+      await shot(path.replaceAll("/", "-") || "home");
+    }
+    await page.goto("/you");
+    await shot("you", true);
+    await page.getByRole("button", { name: /Theme/ }).click();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: /Umamusume/ })
+      .scrollIntoViewIfNeeded();
+    await shot("theme-sheet");
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Edit card" }).click();
+    await shot("editor");
+    await page.getByRole("dialog").getByRole("button", { name: "Kitasan Black" }).scrollIntoViewIfNeeded();
+    await shot("editor-ears");
+  });
+
   test(`screens ${scheme}`, async ({ browser }) => {
     test.setTimeout(180_000);
     const me = await createPlayer("WashableBowl700", {

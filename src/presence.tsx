@@ -170,13 +170,7 @@ export function TapLayer({ meId }: { meId: Id<"users"> | undefined }) {
                 animate={{ scale: 1, rotate: 0 }}
                 transition={{ type: "spring", stiffness: 520, damping: 22 }}
               >
-                <PlayerAvatar
-                  name={p.name}
-                  image={p.image}
-                  frame={p.frame === "none" ? "solid" : p.frame}
-                  frameColor={p.frameColor}
-                  size={36}
-                />
+                <PlayerAvatar player={p} frame={p.frame === "none" ? "solid" : p.frame} size={36} />
               </motion.span>
               <motion.span
                 className="absolute left-[38px] top-[30px] whitespace-nowrap rounded-full bg-foreground px-2 py-0.5 text-caption font-semibold text-background shadow-md"
@@ -214,7 +208,7 @@ export function usePlayingIn(gamePath: string) {
   );
 }
 
-type Arrival = { key: string; name: string; image?: string; frame: string; frameColor: string };
+type Arrival = { key: string; name: string; image?: string; frame: string; frameColor: string; ears: string };
 
 export function ArrivalPills() {
   const others = useOnlineOthers();
@@ -238,6 +232,7 @@ export function ArrivalPills() {
       image: p.image,
       frame: p.frame,
       frameColor: p.frameColor,
+      ears: p.ears,
     }));
     setArrivals((a) => [...a, ...items].slice(-3));
     const keys = new Set(items.map((i) => i.key));
@@ -260,7 +255,7 @@ export function ArrivalPills() {
             transition={{ type: "spring", stiffness: 420, damping: 30 }}
             className="flex items-center gap-2.5 rounded-full bg-foreground py-1.5 pl-1.5 pr-4 text-background shadow-xl shadow-shade/25"
           >
-            <PlayerAvatar name={a.name} image={a.image} frame={a.frame} frameColor={a.frameColor} size={28} />
+            <PlayerAvatar player={a} size={28} />
             <span className="text-callout font-semibold">
               {a.name} <span className="font-medium opacity-70">hopped on</span>
             </span>

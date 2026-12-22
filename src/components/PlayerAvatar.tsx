@@ -1,10 +1,11 @@
 import type { CSSProperties } from "react";
+import { Ears } from "@/components/Ears";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { cn } from "@/lib/utils";
 
 const FALLBACK_DELAY_MS = 600;
 
-export type FrameStyle = { frame?: string; frameColor?: string; glow?: boolean };
+export type FrameStyle = { frame?: string; frameColor?: string; glow?: boolean; ears?: string };
 export type Face = FrameStyle & { name: string; image?: string };
 
 type Props = FrameStyle & {
@@ -26,6 +27,7 @@ export function PlayerAvatar({
   frame = player?.frame ?? "none",
   frameColor = player?.frameColor,
   glow = false,
+  ears = player?.ears,
   badge,
   size = 48,
   online,
@@ -47,6 +49,7 @@ export function PlayerAvatar({
           </AvatarFallback>
         </Avatar>
       </span>
+      <Ears runner={ears} drooped={online === false} />
       {badge ? (
         <span className="pa-badge" aria-hidden="true">
           {badge}

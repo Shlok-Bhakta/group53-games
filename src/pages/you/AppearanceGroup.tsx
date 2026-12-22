@@ -66,13 +66,11 @@ export function AppearanceGroup() {
                 {(["green", "yellow", "gray", "hit"] as const).map((c) => (
                   <span key={c} className={`tile tile-${c}`} style={{ width: 22, height: 22, borderRadius: 5 }} />
                 ))}
+                <span className="ml-auto size-5 rounded-full bg-primary" />
               </span>
-              <span className="flex items-center justify-between rounded-md bg-card px-3 py-2.5">
-                <span className="min-w-0">
-                  <span className="block truncate font-bold leading-tight">{p.name}</span>
-                  <span className="block truncate text-footnote text-muted-foreground">{p.note}</span>
-                </span>
-                <span className="size-5 shrink-0 rounded-full bg-primary" />
+              <span className="block rounded-md bg-card px-3 py-2.5">
+                <span className="block truncate font-bold leading-tight">{p.name}</span>
+                <span className="block truncate text-footnote text-muted-foreground">{p.note}</span>
               </span>
             </Button>
           ))}

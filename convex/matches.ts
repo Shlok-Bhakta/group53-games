@@ -83,6 +83,7 @@ async function withPeople(ctx: QueryCtx, match: Doc<"matches">) {
         frameColor: profile?.frameColor ?? DEFAULT_PROFILE.frameColor,
         glow: profile?.glow ?? DEFAULT_PROFILE.glow,
         badge: profile?.badge ?? DEFAULT_PROFILE.badge,
+        ears: profile?.ears ?? DEFAULT_PROFILE.ears,
       };
     }),
   );

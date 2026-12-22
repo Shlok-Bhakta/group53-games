@@ -901,6 +901,7 @@ async function standings(ctx: QueryCtx) {
         frameColor: f?.frameColor,
         glow: f?.glow,
         badge: f?.badge,
+        ears: f?.ears,
         worth,
         gain: worth - START_CASH,
         positions: book.positions.length,
