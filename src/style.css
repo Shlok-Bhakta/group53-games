@@ -34,6 +34,8 @@
   --animate-frame-pulse: frame-pulse 2.2s ease-in-out infinite;
   --animate-fx-foil: fx-foil 4.5s ease-in-out infinite;
   --animate-fx-flicker: fx-flicker 3.2s steps(1) infinite;
+  --animate-fx-spurt: fx-spurt 3.6s steps(1) infinite;
+  --animate-ear-flick: ear-flick 5.2s ease-in-out infinite;
 
   @keyframes tile-flip {
     from {
@@ -97,6 +99,62 @@
     }
     52% {
       opacity: 1;
+    }
+  }
+  @keyframes fx-spurt {
+    0%,
+    18% {
+      --spin: 0deg;
+      opacity: 1;
+    }
+    3%,
+    21% {
+      --spin: 5deg;
+      opacity: 0.8;
+    }
+    6%,
+    24% {
+      --spin: 11deg;
+      opacity: 1;
+    }
+    9%,
+    27% {
+      --spin: 3deg;
+      opacity: 0.85;
+    }
+    12%,
+    30% {
+      --spin: 8deg;
+      opacity: 1;
+    }
+    15%,
+    33% {
+      --spin: 14deg;
+      opacity: 0.8;
+    }
+    36%,
+    100% {
+      --spin: 0deg;
+      opacity: 0.45;
+    }
+  }
+  @keyframes ear-flick {
+    0%,
+    88%,
+    100% {
+      rotate: 0deg;
+    }
+    90% {
+      rotate: var(--flick);
+    }
+    92% {
+      rotate: 0deg;
+    }
+    94% {
+      rotate: calc(var(--flick) * 0.7);
+    }
+    97% {
+      rotate: 0deg;
     }
   }
 }
@@ -888,6 +946,75 @@
   --board-dark: #538d4e;
 }
 
+[data-palette="umamusume"] {
+  --background: #f0f7e1;
+  --foreground: #54301a;
+  --card: #ffffff;
+  --popover: #ffffff;
+  --primary: #3c7d0c;
+  --primary-foreground: #ffffff;
+  --secondary: #e3efcb;
+  --secondary-foreground: #54301a;
+  --muted: #e3efcb;
+  --muted-foreground: #79583f;
+  --accent: #e3efcb;
+  --accent-foreground: #54301a;
+  --border: #d6e4b8;
+  --input: #d6e4b8;
+  --ring: #3c7d0c;
+  --destructive: #c4225a;
+  --card-foreground: #54301a;
+  --popover-foreground: #54301a;
+  --tile-green: #4f9c14;
+  --tile-yellow: #ffc23d;
+  --tile-gray: #9b8268;
+  --tile-hit: #e8407f;
+  --tile-ink: #ffffff;
+  --tile-yellow-ink: #54301a;
+  --tile-gray-ink: #ffffff;
+  --tile-hit-ink: #ffffff;
+  --tile-blank: #ffffff;
+  --tile-edge: #c3d59c;
+  --up: #4f9c14;
+  --down: #c4225a;
+  --board-light: #f8ead0;
+  --board-dark: #bd8652;
+}
+:is(.dark[data-palette="umamusume"], .dark [data-palette="umamusume"]) {
+  --background: #1b1236;
+  --foreground: #fdeff8;
+  --card: #271b4a;
+  --popover: #30225a;
+  --primary: #ff8ac4;
+  --primary-foreground: #2a0f33;
+  --secondary: #362760;
+  --secondary-foreground: #fdeff8;
+  --muted: #362760;
+  --muted-foreground: #bfaede;
+  --accent: #362760;
+  --accent-foreground: #fdeff8;
+  --border: #3d2d6b;
+  --input: #3d2d6b;
+  --ring: #ff8ac4;
+  --destructive: #ff86ab;
+  --card-foreground: #fdeff8;
+  --popover-foreground: #fdeff8;
+  --tile-green: #8ddb45;
+  --tile-yellow: #ffd04f;
+  --tile-gray: #594783;
+  --tile-hit: #ff5c93;
+  --tile-ink: #1b1236;
+  --tile-yellow-ink: #1b1236;
+  --tile-gray-ink: #fdeff8;
+  --tile-hit-ink: #1b1236;
+  --tile-blank: #362760;
+  --tile-edge: #594783;
+  --up: #8ddb45;
+  --down: #ff86ab;
+  --board-light: #f7dcec;
+  --board-dark: #9a62b8;
+}
+
 :root {
   --radius: 16px;
   --ui-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
@@ -1464,6 +1591,25 @@
     animation: var(--animate-frame-slide);
     --frame-glow: #00c8ff;
   }
+  &[data-frame="horseshoe"] {
+    --nails: transparent 0 38deg, #6b1f45 38deg 42deg, transparent 42deg 66deg, #6b1f45 66deg 70deg, transparent 70deg 94deg,
+      #6b1f45 94deg 98deg, transparent 98deg 226deg, #6b1f45 226deg 230deg, transparent 230deg 254deg, #6b1f45 254deg 258deg,
+      transparent 258deg 282deg, #6b1f45 282deg 286deg, transparent 286deg;
+    background:
+      conic-gradient(from 198deg, var(--nails)),
+      conic-gradient(
+        from 198deg,
+        #a83a6d 0 12deg,
+        #ff9cc6 12deg 70deg,
+        #fff0f7 120deg,
+        #ff8fbf 162deg,
+        #fff0f7 215deg,
+        #ff7fb4 270deg 312deg,
+        #a83a6d 312deg 324deg,
+        transparent 324deg
+      );
+    --frame-glow: #ff7fb4;
+  }
   &[data-frame="comet"] {
     background: conic-gradient(
       from var(--spin),
@@ -1611,8 +1757,50 @@
       radial-gradient(ellipse at center, transparent 55%, rgb(0 0 0 / 0.45) 100%);
     animation: var(--animate-fx-flicker);
   }
+  &[data-effect="spurt"]::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background:
+      repeating-conic-gradient(from var(--spin) at 50% 42%, transparent 0 5deg, #fff 6deg 6.7deg, transparent 7.7deg 13deg),
+      repeating-conic-gradient(from calc(var(--spin) * -2) at 50% 42%, transparent 0 7deg, #ff7fb4 8.6deg 9.6deg, transparent 11deg 19deg);
+    mask-image: radial-gradient(ellipse 62% 56% at 50% 42%, transparent 55%, #000 130%);
+    animation: var(--animate-fx-spurt);
+  }
   @media (prefers-reduced-motion: reduce) {
     animation: none !important;
+    &::before {
+      animation: none !important;
+    }
+  }
+}
+
+@utility ear {
+  --flick: 13deg;
+  position: absolute;
+  display: block;
+  pointer-events: none;
+  transition: transform 500ms var(--ease-out-strong);
+  & > svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  &[data-ear="right"] {
+    --flick: -13deg;
+  }
+  &[data-drooped="true"] {
+    transform: rotate(calc(var(--flick) * 3.6));
+  }
+  &[data-lively="true"] {
+    animation: var(--animate-ear-flick);
+  }
+  &[data-lively="true"][data-ear="right"] {
+    animation-delay: -3.3s;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    animation: none !important;
+    transition: none;
   }
 }
 @utility chart-fx {

@@ -10,8 +10,8 @@ for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => process.exi
 const b = await startBackend();
 const admin = new ConvexHttpClient(b.url);
 admin.setAdminAuth(b.adminKey);
-const player = async (name, image) => {
-  const p = await admin.action(anyApi.testing.createPlayer, { name, image });
+const player = async (name, image, profile = {}) => {
+  const p = await admin.action(anyApi.testing.createPlayer, { name, image, ...profile });
   const client = new ConvexHttpClient(b.url);
   client.setAuth(p.token);
   return { ...p, client };
@@ -19,8 +19,11 @@ const player = async (name, image) => {
 const a = await player(
   "WashableBowl700",
   "https://cdn.discordapp.com/avatars/719077732042014761/44639fc5bce7c79f99de5625f7fed7a8.png?size=256",
+  { frame: "horseshoe", ears: "goldship", badge: "🥕" },
 );
-const c = await player("chrisis14", "https://cdn.discordapp.com/avatars/492431153375084547/f69aa29f75cacbf294c0d465c351d701.png?size=256");
+const c = await player("chrisis14", "https://cdn.discordapp.com/avatars/492431153375084547/f69aa29f75cacbf294c0d465c351d701.png?size=256", {
+  ears: "kitasan",
+});
 const id = await a.client.mutation(anyApi.matches.queue, { mode: "chess:classic" });
 await c.client.mutation(anyApi.matches.queue, { mode: "chess:classic" });
 const m = await admin.query(anyApi.testing.getMatch, { id });
@@ -36,7 +39,7 @@ for (const [p, from, to] of [
   await p.client.mutation(anyApi.chess.move, { id, from, to });
 }
 
-const s4 = await player("samwise");
+const s4 = await player("samwise", undefined, { frame: "gold", ears: "urara" });
 const a4 = await player("alex_dev");
 const four = [a, c, s4, a4];
 const fid = await admin.action(anyApi.testing.startFour, { mode: "chess:four", players: four.map((p) => p.userId) });

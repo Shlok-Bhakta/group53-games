@@ -104,6 +104,9 @@ export function avatar(p, size, image) {
         face,
       ),
     ),
+    ...(p.ears ?? []).map(({ svg, box }) =>
+      img(svgDataUrl(svg), size * box.width, size * box.height, { position: "absolute", left: size * box.left, top: size * box.top }),
+    ),
     p.badge ? h("div", { position: "absolute", right: -size * 0.06, bottom: -size * 0.06, fontSize: size * 0.36 }, p.badge) : [],
   );
 }

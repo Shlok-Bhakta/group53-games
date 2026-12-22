@@ -84,6 +84,13 @@ THEMES = {
     t("#121213", "#f8f8f8", "#1d1d1f", "#467a42", W, "#2a2a2c", "#9b9ca0", "#3a3a3c",
       "#538d4e", "#b59f3b", "#3a3a3c", "#e5484d", yink="#121213", popover="#262628", destructive="#ff7b7f", blank="#1d1d1f", edge="#3a3a3c"),
   ),
+  "umamusume": (
+    t("#f0f7e1", "#54301a", W, "#3c7d0c", W, "#e3efcb", "#79583f", "#d6e4b8",
+      "#4f9c14", "#ffc23d", "#9b8268", "#e8407f", yink="#54301a", blank=W, edge="#c3d59c", destructive="#c4225a"),
+    t("#1b1236", "#fdeff8", "#271b4a", "#ff8ac4", "#2a0f33", "#362760", "#bfaede", "#3d2d6b",
+      "#8ddb45", "#ffd04f", "#594783", "#ff5c93", ink="#1b1236", yink="#1b1236", gink="#fdeff8", popover="#30225a", destructive="#ff86ab",
+      blank="#362760", edge="#594783"),
+  ),
 }
 
 BOARDS = {
@@ -97,6 +104,7 @@ BOARDS = {
   "slate": (("#e2e8f0", "#64748b"), ("#cbd5e1", "#475569")),
   "varsity": (("#f5e6c8", "#9b2c3a"), ("#f0dcb4", "#7a1f2b")),
   "wordle": (("#ebecd0", "#6aaa64"), ("#d3d6da", "#538d4e")),
+  "umamusume": (("#f8ead0", "#bd8652"), ("#f7dcec", "#9a62b8")),
 }
 
 SHARED_LIGHT = {

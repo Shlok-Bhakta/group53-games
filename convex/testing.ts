@@ -40,6 +40,7 @@ const profileArgs = {
   glow: v.optional(v.boolean()),
   effect: v.optional(v.string()),
   badge: v.optional(v.string()),
+  ears: v.optional(v.string()),
   tagline: v.optional(v.string()),
 };
 

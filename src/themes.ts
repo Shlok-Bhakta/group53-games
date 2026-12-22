@@ -9,6 +9,7 @@ export const PALETTES = [
   { id: "slate", name: "Slate", note: "Plain and sharp" },
   { id: "varsity", name: "Varsity", note: "Oxblood and gold" },
   { id: "wordle", name: "Wordle", note: "The original" },
+  { id: "umamusume", name: "Umamusume", note: "Turf / Winning Live" },
 ] as const;
 
 export const FONTS = [

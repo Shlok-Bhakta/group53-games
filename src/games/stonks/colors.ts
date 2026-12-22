@@ -10,6 +10,7 @@ const FRAME_HUES: Record<string, string> = {
   fire: FRAME_COLOR.red,
   ice: FRAME_COLOR.cyan,
   toxic: FRAME_COLOR.green,
+  horseshoe: FRAME_COLOR.pink,
 };
 const UNUSABLE_AS_A_LINE = new Set<string>([FRAME_COLOR.white]);
 export const TOO_CLOSE = 0.1;

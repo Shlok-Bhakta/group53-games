@@ -4,7 +4,7 @@ import { v } from "convex/values";
 import { query } from "./_generated/server";
 import { mutation } from "./lib/refusals";
 import type { Doc } from "./_generated/dataModel";
-import { BADGES, DEFAULT_PROFILE, EFFECTS, FRAMES, TAGLINE_MAX, isHexColor } from "./profileOptions";
+import { BADGES, DEFAULT_PROFILE, EARS, EFFECTS, FRAMES, TAGLINE_MAX, isHexColor } from "./profileOptions";
 
 export function card(user: Doc<"users">, profile: Doc<"profiles"> | null) {
   return {
@@ -18,6 +18,7 @@ export function card(user: Doc<"users">, profile: Doc<"profiles"> | null) {
     glow: profile?.glow ?? DEFAULT_PROFILE.glow,
     effect: profile?.effect ?? DEFAULT_PROFILE.effect,
     badge: profile?.badge ?? DEFAULT_PROFILE.badge,
+    ears: profile?.ears ?? DEFAULT_PROFILE.ears,
     tagline: profile?.tagline ?? DEFAULT_PROFILE.tagline,
   };
 }
@@ -61,6 +62,7 @@ export const update = mutation({
     glow: v.optional(v.boolean()),
     effect: v.optional(v.string()),
     badge: v.optional(v.string()),
+    ears: v.optional(v.string()),
     tagline: v.optional(v.string()),
   },
   handler: async (ctx, changes) => {
@@ -68,6 +70,7 @@ export const update = mutation({
     oneOf(FRAMES, changes.frame, "frame");
     oneOf(EFFECTS, changes.effect, "effect");
     oneOf(BADGES, changes.badge, "badge");
+    oneOf(EARS, changes.ears, "ears");
     if (changes.frameColor !== undefined && !isHexColor(changes.frameColor)) throw new Error("Frame color must be a hex color.");
     if (changes.tagline !== undefined) changes.tagline = changes.tagline.replace(/\s+/g, " ").trim().slice(0, TAGLINE_MAX);
     const existing = await ctx.db

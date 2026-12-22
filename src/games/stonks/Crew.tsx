@@ -79,15 +79,7 @@ export function CrewBoard({ crew, history, now }: { crew: Crew; history: History
               )}
             >
               <span className="w-4 shrink-0 text-right text-footnote font-semibold text-muted-foreground tabular-nums">{i + 1}</span>
-              <PlayerAvatar
-                name={c.name}
-                image={c.image}
-                frame={c.frame}
-                frameColor={c.frameColor}
-                glow={c.glow}
-                badge={c.badge}
-                size={36}
-              />
+              <PlayerAvatar player={c} glow={c.glow} badge={c.badge} size={36} />
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-1.5">
                   {series.length > 0 && (

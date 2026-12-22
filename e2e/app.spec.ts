@@ -626,6 +626,24 @@ test.describe("signed in", () => {
     await expect(card.locator("[data-effect]")).toHaveAttribute("data-effect", "foil");
   });
 
+  test("ears go on the card and the avatars, and droop on someone who's offline", async ({ phones }) => {
+    const me = await createPlayer("Shlok");
+    await createPlayer("Chris", { ears: "teio", tagline: "Never lost a duel" });
+    const page = await phones.open({ player: me });
+    await page.goto("/you");
+    await page.getByRole("button", { name: "Edit card" }).click();
+    const sheet = page.getByRole("dialog");
+    await sheet.getByRole("button", { name: "Special Week" }).click();
+    await expect(sheet.getByRole("button", { name: "Special Week" })).toHaveAttribute("aria-pressed", "true");
+    await expect
+      .poll(async () => (await admin().query(anyApi.testing.profileOf, { userId: me.userId }))?.ears, { message: "saved on the server" })
+      .toBe("spe");
+    await page.goto("/crew");
+    const card = (name: string | RegExp) => page.getByRole("listitem").filter({ hasText: name });
+    await expect(card("Shlok").locator("[data-ear][data-drooped=false]")).toHaveCount(2);
+    await expect(card(/Never lost a duel/).locator("[data-ear][data-drooped=true]")).toHaveCount(2);
+  });
+
   test("custom frame colors show the color picker", async ({ phones }) => {
     const me = await createPlayer("Shlok");
     const page = await phones.open({ player: me });

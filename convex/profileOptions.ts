@@ -1,10 +1,11 @@
+import { RUNNER_IDS } from "./ears";
 import { FRAME_COLOR } from "./palette";
 
 export { FRAME_COLORS } from "./palette";
 
-export const FRAMES = ["none", "solid", "comet", "pulse", "neon", "gold", "fire", "ice", "toxic", "holo", "rgb"] as const;
+export const FRAMES = ["none", "solid", "comet", "pulse", "neon", "gold", "fire", "ice", "toxic", "holo", "rgb", "horseshoe"] as const;
 export const CUSTOM_COLOR_FRAMES: readonly Frame[] = ["solid", "comet", "pulse", "neon"];
-export const EFFECTS = ["none", "foil", "crt"] as const;
+export const EFFECTS = ["none", "foil", "crt", "spurt"] as const;
 export const BADGES = [
   "",
   "👑",
@@ -30,11 +31,19 @@ export const BADGES = [
   "🃏",
   "🎲",
   "⚡",
+  "🥕",
+  "🐴",
+  "🏇",
+  "🥇",
+  "🌸",
+  "🎤",
 ] as const;
+export const EARS = ["none", ...RUNNER_IDS] as const;
 export const TAGLINE_MAX = 40;
 
 export type Frame = (typeof FRAMES)[number];
 export type Effect = (typeof EFFECTS)[number];
+export type EarsId = (typeof EARS)[number];
 
 export const DEFAULT_PROFILE = {
   frame: "none",
@@ -42,6 +51,7 @@ export const DEFAULT_PROFILE = {
   glow: false,
   effect: "none",
   badge: "",
+  ears: "none",
   tagline: "",
 } as const;
 

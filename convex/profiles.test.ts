@@ -25,12 +25,23 @@ describe("profiles", () => {
     [{ frame: "sparkles" }, "Unknown frame."],
     [{ effect: "glitch" }, "Unknown effect."],
     [{ badge: "🍆" }, "Unknown badge."],
+    [{ ears: "secretariat" }, "Unknown ears."],
     [{ frameColor: "red" }, "Frame color must be a hex color."],
     [{ frameColor: "#12345" }, "Frame color must be a hex color."],
   ])("rejects %o", async (changes, message) => {
     const t = setup();
     const { as } = await signedIn(t);
     await expect(as.mutation(api.profiles.update, changes)).rejects.toThrow(message);
+  });
+
+  test("a card saved before ears existed has none, and picking a pair keeps the rest of it", async () => {
+    const t = setup();
+    const { as, userId } = await signedIn(t);
+    const { ears: _ears, ...before } = DEFAULT_PROFILE;
+    await t.run((ctx) => ctx.db.insert("profiles", { userId, ...before, frame: "gold" }));
+    expect(await as.query(api.profiles.mine, {})).toMatchObject({ frame: "gold", ears: "none" });
+    await as.mutation(api.profiles.update, { ears: "goldship" });
+    expect(await as.query(api.profiles.mine, {})).toMatchObject({ frame: "gold", ears: "goldship" });
   });
 
   test("taglines are single-line, trimmed, and capped", async () => {

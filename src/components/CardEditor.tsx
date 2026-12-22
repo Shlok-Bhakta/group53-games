@@ -4,7 +4,18 @@ import { motion } from "motion/react";
 import { EyedropperIcon } from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
 import type { PlayerCard as Card } from "../../convex/profiles";
-import { BADGES, CUSTOM_COLOR_FRAMES, EFFECTS, FRAME_COLORS, FRAMES, TAGLINE_MAX, type Frame } from "../../convex/profileOptions";
+import { RUNNERS } from "../../convex/ears";
+import {
+  BADGES,
+  CUSTOM_COLOR_FRAMES,
+  EARS,
+  EFFECTS,
+  FRAME_COLORS,
+  FRAMES,
+  TAGLINE_MAX,
+  type Effect,
+  type Frame,
+} from "../../convex/profileOptions";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { PlayerCard } from "@/components/PlayerCard";
 import { Segmented } from "@/components/Segmented";
@@ -27,8 +38,10 @@ const FRAME_NAMES: Record<Frame, string> = {
   toxic: "Toxic",
   holo: "Holo",
   rgb: "RGB",
+  horseshoe: "Horseshoe",
 };
-const EFFECT_NAMES: Record<string, string> = { none: "None", foil: "Foil", crt: "CRT" };
+const EFFECT_NAMES: Record<Effect, string> = { none: "None", foil: "Foil", crt: "CRT", spurt: "Spurt" };
+const NO_EARS = { name: "No ears", label: "None" };
 
 const spring = { type: "spring", stiffness: 500, damping: 36 } as const;
 
@@ -113,6 +126,26 @@ export function CardEditor({ open, onOpenChange, player }: { open: boolean; onOp
           </label>
           <Switch id="glow" checked={player.glow} disabled={player.frame === "none"} onCheckedChange={(glow) => set({ glow })} />
         </div>
+
+        <Section bare title="Ears">
+          <div className="grid grid-cols-4 gap-2.5">
+            {EARS.map((ears) => {
+              const { name, label } = ears === "none" ? NO_EARS : RUNNERS[ears];
+              return (
+                <Choice
+                  key={ears}
+                  selected={player.ears === ears}
+                  group="ears"
+                  onClick={() => set({ ears })}
+                  label={label}
+                  ariaLabel={name}
+                >
+                  <PlayerAvatar player={player} ears={ears} size={48} />
+                </Choice>
+              );
+            })}
+          </div>
+        </Section>
 
         <Section bare title="Effect">
           <Segmented

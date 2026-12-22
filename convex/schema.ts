@@ -38,6 +38,7 @@ export default defineSchema({
     glow: v.boolean(),
     effect: v.string(),
     badge: v.string(),
+    ears: v.optional(v.string()),
     tagline: v.string(),
   }).index("by_user", ["userId"]),
   presence: defineTable({

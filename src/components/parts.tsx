@@ -173,7 +173,7 @@ export function InviteCard({ match }: { match: MatchView }) {
       aria-label={`${rematch ? "Rematch" : "Challenge"} from ${host.name}`}
     >
       <div className="flex items-center gap-3">
-        <PlayerAvatar name={host.name} image={host.image} frame={host.frame} frameColor={host.frameColor} size={44} />
+        <PlayerAvatar player={host} size={44} />
         <p className="min-w-0 flex-1">
           <span className="line-clamp-2 font-semibold text-pretty">
             {rematch ? `${host.name} wants a rematch` : `${host.name} challenged you`}
