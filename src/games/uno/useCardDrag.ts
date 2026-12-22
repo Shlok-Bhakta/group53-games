@@ -20,7 +20,7 @@ export function useCardDrag({
   onDrop: (card: Card, copy: number, at: P, seq: number) => void;
 }) {
   const ghost = useRef<HTMLDivElement>(null);
-  const [held, setHeld] = useState<Pick | null>(null);
+  const [held, setHeld] = useState<(Pick & { seq: number }) | null>(null);
   const [over, setOver] = useState(false);
   const swallow = useRef(false);
   const active = useRef(false);
@@ -55,7 +55,7 @@ export function useCardDrag({
       if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < SLOP) return;
       if (!moved) {
         moved = true;
-        setHeld({ card, copy });
+        setHeld({ card, copy, seq });
         sfx("pick");
         requestAnimationFrame(() => place(ev.clientX, ev.clientY));
       }

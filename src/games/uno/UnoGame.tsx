@@ -158,7 +158,12 @@ export default function UnoGame({ match, meId }: { match: MatchView; meId: Id<"u
     target: boxRef,
     onDrop: drop,
   });
-  const aim: Aim = drag.held && drag.over ? (cantPlay(state, seat, drag.held.card, cards, drawn) === null ? "ok" : "no") : null;
+  const aim: Aim =
+    drag.held && drag.over
+      ? drag.held.seq === state.seq && cantPlay(state, seat, drag.held.card, cards, drawn) === null
+        ? "ok"
+        : "no"
+      : null;
   const finish = (extra: { color?: Color; target?: number }) => {
     if (!asking) return;
     const { card, copy, seq } = asking;

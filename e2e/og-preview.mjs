@@ -6,6 +6,7 @@ import { anyApi } from "convex/server";
 import { startBackend, stopBackend, waitForUrl } from "./backend.mjs";
 
 if (!existsSync("og/node_modules")) execFileSync("npm", ["ci"], { cwd: "og", stdio: "inherit" });
+for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => process.exit(1));
 const b = await startBackend();
 const admin = new ConvexHttpClient(b.url);
 admin.setAdminAuth(b.adminKey);
@@ -182,6 +183,11 @@ const og = spawn("node", ["og/server.mjs"], {
   },
   stdio: "inherit",
 });
+const stopServers = () => {
+  og.kill();
+  pieces.kill();
+};
+process.on("exit", stopServers);
 try {
   await Promise.all([waitForUrl("http://127.0.0.1:8788/og/health"), waitForUrl("http://127.0.0.1:8789/")]);
   const html = await (await fetch(`http://127.0.0.1:8788/chess/${id}`)).text();
@@ -291,7 +297,6 @@ try {
   }
   writeFileSync("e2e/.state/og-chess.png", Buffer.from(await (await fetch("http://127.0.0.1:8788/og/image/chess.png")).arrayBuffer()));
 } finally {
-  og.kill();
-  pieces.kill();
+  stopServers();
   stopBackend(b.name);
 }
