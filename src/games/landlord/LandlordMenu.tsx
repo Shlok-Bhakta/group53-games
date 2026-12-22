@@ -1,12 +1,11 @@
 import { BOARD, BUYABLE } from "../../../convex/landlord/board";
-import { worth, type MonoState } from "../../../convex/landlord/engine";
+import { actor, worth, type MonoState } from "../../../convex/landlord/engine";
 import { money } from "../../../convex/landlord/text";
 import { settingsOf, type ModeKey } from "../../../convex/modes";
 import type { MatchView } from "../../../convex/matches";
-import { GameMenu } from "@/components/GameMenu";
+import { GameMenu, MenuResign } from "@/components/GameMenu";
+import { MenuLog, Scores } from "@/components/game/MenuParts";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
-import { ResignButton } from "@/components/match";
-import { SectionTitle } from "@/components/parts";
 import { Button } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/sheet";
 import { seatColor } from "@/games/seats";
@@ -34,54 +33,38 @@ export function LandlordMenu({
       open={open}
       onOpenChange={onOpenChange}
       match={match}
-      title="Players"
       rules={landlordRules(match.mode as ModeKey, settingsOf(match.mode, match.settings))}
       footer={
         playing && (
-          <ResignButton
+          <MenuResign
             match={match}
-            className="h-14 w-full rounded-lg"
             detail="You go bankrupt to the bank: your properties are auctioned off and the others play on. You place last."
           />
         )
       }
+      scores={
+        <Scores
+          match={match}
+          meId={match.players[mySeat]?.userId}
+          lines={state.players
+            .map((p, seat) => ({ p, seat, w: worth(state, seat) }))
+            .sort((a, b) => Number(a.p.out) - Number(b.p.out) || b.w - a.w)
+            .map(({ p, seat, w }) => ({
+              seat,
+              out: p.out,
+              up: !p.out && match.status === "active" && actor(state) === seat,
+              score: p.out ? "Bankrupt" : money(p.cash),
+              detail: !p.out && (
+                <>
+                  worth {money(w)}
+                  <Owned state={state} seat={seat} />
+                </>
+              ),
+            }))}
+        />
+      }
     >
-      <ol className="flex flex-col gap-1.5" aria-label="Standings">
-        {state.players
-          .map((p, seat) => ({ p, seat, w: worth(state, seat) }))
-          .sort((a, b) => Number(a.p.out) - Number(b.p.out) || b.w - a.w)
-          .map(({ p, seat, w }) => (
-            <li key={seat} className={cn("flex items-center gap-3 rounded-lg bg-muted/50 px-3 py-2", p.out && "opacity-50")}>
-              <PlayerAvatar player={match.players[seat]} size={36} seat={seatColor(match.players[seat], p.out)} />
-              <div className="min-w-0 flex-1">
-                <div className="truncate font-semibold">
-                  {seat === mySeat ? "You" : match.players[seat].name}
-                  {p.jail >= 0 && !p.out && <span className="font-normal text-muted-foreground"> · in jail</span>}
-                </div>
-                <Owned state={state} seat={seat} />
-              </div>
-              <div className="text-right">
-                <div className="font-display text-callout tabular-nums">{p.out ? "Bankrupt" : money(p.cash)}</div>
-                {!p.out && <div className="text-footnote text-muted-foreground tabular-nums">worth {money(w)}</div>}
-              </div>
-            </li>
-          ))}
-      </ol>
-      {feed.length > 0 && (
-        <section aria-label="What happened" className="pt-6">
-          <SectionTitle className="pb-2">What happened</SectionTitle>
-          <ol className="flex flex-col gap-1.5 text-callout">
-            {[...feed]
-              .reverse()
-              .slice(0, 40)
-              .map((f) => (
-                <li key={f.key} className="rounded-md bg-muted/50 px-3 py-2">
-                  {f.text}
-                </li>
-              ))}
-          </ol>
-        </section>
-      )}
+      <MenuLog lines={[...feed].reverse()} />
     </GameMenu>
   );
 }

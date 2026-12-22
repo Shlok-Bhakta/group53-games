@@ -6,7 +6,7 @@ import { SwordIcon } from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import type { MatchView } from "../../convex/matches";
-import { GAMES, MODES, flexibleSeats, matchPath, seedSummary, type ModeKey } from "../../convex/modes";
+import { GAMES, MODES, flexibleSeats, matchPath, modesOf, seedSummary, type ModeKey } from "../../convex/modes";
 import { AvatarStack, PlayerAvatar } from "@/components/PlayerAvatar";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
@@ -19,7 +19,8 @@ import { ListRow } from "@/components/ListRow";
 const modeLabel = (mode: string) => MODES[mode as ModeKey]?.name ?? mode;
 export const fullModeLabel = (mode: string) => {
   const m = MODES[mode as ModeKey];
-  return m ? `${GAMES[m.game].name} ${m.name}` : mode;
+  if (!m) return mode;
+  return modesOf(m.game).length === 1 ? GAMES[m.game].name : `${GAMES[m.game].name} ${m.name}`;
 };
 
 export function SectionTitle({ children, action, className }: { children: ReactNode; action?: ReactNode; className?: string }) {
@@ -128,7 +129,7 @@ export function ResultChip({ match, meId }: { match: MatchView; meId?: Id<"users
   const mine = !!meId && match.players.some((p) => p.userId === meId);
   if (mine && !r.draw && r.winners.includes(meId!)) return <Chip tone="win">Won</Chip>;
   if (mine) {
-    const place = r.standings?.findIndex((g) => g.includes(meId!)) ?? -1;
+    const place = match.players.length > 2 ? (r.standings?.findIndex((g) => g.includes(meId!)) ?? -1) : -1;
     return <Chip tone="quiet">{r.draw ? "Draw" : place > 0 ? ordinal(place + 1) : "Lost"}</Chip>;
   }
   const winners = match.players.filter((p) => r.winners.includes(p.userId)).map((p) => p.name);

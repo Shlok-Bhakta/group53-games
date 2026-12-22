@@ -2,6 +2,7 @@ import { BellRingingIcon, PaperPlaneTiltIcon } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { Section } from "@/components/parts";
 import { Switch } from "@/components/ui/switch";
+import { errorText } from "@/lib/errors";
 import { useNotifications } from "@/notifications";
 import { SettingsRow } from "./SettingsRow";
 import { TINT } from "./palette";
@@ -12,7 +13,7 @@ export function NotificationsGroup() {
     try {
       await (next ? push.enable() : push.disable());
     } catch (err) {
-      toast.error((err as Error).message);
+      toast.error(errorText(err));
     }
   };
   const footer =

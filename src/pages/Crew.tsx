@@ -1,6 +1,5 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router";
-import { ChartLineUpIcon } from "@phosphor-icons/react";
+import { useNavigate } from "react-router";
 import { useQuery } from "convex/react";
 import { motion } from "motion/react";
 import { api } from "../../convex/_generated/api";
@@ -72,11 +71,6 @@ export function Crew() {
               {lastSeenText(isOnline(open._id), byUser.get(open._id)?.lastSeen)}
             </DrawerDescription>
             {rated && <TheirRatings rated={rated.filter((r) => r.userId === open._id)} />}
-            <Button size="xl" variant="secondary" className="mt-4 w-full" asChild>
-              <Link to={`/stonks/u/${open._id}`}>
-                <ChartLineUpIcon weight="bold" /> Stonks profile
-              </Link>
-            </Button>
           </div>
         )}
       </Sheet>

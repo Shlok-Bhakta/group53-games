@@ -1,7 +1,8 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { requireUser } from "./lib/seats";
 import { v } from "convex/values";
-import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
+import { internalMutation, internalQuery, query } from "./_generated/server";
+import { mutation } from "./lib/refusals";
 import { internal } from "./_generated/api";
 
 export const vapidPublicKey = query({

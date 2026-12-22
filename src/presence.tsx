@@ -31,7 +31,7 @@ export function usePresenceReporter({ shareTaps }: { shareTaps: boolean }) {
   }, [heartbeat]);
 
   useEffect(() => {
-    void heartbeat({ path: pathname, online: true }).catch(() => {});
+    void heartbeat({ path: pathname, online: document.visibilityState === "visible" }).catch(() => {});
   }, [pathname, heartbeat]);
 
   useEffect(() => {

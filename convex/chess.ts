@@ -5,12 +5,12 @@ import {
   internalAction,
   internalMutation,
   internalQuery,
-  mutation,
   query,
   type ActionCtx,
   type MutationCtx,
   type QueryCtx,
 } from "./_generated/server";
+import { mutation } from "./lib/refusals";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { finish } from "./matches";

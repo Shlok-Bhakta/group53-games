@@ -1,6 +1,7 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { v } from "convex/values";
-import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { internalMutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { mutation } from "./lib/refusals";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
@@ -496,8 +497,8 @@ export const resign = mutation({
 });
 
 export const offerDraw = mutation({
-  args: { id: v.id("matches") },
-  handler: async (ctx, { id }) => {
+  args: { id: v.id("matches"), accept: v.optional(v.boolean()) },
+  handler: async (ctx, { id, accept }) => {
     const userId = await requireUser(ctx);
     const match = await loadMatch(ctx, id);
     if (match.status !== "active" || !isPlayer(match, userId)) throw new Error("You're not in an active game here.");
@@ -507,6 +508,7 @@ export const offerDraw = mutation({
       await finish(ctx, match, { winners: [], draw: true, reason: "agreement" });
       return;
     }
+    if (accept) throw new Error("That draw offer is gone.");
     await ctx.db.patch(id, { drawOffer: userId });
     const name = await displayName(ctx, userId);
     for (const other of opponentsOf(match, userId)) {

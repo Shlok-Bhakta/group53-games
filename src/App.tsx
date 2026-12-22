@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, type ReactNode } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router";
 import { Authenticated, AuthLoading, Unauthenticated, useQuery } from "convex/react";
 import { AnimatePresence, MotionConfig } from "motion/react";
-import { canonicalGamePath } from "../convex/modes";
+import { canonicalGamePath, modesOf } from "../convex/modes";
 import { api } from "../convex/_generated/api";
 import { Daily, DailyHistory } from "./games/daily/Daily";
 import { GAME_UI } from "./games";
@@ -70,11 +70,7 @@ export function App() {
           </Authenticated>
         </CrashBoundary>
         {/* platform: sonner uses mobileOffset on phones, not offset. */}
-        <Toaster
-          position="top-center"
-          offset={{ top: "calc(var(--safe-top) + 44px)" }}
-          mobileOffset={{ top: "calc(var(--safe-top) + 44px)" }}
-        />
+        <Toaster position="top-center" offset={{ top: "var(--toast-top)" }} mobileOffset={{ top: "var(--toast-top)" }} />
         <ConnectionLost />
         <UpdateOverlay />
         <TopEdge />
@@ -185,7 +181,7 @@ function SignedIn() {
                     path={g.path}
                     element={
                       <NotificationsRequired>
-                        <GameHub game={g} />
+                        {modesOf(g.key).length === 1 ? <ModePage game={g} /> : <GameHub game={g} />}
                       </NotificationsRequired>
                     }
                   />,

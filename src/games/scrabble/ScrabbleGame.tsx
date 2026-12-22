@@ -8,6 +8,7 @@ import { settingsOf } from "../../../convex/modes";
 import { centre, rulesOf, type ScrabbleState } from "../../../convex/scrabble/engine";
 import { Result } from "@/components/match";
 import { FullscreenStage } from "@/components/game/floating";
+import { InMenu } from "@/components/game/GameFrame";
 import { seatColor } from "@/games/seats";
 import { Tiles } from "@/Tiles";
 import { cn } from "@/lib/utils";
@@ -18,7 +19,7 @@ import { BlankPicker } from "./BlankPicker";
 import { BagButton, DockActions } from "./DockActions";
 import { DragGhost } from "./DragGhost";
 import { Rack } from "./Rack";
-import { ScrabbleMenu } from "./ScrabbleMenu";
+import { ScrabbleMenu, ScrabbleScores, WordsPlayed } from "./ScrabbleMenu";
 import { TopBar } from "./TopBar";
 import { usePreview } from "./usePreview";
 import { key, useScrabbleDraft } from "./useScrabbleDraft";
@@ -210,6 +211,12 @@ export function ScrabbleGame({ match, meId }: { match: MatchView; meId: Id<"user
         <div className="pt-4">
           <Result match={match} meId={meId} />
         </div>
+        <InMenu part="scores">
+          <ScrabbleScores match={match} state={state} meId={meId} />
+        </InMenu>
+        <InMenu>
+          <WordsPlayed match={match} state={state} meId={meId} />
+        </InMenu>
       </div>
     );
   }

@@ -79,6 +79,7 @@ import type * as landlord_preview from "../landlord/preview.js";
 import type * as landlord_text from "../landlord/text.js";
 import type * as lib_drafts from "../lib/drafts.js";
 import type * as lib_people from "../lib/people.js";
+import type * as lib_refusals from "../lib/refusals.js";
 import type * as lib_seats from "../lib/seats.js";
 import type * as lib_secrets from "../lib/secrets.js";
 import type * as lib_turns from "../lib/turns.js";
@@ -208,6 +209,7 @@ declare const fullApi: ApiFromModules<{
   "landlord/text": typeof landlord_text;
   "lib/drafts": typeof lib_drafts;
   "lib/people": typeof lib_people;
+  "lib/refusals": typeof lib_refusals;
   "lib/seats": typeof lib_seats;
   "lib/secrets": typeof lib_secrets;
   "lib/turns": typeof lib_turns;

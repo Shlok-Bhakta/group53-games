@@ -1,7 +1,6 @@
 import { useState } from "react";
-import { Link } from "react-router";
 import { useQuery } from "convex/react";
-import { ChartLineUpIcon, PencilSimpleIcon } from "@phosphor-icons/react";
+import { PencilSimpleIcon } from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
 import { LargeTitle } from "@/components/AppHeader";
 import { CardEditor } from "@/components/CardEditor";
@@ -25,13 +24,6 @@ export function You() {
         <Button size="xl" variant="secondary" className="mt-2.5 w-full" onClick={() => setEditing(true)} disabled={!mine}>
           <PencilSimpleIcon weight="bold" /> Edit card
         </Button>
-        {mine && (
-          <Button size="xl" variant="secondary" className="mt-2.5 w-full" asChild>
-            <Link to={`/stonks/u/${mine._id}`}>
-              <ChartLineUpIcon weight="bold" /> Stonks profile
-            </Link>
-          </Button>
-        )}
       </div>
 
       {mine && <CardEditor open={editing} onOpenChange={setEditing} player={mine} />}

@@ -6,6 +6,7 @@ import { isMode, modePath, type ModeKey } from "../../convex/modes";
 import { NavBar } from "@/components/AppHeader";
 import { ModePicker } from "@/components/ModePicker";
 import { MatchRow, ResultChip, Section } from "@/components/parts";
+import { ShareButton } from "@/components/ShareButton";
 import type { GameUI } from "@/games";
 
 export function GameHub({ game }: { game: GameUI }) {
@@ -25,7 +26,7 @@ export function GameHub({ game }: { game: GameUI }) {
 
   return (
     <div className="flex flex-col gap-7">
-      <NavBar title={game.name} back="/games" />
+      <NavBar title={game.name} back="/games" action={<ShareButton path={game.path} name={game.name} />} />
       <ModePicker
         game={game.key}
         art={game.modeArt}

@@ -156,6 +156,8 @@ export async function startBackend({ build = true, slot = 1 } = {}) {
       "DO_NOT_REQUIRE_SSL=true",
       "-e",
       "DISABLE_BEACON=true",
+      "-e",
+      "REDACT_LOGS_TO_CLIENT=true",
       resolveImage(),
     ],
     { stdio: ["ignore", "ignore", "inherit"] },

@@ -25,6 +25,7 @@ export const addFile = internalMutation({
       .query("hostedFiles")
       .withIndex("by_path", (q) => q.eq("game", file.game).eq("build", file.build).eq("path", file.path))
       .unique();
+    if (same?.storageId === file.storageId) return;
     if (same) {
       await ctx.storage.delete(same.storageId);
       await ctx.db.delete(same._id);

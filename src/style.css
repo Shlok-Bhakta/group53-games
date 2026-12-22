@@ -942,9 +942,16 @@
     --gutter-left: 1rem;
     --gutter-right: 1rem;
     --viewport-gap: 0px;
+    --toast-top: calc(var(--safe-top) + 44px);
     @variant phone-landscape {
       --gutter-left: max(1rem, var(--safe-left));
       --gutter-right: max(1rem, var(--safe-right));
+    }
+  }
+  html[data-fullbleed] {
+    --toast-top: calc(var(--safe-top) + 90px);
+    @variant phone-landscape {
+      --toast-top: calc(var(--safe-top) + 12px);
     }
   }
   :root,

@@ -5,8 +5,7 @@ import type { Id } from "../../../convex/_generated/dataModel";
 import type { MatchView } from "../../../convex/matches";
 import { modePath, settingsOf, type ModeKey } from "../../../convex/modes";
 import type { GolfState } from "../../../convex/golf/round";
-import { GameMenu } from "@/components/GameMenu";
-import { ResignButton } from "@/components/match";
+import { GameMenu, MenuResign } from "@/components/GameMenu";
 import { Button } from "@/components/ui/button";
 import { Group, SectionTitle } from "@/components/parts";
 import { Scorecard } from "./Scorecard";
@@ -33,13 +32,12 @@ export function GolfMenu({
       open={open}
       onOpenChange={onOpenChange}
       match={match}
-      title="Scorecard"
+      scores={<Scorecard match={match} st={st} meId={meId} />}
       rules={golfRules(match.mode as ModeKey, settingsOf(match.mode, match.settings))}
       footer={
         playing && (
-          <ResignButton
+          <MenuResign
             match={match}
-            className="h-14 w-full rounded-lg"
             detail={
               match.players.length - st.out.length > 2
                 ? "Your ball comes off the course and you place last. Everyone else plays on."
@@ -49,7 +47,6 @@ export function GolfMenu({
         )
       }
     >
-      <Scorecard match={match} st={st} meId={meId} />
       <SeedRow match={match} />
       <ItemGuide match={match} />
     </GameMenu>
@@ -60,7 +57,7 @@ function ItemGuide({ match }: { match: MatchView }) {
   const items = itemsIn(settingsOf(match.mode, match.settings));
   if (items.length === 0) return null;
   return (
-    <section aria-label="Items" className="pt-6">
+    <section aria-label="Items">
       <SectionTitle className="pb-2">Items</SectionTitle>
       <Group className="bg-muted/50">
         {items.map((p) => {
@@ -89,7 +86,7 @@ export function SeedRow({ match }: { match: MatchView }) {
     navigate(`${modePath(match.mode as ModeKey)}?settings=${settings}`);
   };
   return (
-    <div className="mt-3 grid gap-2">
+    <div className="grid gap-2">
       <Button
         variant="secondary"
         className="h-12 w-full justify-start rounded-lg font-display"

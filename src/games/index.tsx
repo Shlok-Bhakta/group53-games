@@ -48,7 +48,6 @@ export type GameUI = {
   key: GameKey;
   path: string;
   name: string;
-  blurb: string;
   banner: () => ReactNode;
   modeArt: (mode: ModeKey) => ReactNode;
   rules: (mode: ModeKey, settings: Settings) => string[];
@@ -84,30 +83,16 @@ export const GAME_UI: Record<GameKey, GameUI> = {
     key: "chess",
     path: GAMES.chess.path,
     name: GAMES.chess.name,
-    blurb: "Two players or four, at your own pace or all at once in real time.",
     banner: () => <ChessBanner />,
     modeArt: (mode) => <ChessModeArt mode={mode} />,
     rules: chessRules,
     Game: ChessGame,
     summary: chessSummary,
   },
-  scrabble: {
-    key: "scrabble",
-    path: GAMES.scrabble.path,
-    name: GAMES.scrabble.name,
-    blurb: "Up to 8 of you on one board. Plan your words while you wait your turn.",
-    banner: () => <ScrabbleBanner />,
-    modeArt: (mode) => <ScrabbleModeArt mode={mode} />,
-    rules: scrabbleRules,
-    Game: ScrabbleGame,
-    summary: scrabbleSummary,
-    fullscreen: (m) => m.status === "active",
-  },
   poker: {
     key: "poker",
     path: GAMES.poker.path,
     name: GAMES.poker.name,
-    blurb: "Hold'em, Omaha, Short Deck and draw, up to 8 of you over the day. Line up your move and it plays itself.",
     banner: () => <PokerBanner />,
     modeArt: (mode) => <PokerModeArt mode={mode} />,
     rules: pokerRules,
@@ -118,8 +103,6 @@ export const GAME_UI: Record<GameKey, GameUI> = {
     key: "golf",
     path: GAMES.golf.path,
     name: GAMES.golf.name,
-    blurb:
-      "Up to 8 of you on handmade or generated courses. Grab items, knock each other into the water, keep what you hold for the next hole.",
     banner: () => <GolfBanner />,
     modeArt: (mode) => <GolfModeArt mode={mode} />,
     rules: golfRules,
@@ -129,12 +112,21 @@ export const GAME_UI: Record<GameKey, GameUI> = {
     extra: () => <GolfPractice />,
     setup: (p) => <GolfHoles {...p} />,
   },
+  scrabble: {
+    key: "scrabble",
+    path: GAMES.scrabble.path,
+    name: GAMES.scrabble.name,
+    banner: () => <ScrabbleBanner />,
+    modeArt: (mode) => <ScrabbleModeArt mode={mode} />,
+    rules: scrabbleRules,
+    Game: ScrabbleGame,
+    summary: scrabbleSummary,
+    fullscreen: (m) => m.status === "active",
+  },
   landlord: {
     key: "landlord",
     path: GAMES.landlord.path,
     name: GAMES.landlord.name,
-    blurb:
-      "Buy streets, build hotels, trade and bankrupt each other, 2 to 8 of you over a few days. Every official rule, the common house rules, and the speed die.",
     banner: () => <LandlordBanner />,
     modeArt: () => <LandlordModeArt />,
     rules: landlordRules,
@@ -146,8 +138,6 @@ export const GAME_UI: Record<GameKey, GameUI> = {
     key: "hexhaven",
     path: GAMES.hexhaven.path,
     name: GAMES.hexhaven.name,
-    blurb:
-      "Settle an island of hexes, 2 to 6 of you over a few days. Roll for resources, build roads and towns, trade, rob each other with the bandit.",
     banner: () => <HexhavenBanner />,
     modeArt: () => <HexhavenModeArt />,
     rules: hexhavenRules,
@@ -158,7 +148,6 @@ export const GAME_UI: Record<GameKey, GameUI> = {
     key: "wordle",
     path: GAMES.wordle.path,
     name: GAMES.wordle.name,
-    blurb: "Same word for everyone, 2 to 8 of you. Solve it, earn coins, then buy fog, jams and short fuses to throw at the others.",
     banner: () => <WordleBanner />,
     modeArt: () => <WordleModeArt />,
     rules: wordleRules,
@@ -169,8 +158,6 @@ export const GAME_UI: Record<GameKey, GameUI> = {
     key: "uno",
     path: GAMES.uno.path,
     name: GAMES.uno.name,
-    blurb:
-      "Classic or No Mercy, 2 to 8 of you, at your own pace. Stacking, 7-0, jump-ins, challenges, double decks: every house rule is a setting.",
     banner: () => <UnoBanner />,
     modeArt: (mode) => <UnoModeArt mode={mode} />,
     rules: unoRulesText,
@@ -181,8 +168,6 @@ export const GAME_UI: Record<GameKey, GameUI> = {
     key: "crunch",
     path: GAMES.crunch.path,
     name: GAMES.crunch.name,
-    blurb:
-      "An idle game you can't out-wait each other in. Same hours for everyone each sprint: hire, ship, rewrite it in Rust, and force-push whoever's ahead.",
     banner: () => <CrunchBanner />,
     modeArt: () => <CrunchModeArt />,
     rules: crunchRules,
@@ -194,38 +179,35 @@ export const GAME_UI: Record<GameKey, GameUI> = {
 export type GameCard = {
   path: string;
   name: string;
-  blurb: string;
   banner: () => ReactNode;
-  wip?: boolean;
-  retired?: boolean;
+  shelf?: "wip" | "retired";
+  by?: string;
   prefetch?: (convex: ConvexReactClient) => void;
 };
 const STONKS: GameCard = {
   path: "/stonks",
   name: "Stonks",
-  blurb:
-    "$10,000 of fake money and everything on Yahoo Finance to lose it on: stocks anywhere, crypto, forex, futures. Beat the crew, live.",
   banner: () => <StonksBanner />,
   prefetch: prefetchStonks,
 };
 const MEREDDIA: GameCard = {
   path: "/mereddia",
   name: "Journey Across Mereddia",
-  blurb: "Chris's RPG. Wake up as Mallakoth with a sword to find and slimes in the way. It saves on your phone.",
   banner: () => <MereddiaBanner />,
+  shelf: "wip",
+  by: "Chris",
 };
 const DAILY: GameCard = {
   path: "/daily",
   name: "Dailies",
-  blurb: "Scrandle, Krillion, Connections and the rest. Paste what the game copied and see who beat who today.",
   banner: () => <DailyBanner />,
 };
 const CUNGEON: GameCard = {
   path: "/cungeon",
   name: "Cungeon Drawler",
-  blurb: "One shared cave, everyone in it at once. Roll your dice at whatever's down there, grab the gold and get out by the stairs.",
   banner: () => <CungeonBanner />,
+  shelf: "wip",
 };
-const matchGames: GameCard[] = Object.values(GAME_UI).map((g) => (isRetired(g.key) ? { ...g, retired: true } : g));
+const matchGames: GameCard[] = Object.values(GAME_UI).map((g) => (isRetired(g.key) ? { ...g, shelf: "retired" } : g));
 export const games: GameCard[] = [...matchGames, STONKS, DAILY, CUNGEON, MEREDDIA];
 export { DailyStrip } from "./daily/DailyStrip";

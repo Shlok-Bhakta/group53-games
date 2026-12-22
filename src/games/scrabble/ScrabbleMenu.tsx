@@ -5,16 +5,17 @@ import type { Id } from "../../../convex/_generated/dataModel";
 import type { MatchView } from "../../../convex/matches";
 import { settingsOf, type ModeKey } from "../../../convex/modes";
 import type { ScrabbleState } from "../../../convex/scrabble/engine";
-import { PlayerAvatar } from "@/components/PlayerAvatar";
-import { GameMenu } from "@/components/GameMenu";
+import { GameMenu, MenuResign } from "@/components/GameMenu";
 import { Button } from "@/components/ui/button";
-import { ResignButton } from "@/components/match";
+import { MenuSection, Scores } from "@/components/game/MenuParts";
 import { SeatDot } from "@/components/game/SeatDot";
-import { useHere } from "@/presence";
 import { seatColor } from "@/games/seats";
 import type { Player } from "@/games/types";
+import { plural } from "@/lib/text";
 import { cn } from "@/lib/utils";
 import { scrabbleRules } from "./rules";
+
+type Planning = { userId: Id<"users">; count: number }[] | undefined;
 
 export function ScrabbleMenu({
   open,
@@ -30,25 +31,20 @@ export function ScrabbleMenu({
   match: MatchView;
   state: ScrabbleState;
   meId: Id<"users"> | undefined;
-  planning: { userId: Id<"users">; count: number }[] | undefined;
+  planning: Planning;
   playing: boolean;
 }) {
-  const plays = state.moves
-    .map((m, i) => ({ m, i }))
-    .filter(({ m }) => m.kind === "play")
-    .reverse();
   return (
     <GameMenu
       open={open}
       onOpenChange={onOpenChange}
       match={match}
-      title="Players"
       rules={scrabbleRules(match.mode as ModeKey, settingsOf(match.mode, match.settings))}
+      scores={<ScrabbleScores match={match} state={state} meId={meId} planning={planning} />}
       footer={
         playing && (
-          <ResignButton
+          <MenuResign
             match={match}
-            className="h-14 w-full rounded-lg"
             detail={
               match.players.length > 2
                 ? "Your tiles go back in the bag and the others play on. You place last."
@@ -58,89 +54,71 @@ export function ScrabbleMenu({
         )
       }
     >
-      <ol className="flex flex-col gap-1.5" aria-label="Scores">
-        {match.players
-          .map((p, seat) => ({ p, seat }))
-          .sort((a, b) => state.scores[b.seat] - state.scores[a.seat])
-          .map(({ p, seat }) => (
-            <PlayerRow
-              key={p.userId}
-              player={p}
-              seat={seat}
-              state={state}
-              isMe={p.userId === meId}
-              planning={planning?.find((x) => x.userId === p.userId)?.count ?? 0}
-            />
-          ))}
-      </ol>
-      <p className="px-1 pt-3 text-footnote text-muted-foreground">
-        {state.bag} in the bag, round {state.round}
-      </p>
-
-      {plays.length > 0 && (
-        <section aria-label="Words played" className="pt-6">
-          <h2 className="px-1 pb-2 font-display text-heading">Words played</h2>
-          <ul className="divide-y divide-border overflow-hidden rounded-lg bg-muted/50">
-            {plays.map(({ m, i }) => (
-              <PlayedWords
-                key={i}
-                words={m.words!}
-                by={match.players[m.seat]}
-                isMe={match.players[m.seat]?.userId === meId}
-                score={m.score}
-              />
-            ))}
-          </ul>
-        </section>
-      )}
+      <WordsPlayed match={match} state={state} meId={meId} />
     </GameMenu>
   );
 }
 
-function PlayerRow({
-  player,
-  seat,
+export function ScrabbleScores({
+  match,
   state,
-  isMe,
+  meId,
   planning,
 }: {
-  player: Player;
-  seat: number;
+  match: MatchView;
   state: ScrabbleState;
-  isMe: boolean;
-  planning: number;
+  meId: Id<"users"> | undefined;
+  planning?: Planning;
 }) {
-  const { online } = useHere(player.userId);
-  const up = state.turn === seat;
-  const out = state.out.includes(seat);
+  const active = match.status === "active";
   return (
-    <li
-      className={cn(
-        "flex min-h-14 items-center gap-3 rounded-lg px-3 py-2",
-        up ? "bg-primary/12 ring-2 ring-inset ring-primary" : "bg-muted/50",
-        out && "opacity-50",
-      )}
-      aria-current={up ? "true" : undefined}
-    >
-      <PlayerAvatar player={player} size={36} online={online} dotRing="card" />
-      <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-1.5 font-semibold">
-          <SeatDot color={seatColor(player)} />
-          <span className="truncate">{isMe ? "You" : player.name}</span>
-        </span>
-        <span className="flex items-center gap-1 text-footnote text-muted-foreground">
-          {out ? "Resigned" : up ? (isMe ? "Your turn" : "Their turn") : `${state.racks[seat]} tiles`}
-          {planning > 0 && !isMe && (
-            <span className="flex items-center gap-0.5" aria-label={`Planning ${planning} tiles`}>
-              · <PencilSimpleIcon weight="fill" size={12} /> {planning}
-            </span>
-          )}
-        </span>
-      </span>
-      <span className="font-display text-heading tabular-nums" aria-label={`${state.scores[seat]} points`}>
-        {state.scores[seat]}
-      </span>
-    </li>
+    <Scores
+      match={match}
+      meId={meId}
+      lines={match.players
+        .map((p, seat) => ({ p, seat }))
+        .sort((a, b) => state.scores[b.seat] - state.scores[a.seat])
+        .map(({ p, seat }) => {
+          const isMe = p.userId === meId;
+          const out = state.out.includes(seat);
+          const up = active && state.turn === seat;
+          const planned = isMe ? 0 : (planning?.find((x) => x.userId === p.userId)?.count ?? 0);
+          return {
+            seat,
+            out,
+            up,
+            score: state.scores[seat],
+            label: plural(state.scores[seat], "point"),
+            detail: (
+              <>
+                {out ? "Resigned" : up ? (isMe ? "Your turn" : "Their turn") : active && plural(state.racks[seat], "tile")}
+                {planned > 0 && (
+                  <span className="flex items-center gap-0.5" aria-label={`Planning ${plural(planned, "tile")}`}>
+                    · <PencilSimpleIcon weight="fill" size={12} /> {planned}
+                  </span>
+                )}
+              </>
+            ),
+          };
+        })}
+    />
+  );
+}
+
+export function WordsPlayed({ match, state, meId }: { match: MatchView; state: ScrabbleState; meId: Id<"users"> | undefined }) {
+  const plays = state.moves
+    .map((m, i) => ({ m, i }))
+    .filter(({ m }) => m.kind === "play")
+    .reverse();
+  if (plays.length === 0) return null;
+  return (
+    <MenuSection title="Words played">
+      <ul data-slot="card" className="divide-y divide-border overflow-hidden rounded-lg bg-muted/50">
+        {plays.map(({ m, i }) => (
+          <PlayedWords key={i} words={m.words!} by={match.players[m.seat]} isMe={match.players[m.seat]?.userId === meId} score={m.score} />
+        ))}
+      </ul>
+    </MenuSection>
   );
 }
 
