@@ -121,6 +121,12 @@ export async function screenProblems(page: Page, safe: Insets) {
           problems.push(`${name(el)} is ${Math.round(target.width)}x${Math.round(target.height)}, under 44px`);
       }
 
+      for (const body of document.querySelectorAll("[role='dialog'] .overflow-y-auto")) {
+        if (hidden(body) || invisible(body)) continue;
+        const past = body.scrollWidth - body.clientWidth;
+        if (past > 1) problems.push(`the open menu or sheet scrolls sideways by ${past}px`);
+      }
+
       const main = document.querySelector("main");
       if (main) {
         const r = main.getBoundingClientRect();

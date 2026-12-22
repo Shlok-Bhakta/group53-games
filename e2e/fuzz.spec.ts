@@ -59,11 +59,16 @@ function tapSomething(page: Page, roll: number, second: number, third: number) {
         return layers.length > 0 && outside ? { label: "outside the sheet", ...outside, coveredBy: null } : null;
       }
       const el = targets[Math.floor(second * targets.length)];
-      const moves = el.closest("[data-game-board], [role=grid], .ll-sq, [data-card]") !== null;
+      const moves = el.closest("[data-game-board], [role=grid], .ll-sq") !== null;
+      const aim = () => {
+        const r = el.getBoundingClientRect();
+        const inHand = el.matches("[data-card]");
+        return inHand ? { x: r.left + 14, y: r.top + 16 } : { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      };
       const covered = () => {
         if (moves) return null;
-        const r = el.getBoundingClientRect();
-        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        const { x, y } = aim();
+        const hit = document.elementFromPoint(x, y);
         return hit && (el.contains(hit) || hit.contains(el)) ? null : hit;
       };
       const at = el.getBoundingClientRect();
@@ -71,12 +76,10 @@ function tapSomething(page: Page, roll: number, second: number, third: number) {
       if (!inView || covered()) el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
       for (let i = 0; i < 10 && el.isConnected && covered(); i++) await new Promise((done) => setTimeout(done, 100));
       if (!el.isConnected) return null;
-      const r = el.getBoundingClientRect();
       const over = covered();
       return {
         label: nameOf(el),
-        x: r.left + r.width / 2,
-        y: r.top + r.height / 2,
+        ...aim(),
         coveredBy: over
           ? `<${over.tagName.toLowerCase()} class="${String(over.getAttribute("class") ?? "").slice(0, 60)}"> "${nameOf(over)}"`
           : null,

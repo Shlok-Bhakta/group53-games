@@ -55,7 +55,7 @@ export function SideMenu({
 }) {
   return (
     <Drawer open={open} onOpenChange={onOpenChange} direction="right">
-      <DrawerContent className="w-[86%] max-w-sm overflow-hidden" aria-describedby={undefined}>
+      <DrawerContent className="w-[86%] max-w-sm overflow-clip" aria-describedby={undefined}>
         <div className="flex h-full flex-col gap-6 overflow-y-auto overscroll-contain pl-4 pr-[max(1rem,var(--safe-right))] pb-[calc(var(--safe-bottom)+20px)] pt-[calc(var(--safe-top)+34px)]">
           <DrawerHeader className="flex-row items-center justify-between gap-2 px-1 py-0 text-left">
             <DrawerTitle className="min-w-0 font-display text-title">
