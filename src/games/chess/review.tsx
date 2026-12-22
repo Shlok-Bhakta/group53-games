@@ -547,7 +547,7 @@ function ExternalRow({ href, icon, detail, children }: { href: string; icon: Rea
 
 export function ReviewButton({ onOpen }: { onOpen: () => void }) {
   return (
-    <Button variant="card" size="xl" icon={<ChartLineIcon weight="bold" />} onClick={onOpen} className="w-full">
+    <Button variant="card" size="xl" icon={<ChartLineIcon weight="bold" />} onClick={onOpen} className="w-full phone-landscape:h-12">
       Game review
     </Button>
   );

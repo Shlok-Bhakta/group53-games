@@ -43,11 +43,29 @@ export const KEY_VERDICTS: Verdict[] = ["inaccuracy", "mistake", "miss", "blunde
 
 export const PRAISED: Verdict[] = ["brilliant", "great"];
 
+const playLan = (chess: Chess, lan: string) => chess.move({ from: lan.slice(0, 2), to: lan.slice(2, 4), promotion: lan[4] });
+
+export function replay(lans: string[]): Chess {
+  const chess = new Chess();
+  for (const lan of lans) playLan(chess, lan);
+  return chess;
+}
+
+export function withHistory(fen: string, lans: string[]): Chess {
+  const fresh = new Chess(fen);
+  try {
+    const played = replay(lans);
+    return played.fen() === fen ? played : fresh;
+  } catch {
+    return fresh;
+  }
+}
+
 export function fensOf(lans: string[]): string[] {
   const chess = new Chess();
   const fens = [chess.fen()];
   for (const lan of lans) {
-    chess.move({ from: lan.slice(0, 2), to: lan.slice(2, 4), promotion: lan[4] });
+    playLan(chess, lan);
     fens.push(chess.fen());
   }
   return fens;
@@ -104,7 +122,7 @@ export function isSacrifice(fen: string, lan: string): boolean {
   const chess = new Chess(fen);
   let played;
   try {
-    played = chess.move({ from: lan.slice(0, 2), to: lan.slice(2, 4), promotion: lan[4] });
+    played = playLan(chess, lan);
   } catch {
     return false;
   }
@@ -123,7 +141,7 @@ export function isFreeCapture(fen: string, lan: string): boolean {
   const chess = new Chess(fen);
   let played;
   try {
-    played = chess.move({ from: lan.slice(0, 2), to: lan.slice(2, 4), promotion: lan[4] });
+    played = playLan(chess, lan);
   } catch {
     return false;
   }
@@ -283,7 +301,7 @@ export function capturesAt(lans: string[], ply: number): { w: Kind[]; b: Kind[];
   const taken: { w: Kind[]; b: Kind[] } = { w: [], b: [] };
   let promoted = 0;
   for (const lan of lans.slice(0, ply)) {
-    const m = chess.move({ from: lan.slice(0, 2), to: lan.slice(2, 4), promotion: lan[4] });
+    const m = playLan(chess, lan);
     if (m.captured) taken[m.color].push(m.captured as Kind);
     if (m.promotion) promoted += (m.color === "w" ? 1 : -1) * (PIECE_VALUES[m.promotion as Kind] - 1);
   }

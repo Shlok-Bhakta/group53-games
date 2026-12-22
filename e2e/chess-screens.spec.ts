@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { anyApi } from "convex/server";
 import { FRAME_COLOR } from "../convex/palette";
-import { admin, createPlayer, expect, phone, readyForShot, test } from "./fixtures";
+import { admin, createPlayer, expect, phone, readyForShot, resign, test } from "./fixtures";
 import { rotate } from "./landscape";
 
 test.skip(!process.env.SCREENS, "Set SCREENS=1 to capture review screenshots");
@@ -122,8 +122,7 @@ test("chess screens", async ({ browser }) => {
     await pg.getByRole("button", { name: /^Confirm/ }).click();
     await expect((pg === white ? black : white).getByLabel("Moves")).toContainText(san);
   }
-  await black.getByRole("button", { name: "Resign" }).click();
-  await black.getByRole("alertdialog").getByRole("button", { name: "Resign" }).click();
+  await resign(black);
   await expect(white.getByRole("heading", { name: "You won" })).toBeVisible();
   await shot(white, "classic-result", true);
   await white.getByRole("button", { name: "Game review" }).click();
@@ -161,8 +160,7 @@ test("chess screens", async ({ browser }) => {
   await tap(rw, "e4", "e5");
   await rw.locator("[data-square=f3]").click();
   await shot(rw, "rt-cooldown");
-  await rw.getByRole("button", { name: "Resign" }).click();
-  await rw.getByRole("alertdialog").getByRole("button", { name: "Resign" }).click();
+  await resign(rw);
   await expect(rb.getByRole("heading", { name: "You won" })).toBeVisible();
   await shot(rb, "result", true);
 
@@ -250,6 +248,11 @@ test("four-player screens", async ({ browser }) => {
   }
   await expect(a.locator('[data-seat=red] [data-captured="3"]')).toBeVisible();
   await shot(a, "four-captured", true);
+  await a.getByRole("button", { name: "Menu", exact: true }).click();
+  await expect(a.getByRole("dialog").getByRole("list", { name: "Scores" })).toBeVisible();
+  await shot(a, "four-menu");
+  await a.keyboard.press("Escape");
+  await expect(a.getByRole("dialog")).toHaveCount(0);
 
   const rid = await admin().action(anyApi.testing.startFour, { mode: "chess:realtime4", players: people.map((p) => p.userId) });
   for (const p of pages) await p.goto(`/chess/${rid}`);
@@ -259,8 +262,7 @@ test("four-player screens", async ({ browser }) => {
   await tap(b, "b5", "d5");
   await expect(a.locator("[data-status=moving]")).toHaveCount(2);
   await shot(a, "four-rt-moving", true);
-  await pages[3].getByRole("button", { name: "Resign" }).click();
-  await pages[3].getByRole("alertdialog").getByRole("button", { name: "Resign" }).click();
+  await resign(pages[3]);
   await expect(a.locator('[data-piece^="dead"]')).toHaveCount(16);
   await shot(a, "four-rt-grey", true);
   await rotate(a, "landscape");

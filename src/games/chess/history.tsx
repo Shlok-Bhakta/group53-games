@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { CaretLeftIcon, CaretRightIcon } from "@phosphor-icons/react";
+import { createContext, use, useEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowUUpRightIcon, CaretLeftIcon, CaretRightIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -12,17 +12,39 @@ export function useHistory(game: string, count: number) {
 
 export type History = ReturnType<typeof useHistory>;
 
-export function MoveLine({ history: { at, count, go }, empty, children }: { history: History; empty: ReactNode; children: ReactNode }) {
+const Looking = createContext<History | null>(null);
+
+export const LookingAt = Looking.Provider;
+
+export function useLookingBack() {
+  const history = use(Looking);
+  return history && !history.live ? history : null;
+}
+
+export function MoveLine({
+  history: { at, count, go },
+  marks = 0,
+  empty,
+  children,
+}: {
+  history: History;
+  marks?: number;
+  empty: ReactNode;
+  children: ReactNode;
+}) {
   const list = useRef<HTMLDivElement>(null);
-  const shown = useRef(false);
+  const shown = useRef<string | null>(null);
+  const scrolledByHand = useRef(false);
   useEffect(() => {
     const el = list.current;
-    if (!el) return;
+    const place = `${at}/${count}`;
+    if (!el || (shown.current === place && scrolledByHand.current)) return;
     const cur = el.querySelector<HTMLElement>("[data-current]");
     const left = at === count ? el.scrollWidth : cur ? cur.offsetLeft + cur.offsetWidth / 2 - el.clientWidth / 2 : 0;
     el.scrollTo({ left, behavior: shown.current ? "smooth" : "instant" });
-    shown.current = true;
-  }, [at, count]);
+    shown.current = place;
+    scrolledByHand.current = false;
+  }, [at, count, marks]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLElement && e.target.closest("input, textarea, [contenteditable]")) return;
@@ -42,6 +64,7 @@ export function MoveLine({ history: { at, count, go }, empty, children }: { hist
       <div
         ref={list}
         aria-label="Moves"
+        onPointerDown={() => (scrolledByHand.current = true)}
         className="relative flex h-full min-w-0 flex-1 items-center gap-3.5 overflow-x-auto px-4 font-display text-callout tabular-nums [mask-image:linear-gradient(90deg,transparent,#000_16px,#000_calc(100%-16px),transparent)] [scrollbar-width:none]"
       >
         {children}
@@ -93,6 +116,22 @@ export function MoveChip({
       )}
     >
       <span className={cn("flex items-center gap-1.5 rounded-sm", current && cn("px-1.5", currentClass))}>{children}</span>
+    </Button>
+  );
+}
+
+export function BackToNowPill() {
+  const history = useLookingBack();
+  if (!history) return null;
+  return (
+    <Button
+      variant="secondary"
+      size="pill"
+      icon={<ArrowUUpRightIcon weight="bold" />}
+      onClick={() => history.go(history.count)}
+      className="shrink-0 px-3.5 text-footnote font-semibold"
+    >
+      Back to now
     </Button>
   );
 }

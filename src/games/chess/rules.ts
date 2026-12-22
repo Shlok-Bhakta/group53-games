@@ -13,7 +13,7 @@ export function chessRules(mode: ModeKey, s: Settings): string[] {
         "Your move waits on the board until you tap Confirm. Until then you can move a different piece, or Cancel.",
         "We ping you when it's your move, and again every 8 hours if you forget.",
         ...(s.moveTime ? [`Sit on your move for ${days(s.moveTime)} and you lose on time.`] : []),
-        "Offer a draw or resign from under the board.",
+        "Offer a draw from under the board. Resign is at the bottom of the menu.",
       ];
     case "chess:four":
       return [

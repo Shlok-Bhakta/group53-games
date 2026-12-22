@@ -182,7 +182,7 @@ export function RealtimeGame({
       dock={dock}
       aside={
         landscape && (
-          <BesideTheBoard>
+          <BesideTheBoard finished={match.status === "finished"}>
             {above}
             {below}
             {note}
