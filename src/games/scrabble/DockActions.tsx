@@ -12,6 +12,7 @@ import type { MatchView } from "../../../convex/matches";
 import type { evaluate, Placement } from "../../../convex/scrabble/engine";
 import { AsyncButton } from "@/components/AsyncButton";
 import { Button } from "@/components/ui/button";
+import { plural } from "@/lib/text";
 
 const tool = "flex-col gap-0.5 text-caption [&_svg:not([class*='size-'])]:size-[22px]";
 
@@ -27,6 +28,7 @@ export function BagButton({ count, onClick }: { count: number; onClick: () => vo
 export function DockActions({
   match,
   myTurn,
+  waiting,
   placed,
   evaluation,
   bad,
@@ -41,6 +43,7 @@ export function DockActions({
 }: {
   match: MatchView;
   myTurn: boolean;
+  waiting: string;
   placed: Placement[];
   evaluation: ReturnType<typeof evaluate> | null;
   bad: string[];
@@ -84,7 +87,7 @@ export function DockActions({
   const label = !evaluation
     ? myTurn
       ? "Play"
-      : "Your turn's next"
+      : waiting
     : !evaluation.ok
       ? evaluation.error
       : bad.length
@@ -92,7 +95,7 @@ export function DockActions({
           ? `${bad[0]} isn't a word`
           : `${bad.length} aren't words`
         : checking
-          ? `${evaluation.score} points`
+          ? plural(evaluation.score, "point")
           : myTurn
             ? `Play ${evaluation.words[0].word} for ${evaluation.score}`
             : `Planned: ${evaluation.words[0].word}, ${evaluation.score}`;
@@ -101,17 +104,24 @@ export function DockActions({
   return (
     <div className="flex items-stretch gap-2">
       <BagButton count={bagCount} onClick={onBag} />
-      <Button
-        variant="secondary"
-        size="dock-square"
-        className={tool}
-        disabled={!myTurn}
-        onClick={() => setSwapping([])}
-        aria-label="Swap or pass"
-      >
-        <ArrowsClockwiseIcon weight="bold" />
-        Swap
-      </Button>
+      {placed.length > 0 ? (
+        <Button variant="secondary" size="dock-square" className={tool} onClick={onRecall} aria-label="Recall tiles">
+          <ArrowCounterClockwiseIcon weight="bold" />
+          Recall
+        </Button>
+      ) : (
+        <Button
+          variant="secondary"
+          size="dock-square"
+          className={tool}
+          disabled={!myTurn}
+          onClick={() => setSwapping([])}
+          aria-label="Swap or pass"
+        >
+          <ArrowsClockwiseIcon weight="bold" />
+          Swap
+        </Button>
+      )}
       <AsyncButton
         size="xl"
         className="min-w-0 flex-1 px-3"
@@ -121,17 +131,10 @@ export function DockActions({
       >
         <span className="truncate">{label}</span>
       </AsyncButton>
-      {placed.length > 0 ? (
-        <Button variant="secondary" size="dock-square" className={tool} onClick={onRecall} aria-label="Recall tiles">
-          <ArrowCounterClockwiseIcon weight="bold" />
-          Recall
-        </Button>
-      ) : (
-        <Button variant="secondary" size="dock-square" className={tool} onClick={onShuffle} aria-label="Shuffle tiles">
-          <ShuffleIcon weight="bold" />
-          Shuffle
-        </Button>
-      )}
+      <Button variant="secondary" size="dock-square" className={tool} onClick={onShuffle} aria-label="Shuffle tiles">
+        <ShuffleIcon weight="bold" />
+        Shuffle
+      </Button>
     </div>
   );
 }

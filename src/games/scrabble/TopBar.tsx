@@ -30,7 +30,7 @@ export function TopBar({
 }) {
   const goBack = useGoBack("/");
   const up = match.players[state.turn];
-  const { text, thinking } = useTurnText(up, meId, "Your turn");
+  const { text, thinking } = useTurnText(up, meId);
   const last = state.moves.at(-1);
   const lastBy = last ? match.players[last.seat] : undefined;
   const lastText =

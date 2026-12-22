@@ -71,10 +71,12 @@ export function ScrabbleScores({
   planning?: Planning;
 }) {
   const active = match.status === "active";
+  const { rounds } = settingsOf(match.mode, match.settings);
   return (
     <Scores
       match={match}
       meId={meId}
+      title={active ? `Round ${state.round}${rounds > 0 ? ` of ${rounds}` : ""}` : undefined}
       lines={match.players
         .map((p, seat) => ({ p, seat }))
         .sort((a, b) => state.scores[b.seat] - state.scores[a.seat])
@@ -91,7 +93,7 @@ export function ScrabbleScores({
             label: plural(state.scores[seat], "point"),
             detail: (
               <>
-                {out ? "Resigned" : up ? (isMe ? "Your turn" : "Their turn") : active && plural(state.racks[seat], "tile")}
+                {out ? "Resigned" : up ? (isMe ? "Your move" : "Their move") : active && plural(state.racks[seat], "tile")}
                 {planned > 0 && (
                   <span className="flex items-center gap-0.5" aria-label={`Planning ${plural(planned, "tile")}`}>
                     · <PencilSimpleIcon weight="fill" size={12} /> {planned}

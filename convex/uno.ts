@@ -14,7 +14,7 @@ import { passTurn, startPushes } from "./lib/turns";
 import { isColor, type Card } from "./uno/cards";
 import { act, alive, autoTurn, inHand, leave, newGame, standings, type Action, type Table, type UnoState } from "./uno/engine";
 import { unoRules } from "./uno/modes";
-import { askText, entryText } from "./uno/text";
+import { askText, cards, entryText } from "./uno/text";
 
 export type { UnoState } from "./uno/engine";
 
@@ -109,13 +109,13 @@ async function tell(ctx: MutationCtx, match: Doc<"matches">, before: Table | nul
   };
   for (const e of happened) {
     if (e.kind === "swap" && e.target !== undefined)
-      hit(e.target, `${names[e.seat]} swapped hands with you`, `You have ${s.counts[e.target]} cards now.`);
+      hit(e.target, `${names[e.seat]} swapped hands with you`, `You have ${cards(s.counts[e.target])} now.`);
     if (e.kind === "rotate")
       for (const i of inHand(s))
-        if (i !== e.seat) hit(i, `${names[e.seat]} played a 0`, `Every hand moved along. You have ${s.counts[i]} cards now.`);
-    if (e.kind === "catch" && e.target !== undefined) hit(e.target, `${names[e.seat]} caught you without UNO`, `+${e.n ?? 2} cards.`);
+        if (i !== e.seat) hit(i, `${names[e.seat]} played a 0`, `Every hand moved along. You have ${cards(s.counts[i])} now.`);
+    if (e.kind === "catch" && e.target !== undefined) hit(e.target, `${names[e.seat]} caught you without UNO`, `+${cards(e.n ?? 2)}.`);
     if (e.kind === "challenge" && e.guilty && e.target !== undefined)
-      hit(e.target, `${names[e.seat]} called your bluff`, `+${e.n ?? 4} cards.`);
+      hit(e.target, `${names[e.seat]} called your bluff`, `+${cards(e.n ?? 4)}.`);
     if (e.kind === "take" && e.seat !== up && happened.some((x) => x.kind === "play" || x.kind === "jump")) {
       const hitter = happened.find((x) => x.kind === "play" || x.kind === "jump")!;
       hit(e.seat, `${names[hitter.seat]} hit you with +${e.n}`, "And you're skipped.");

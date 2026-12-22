@@ -11,6 +11,7 @@ import {
   openLobby,
   ready,
   readyForShot,
+  resign,
   test,
   type Phones,
 } from "./fixtures";
@@ -19,9 +20,28 @@ import { LANDSCAPE, SAFE_LANDSCAPE, expectFitsScreen, rotate, simulateSafeAreas 
 const expect = plain.configure({ timeout: 25_000 });
 test.describe.configure({ timeout: 180_000 });
 
+type Sent = { fn: string; args: Record<string, unknown> };
+const sentBy = new WeakMap<Page, Sent[]>();
+function recordSent(page: Page) {
+  const sent: Sent[] = [];
+  sentBy.set(page, sent);
+  page.on("websocket", (socket) =>
+    socket.on("framesent", ({ payload }) => {
+      const msg = JSON.parse(payload.toString()) as { type?: string; udfPath?: string; args?: Record<string, unknown>[] };
+      if (msg.type === "Mutation") sent.push({ fn: msg.udfPath!.replace(".js:", ":"), args: msg.args![0] });
+    }),
+  );
+}
+const lastSent = (page: Page, fn: string) => () =>
+  sentBy
+    .get(page)!
+    .filter((m) => m.fn === fn)
+    .at(-1)?.args;
+
 async function table(phones: Phones, names: string[], opts: { reducedMotion?: boolean; profiles?: Record<string, unknown>[] } = {}) {
   const players = await Promise.all(names.map((n, i) => createPlayer(n, opts.profiles?.[i])));
   const pages = await Promise.all(players.map((player) => phones.open({ player, push: "on", reducedMotion: opts.reducedMotion })));
+  pages.forEach(recordSent);
   return { players, pages, pageOf: (userId: string) => pages[players.findIndex((p) => p.userId === userId)] };
 }
 function watchErrors(pages: Page[]) {
@@ -32,6 +52,7 @@ function watchErrors(pages: Page[]) {
   }
   return errors;
 }
+const myCards = (page: Page) => page.getByRole("group", { name: "Your cards" }).locator("[data-card]");
 const boardCards = (page: Page) =>
   page.getByRole("group", { name: "Poker table" }).getByRole("group", { name: "Board" }).locator("[data-card]");
 
@@ -89,7 +110,7 @@ test.describe("Poker", () => {
       /5-Card Draw/,
     ]);
     await page.getByRole("link", { name: "Omaha" }).click();
-    await expect(page.getByRole("heading", { name: "Omaha", level: 1 })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Poker Omaha", level: 1 })).toBeVisible();
     await expect(page.getByText(/exactly two of your four cards/)).toBeVisible();
     await expect(page.getByText(/Pot limit/).first()).toBeVisible();
   });
@@ -110,6 +131,7 @@ test.describe("Poker", () => {
     await expect(chris.locator('[data-frame="comet"][data-glow="true"]')).toBeVisible();
     await expect(chris.getByText("🃏")).toBeVisible();
     await expect(seat(pa, /^You, /).locator('[data-frame="gold"]')).toBeVisible();
+    await expect(seat(pa, /^You, /).getByText("You", { exact: true })).toBeVisible();
     await expect(seat(pb, /^Shlok, /).locator('[data-frame="gold"]')).toBeVisible();
     await expect(chris.getByRole("img", { name: "Online" })).toBeVisible();
     await expect(seat(pa, /^You, /).getByRole("img", { name: "Online" })).toBeVisible();
@@ -120,8 +142,9 @@ test.describe("Poker", () => {
     await first.getByRole("button", { name: "Call 10" }).click();
     await second.getByRole("button", { name: "Check", exact: true }).click();
     await expect(boardCards(first)).toHaveCount(3);
-    const sounds = await first.evaluate(() => (window as unknown as { __sfx: string[] }).__sfx);
-    for (const name of ["deal", "flip", "chips", "knock"]) expect(sounds).toContain(name);
+    await expect
+      .poll(() => first.evaluate(() => (window as unknown as { __sfx: string[] }).__sfx), "the deal, the flop and both moves are heard")
+      .toEqual(expect.arrayContaining(["deal", "flip", "chips", "knock"]));
   });
 
   test("a hand on two phones: calls, a raise, a lined-up check, a shove and a fold", async ({ phones }) => {
@@ -130,9 +153,12 @@ test.describe("Poker", () => {
     await expect(second.page.getByRole("group", { name: "Your cards" }).locator("[data-card]")).toHaveCount(2);
     await expect(first.page.getByText("Hand 1", { exact: true })).toBeVisible();
     await expect(first.page.getByText("Your move")).toBeVisible();
+    await expect(second.page.getByRole("group", { name: "Actions" }).getByRole("button")).toHaveText(["Check/Fold", "Check"]);
 
+    const opening = await getMatch(id);
     await first.page.getByRole("button", { name: "Call 10" }).click();
     await expect(second.page.getByText("Your move")).toBeVisible();
+    expect(lastSent(first.page, "poker:move")()).toMatchObject({ kind: "call", moveCount: opening.moveCount });
     await second.page.getByRole("button", { name: "Raise", exact: true }).click();
     await expect(second.page.getByRole("heading", { name: "Raise to" })).toBeVisible();
     await second.page.getByRole("button", { name: "Min" }).click();
@@ -143,8 +169,12 @@ test.describe("Poker", () => {
     await expect(boardCards(second.page)).toHaveCount(3);
 
     const checkFold = first.page.getByRole("button", { name: "Check/Fold" });
+    const flop = await getMatch(id);
     await checkFold.click();
     await expect(checkFold).toHaveAttribute("aria-pressed", "true");
+    await expect
+      .poll(lastSent(first.page, "poker:plan"), "the lined-up move says how much of the hand it had seen")
+      .toMatchObject({ kind: "checkfold", seen: flop.state.log.length });
     await second.page.getByRole("button", { name: "Check", exact: true }).click();
     await expect(boardCards(second.page)).toHaveCount(4);
     await expect(second.page.getByText("Your move")).toBeVisible();
@@ -162,7 +192,70 @@ test.describe("Poker", () => {
     expect(m.state.stacks.reduce((x: number, y: number) => x + y, 0) + m.state.bets.reduce((x: number, y: number) => x + y, 0)).toBe(2000);
     await second.page.getByRole("button", { name: "Last hand" }).click();
     await expect(second.page.getByRole("heading", { name: "Hand 1" })).toBeVisible();
-    await expect(second.page.getByRole("dialog").getByText(/took the pot of 1040/)).toBeVisible();
+    const last = second.page.getByRole("dialog", { name: "Hand 1" });
+    await expect(last.getByText("You took the pot of 1040", { exact: true })).toBeVisible();
+    await expect(last.getByRole("listitem").first()).toContainText("You");
+  });
+
+  test("the menu has everyone's chips, and Resign on your own turn too", async ({ phones }) => {
+    const t = await table(phones, ["Shlok", "Chris", "Wes"], { reducedMotion: true });
+    const [pa] = t.pages;
+    const id = await openLobby(pa, "poker", "holdem");
+    await fillLobby(pa, t.pages.slice(1));
+    await expect.poll(async () => (await getMatch(id)).state?.hand).toBe(1);
+    const m = await getMatch(id);
+    const [dealer, small, big] = [0, 1, 2].map((k) => {
+      const { userId } = m.players[(m.state.turn + k) % 3];
+      return { page: t.pageOf(userId), name: t.players.find((p) => p.userId === userId)!.name };
+    });
+
+    await dealer.page.getByRole("button", { name: "Fold", exact: true }).click();
+    await expect(dealer.page.getByText("Folded", { exact: true })).toBeVisible();
+    await expect(small.page.getByText("Your move")).toBeVisible();
+    await expect(small.page.getByRole("button", { name: "Resign" })).toHaveCount(0);
+    await small.page.getByRole("button", { name: "Menu" }).click();
+    const menu = small.page.getByRole("dialog", { name: "Poker Hold'em" });
+    const rows = menu.getByRole("list", { name: "Scores" }).getByRole("listitem");
+    await expect(rows).toHaveText([new RegExp(`${dealer.name}.*Folded.*1,000`), /You.*990/, new RegExp(`${big.name}.*980`)]);
+    await expect(rows.nth(1)).toHaveAttribute("aria-current", "true");
+    await small.page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+
+    await resign(small.page);
+    await expect(small.page.getByText("You're out. Stick around to see who wins.")).toBeVisible();
+    await expect.poll(async () => (await getMatch(id)).state.hand).toBe(2);
+    await small.page.getByRole("button", { name: "Menu" }).click();
+    await expect(rows.last()).toHaveText(/You.*Out.*0/);
+    await expect(menu.getByRole("button", { name: "Share this game" })).toBeVisible();
+    await expect(menu.getByRole("button", { name: "Resign" })).toHaveCount(0);
+  });
+
+  test("the menu's chips keep to what the table has shown, so an open menu never gives a hand away", async ({ phones }) => {
+    const { id, first, second } = await twoPlayerGame(phones);
+    await first.page.getByRole("button", { name: "Raise", exact: true }).click();
+    await first.page.getByRole("button", { name: "All in", exact: true }).click();
+    await first.page.getByRole("button", { name: /^All in \d/ }).click();
+    await expect(second.page.getByRole("button", { name: /^All in/ })).toBeVisible();
+    await first.page.getByRole("button", { name: "Menu" }).click();
+    const rows = first.page.getByRole("dialog").getByRole("list", { name: "Scores" }).getByRole("listitem");
+    await expect(rows.filter({ hasText: "You" })).toHaveText(/All in.*0/);
+    const bannerWhenPaid = first.page.evaluate(
+      () =>
+        new Promise<string>((done) => {
+          const chips = () => [...document.querySelectorAll('ol[aria-label="Scores"] li')].map((row) => row.lastElementChild?.textContent);
+          let bothAllIn = false;
+          const frame = () => {
+            const now = chips();
+            if (now.every((c) => c === "0")) bothAllIn = true;
+            else if (bothAllIn) return done(document.querySelector("p[data-pile]")?.textContent ?? "");
+            requestAnimationFrame(frame);
+          };
+          frame();
+        }),
+    );
+    await second.page.getByRole("button", { name: /^All in/ }).click();
+    await expect.poll(async () => (await getMatch(id)).state.last?.showdown).toBe(true);
+    expect(await bannerWhenPaid).toMatch(/the pot/);
   });
 
   test("the last hand ends the game with the result on both phones", async ({ phones }) => {
@@ -375,7 +468,8 @@ test.describe("Poker", () => {
     }
     if (process.env.SCREENS) await first.page.screenshot({ path: "e2e/.state/screens/dark-poker-omaha.png" });
     await first.page.getByRole("button", { name: "Menu" }).click();
-    const settings = first.page.getByRole("dialog").getByRole("region", { name: "Game settings" });
+    const settings = first.page.getByRole("dialog", { name: "Poker Omaha" }).getByRole("region", { name: "Game settings" });
+    await settings.getByRole("button", { name: "Settings" }).click();
     await expect(settings).toContainText("Chips");
     await expect(settings).toContainText("BettingPot");
     if (process.env.SCREENS) {
@@ -386,27 +480,27 @@ test.describe("Poker", () => {
 
   test("five-card draw: pick cards and swap them", async ({ phones }) => {
     const { id, first, second } = await twoPlayerGame(phones, "draw", { reducedMotion: !process.env.SCREENS });
-    await expect(first.page.getByRole("group", { name: "Your cards" }).locator("[data-card]")).toHaveCount(5);
+    const cardsOn = (page: Page) => myCards(page).evaluateAll((els) => els.map((el) => el.getAttribute("data-card")!));
+    await expect(myCards(first.page)).toHaveCount(5);
+    await expect(myCards(second.page)).toHaveCount(5);
     await first.page.getByRole("button", { name: "Call 10" }).click();
     await second.page.getByRole("button", { name: "Check", exact: true }).click();
     await expect(second.page.getByText("Pick cards to swap")).toBeVisible();
-    const before = await second.page
-      .getByRole("group", { name: "Your cards" })
-      .locator("[data-card]")
-      .evaluateAll((els) => els.map((e) => e.getAttribute("data-card")));
+    const before = await cardsOn(second.page);
     await second.page.getByRole("button", { name: "Swap card 1" }).click();
     await second.page.getByRole("button", { name: "Swap card 2" }).click();
     if (process.env.SCREENS) await second.page.screenshot({ path: "e2e/.state/screens/dark-poker-draw.png" });
     await second.page.getByRole("button", { name: "Swap 2" }).click();
     await expect(first.page.getByText("Pick cards to swap")).toBeVisible();
     await first.page.getByRole("button", { name: "Keep all five" }).click();
+    await expect(second.page.getByText("After the draw", { exact: true })).toBeVisible();
     await expect(second.page.getByText("Your move")).toBeVisible();
-    const after = await second.page
-      .getByRole("group", { name: "Your cards" })
-      .locator("[data-card]")
-      .evaluateAll((els) => els.map((e) => e.getAttribute("data-card")));
-    expect(after.slice(2)).toEqual(before.slice(2));
-    expect(after.slice(0, 2)).not.toEqual(before.slice(0, 2));
+    await expect
+      .poll(async () => {
+        const now = await cardsOn(second.page);
+        return { cards: now.length, kept: now.slice(2), swapped: now.slice(0, 2).filter((c) => !before.includes(c)).length };
+      }, "the two picked cards change and the other three stay")
+      .toEqual({ cards: 5, kept: before.slice(2), swapped: 2 });
     const m = await getMatch(id);
     expect(m.state.drew.filter((d: number | null) => d !== null).sort()).toEqual([0, 2]);
   });

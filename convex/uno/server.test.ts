@@ -193,6 +193,26 @@ describe("Uno on the server", () => {
     expect((await pushes(t)).find((p) => p.userId === c.userId)!.title).toBe(`${named[0]} swapped hands with you`);
   });
 
+  test("a swap that leaves you one card says so", async () => {
+    const t = setup();
+    const { id, seats } = await game(t, 3, { sevenZero: 1 });
+    const [a, , c] = seats;
+    await deal(
+      t,
+      id,
+      [
+        ["r7", "b2"],
+        ["r6", "g1"],
+        ["y9", "y8"],
+      ],
+      "r9",
+      { turn: 0 },
+    );
+    await clearPushes(t);
+    await play(a, id, t, "r7", { target: 2 });
+    expect((await pushes(t)).find((p) => p.userId === c.userId)!.body).toBe("You have 1 card now.");
+  });
+
   test("jump-in lets someone off turn play the same card", async () => {
     const t = setup();
     const { id, seats } = await game(t, 3, { jumpIn: 1 });

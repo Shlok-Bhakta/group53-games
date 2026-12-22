@@ -2,6 +2,7 @@ import type { MatchView } from "../../../convex/matches";
 import { settingsOf } from "../../../convex/modes";
 import { bagLetters, type ScrabbleState, type Tile } from "../../../convex/scrabble/engine";
 import { Sheet } from "@/components/ui/sheet";
+import { plural } from "@/lib/text";
 import { cn } from "@/lib/utils";
 import { LetterTile } from "./Tile";
 
@@ -30,7 +31,9 @@ export function BagSheet({
   const total = [...unseen.values()].reduce((a, b) => a + b, 0);
   return (
     <Sheet open={open} onClose={onClose} title={`${state.bag} in the bag`} bodyClassName="gap-3">
-      <p className="text-center text-footnote text-muted-foreground">{total} letters you haven't seen, in the bag or in other racks</p>
+      <p className="text-center text-footnote text-muted-foreground">
+        {plural(total, "letter")} you haven't seen, in the bag or in other racks
+      </p>
       <ul className="grid grid-cols-6 gap-2" aria-label="Unseen letters">
         {letters.map((l) => {
           const n = unseen.get(l)!;

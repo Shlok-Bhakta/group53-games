@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { CaretLeftIcon, CaretRightIcon } from "@phosphor-icons/react";
+import type { Id } from "../../../convex/_generated/dataModel";
 import type { MatchView } from "../../../convex/matches";
 import type { HandResult } from "../../../convex/poker/engine";
 import { resultText } from "../../../convex/poker/text";
@@ -13,11 +14,15 @@ import { chips } from "./format";
 export function LastHand({
   match,
   results,
+  meId,
+  nameOf,
   open,
   onClose,
 }: {
   match: MatchView;
   results: HandResult[];
+  meId: Id<"users"> | undefined;
+  nameOf: (seat: number) => string;
   open: boolean;
   onClose: () => void;
 }) {
@@ -40,7 +45,7 @@ export function LastHand({
             <CaretLeftIcon weight="bold" />
           </IconButton>
         )}
-        <p className="min-w-0 flex-1 text-center text-callout text-muted-foreground">{resultText(result, (s) => match.players[s].name)}</p>
+        <p className="min-w-0 flex-1 text-center text-callout text-muted-foreground">{resultText(result, nameOf)}</p>
         {results.length > 1 && (
           <IconButton label="Later hand" disabled={back === 0} onClick={() => setBack(back - 1)}>
             <CaretRightIcon weight="bold" />
@@ -59,7 +64,7 @@ export function LastHand({
           <li key={r.seat} className="flex min-h-16 items-center gap-3 px-3 py-2">
             <PlayerAvatar player={r.p} glow={r.p.glow} size={32} />
             <div className="min-w-0 flex-1">
-              <p className="truncate font-semibold">{r.p.name}</p>
+              <p className="truncate font-semibold">{r.p.userId === meId ? "You" : r.p.name}</p>
               {r.name && <p className="text-footnote leading-tight text-muted-foreground">{r.name}</p>}
             </div>
             {r.shown && (

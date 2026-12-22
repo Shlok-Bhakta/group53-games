@@ -11,17 +11,20 @@ import { entryText } from "../../../convex/uno/text";
 import { usePending } from "@/components/AsyncButton";
 import { ActionRail, DockNote, GameFrame, InMenu } from "@/components/game/GameFrame";
 import { usePhoneLandscape } from "@/components/game/landscape";
-import { ResignButton, Result } from "@/components/match";
+import { MenuResign } from "@/components/GameMenu";
+import { Result } from "@/components/match";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
-import { SectionTitle } from "@/components/parts";
 import { Button } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/sheet";
 import { seatColor } from "@/games/seats";
+import { plural } from "@/lib/text";
+import { cn } from "@/lib/utils";
 import { sfx } from "@/sound";
 import { UnoCard } from "./Card";
-import { geometry, useFx, type P } from "./fx";
+import { cap, geometry, useFx, type P } from "./fx";
 import { Hand, type Pick } from "./Hand";
 import { DragGhost } from "./DragGhost";
+import { UnoLog, UnoScores } from "./UnoMenu";
 import { useShow } from "./show";
 import { Table } from "./Table";
 import { useCardDrag, type Aim } from "./useCardDrag";
@@ -37,6 +40,8 @@ type Move = {
 type Ask = { card: Card; copy: number; need: "color" | "target"; seq: number };
 
 const drawable = (s: UnoState) => deckOf(s.rules.deck, s.rules.decks).length - s.counts.reduce((a, b) => a + b, 0) - 1;
+
+const needsColor = (card: Card) => isWild(card) && faceOf(card) !== "WC";
 
 const leftAfter = (cards: Card[], card: Card) =>
   faceOf(card) === "DA" ? cards.filter((c) => isWild(c) || colorOf(c) !== colorOf(card)).length : cards.length - 1;
@@ -120,20 +125,20 @@ export default function UnoGame({ match, meId }: { match: MatchView; meId: Id<"u
     toast.dismiss("uno-play");
     setPicked({ card, copy, seq: state.seq, rect });
   };
-  const launch = (card: Card, copy: number, at: P) => {
+  const launch = (card: Card, copy: number, at: P, color?: Color) => {
     setPicked(null);
     const b = boxRef.current?.getBoundingClientRect();
     if (b) tappedRef.current = { card, at: { x: at.x - b.left, y: at.y - b.top } };
-    if (isWild(card) && faceOf(card) !== "WC") return setAsk({ card, copy, need: "color", seq: state.seq });
+    if (needsColor(card) && !color) return setAsk({ card, copy, need: "color", seq: state.seq });
     if (state.rules.sevenZero && faceOf(card) === "7" && cards.length > 1) return setAsk({ card, copy, need: "target", seq: state.seq });
     sfx("play");
     setThrown({ card, copy });
-    void move({ kind: "play", card, uno });
+    void move({ kind: "play", card, color, uno });
   };
-  const play = () => {
+  const play = (color?: Color) => {
     if (!chosen || !picked) return;
     const rect = picked.rect;
-    launch(chosen.card, chosen.copy, { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
+    launch(chosen.card, chosen.copy, { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }, color);
   };
   const drop = (card: Card, copy: number, at: P) => {
     if (!playing || pending) return;
@@ -179,10 +184,10 @@ export default function UnoGame({ match, meId }: { match: MatchView; meId: Id<"u
     last ? (
       <div className="flex h-[60px] items-center">{last}</div>
     ) : (
-      <DockNote>You&rsquo;re watching</DockNote>
+      <DockNote>You're watching.</DockNote>
     )
   ) : isGone(state, seat) ? (
-    <DockNote>You&rsquo;re out of this one</DockNote>
+    <DockNote>You're out. Stick around to see who wins.</DockNote>
   ) : (
     <Dock
       match={match}
@@ -233,9 +238,20 @@ export default function UnoGame({ match, meId }: { match: MatchView; meId: Id<"u
         onClose={() => setAsk(null)}
         onPick={(target) => finish({ target })}
       />
-      <InMenu>
-        <UnoMenu match={match} state={state} seat={seat} />
+      <InMenu part="scores">
+        <UnoScores match={match} state={view} meId={meId} />
       </InMenu>
+      <InMenu>
+        <UnoLog state={view} nameOf={names} />
+      </InMenu>
+      {seat >= 0 && active && !isGone(state, seat) && (
+        <InMenu part="footer">
+          <MenuResign
+            match={match}
+            detail={n > 2 ? "You drop to last and the game goes on without you." : "The other player wins and gets the rating points."}
+          />
+        </InMenu>
+      )}
       <PlayerSheet seat={player} me={seat} match={match} state={state} onClose={() => setPlayer(null)} move={move} />
     </GameFrame>
   );
@@ -278,7 +294,7 @@ function Dock({
   drawn: Card | null;
   chosen: Pick | null;
   held: Pick | null;
-  onPlay: () => void;
+  onPlay: (color?: Color) => void;
   loaded: boolean;
   pending: boolean;
   uno: boolean;
@@ -294,6 +310,9 @@ function Dock({
   const myTurn = state.turn === seat && !isOutOfHand(state, seat);
   const p = state.pending;
   const forgot = state.forgot;
+  const choosingColor = chosen !== null && needsColor(chosen.card);
+  const landscape = usePhoneLandscape();
+  const besideToggle = landscape && unoReady;
   let banner;
   if (forgot === seat)
     banner = (
@@ -312,15 +331,17 @@ function Dock({
     banner = (
       <Button
         size="lg"
-        className="w-full"
-        icon={<SirenIcon weight="fill" />}
+        className={cn("w-full", besideToggle && "px-3 text-callout")}
+        icon={!besideToggle && <SirenIcon weight="fill" />}
         pending={pending}
         onClick={() => void move({ kind: "catch", target: forgot })}
       >
-        Catch {match.players[forgot]?.name}: no UNO
+        <span className="min-w-0 truncate">Catch {match.players[forgot]?.name}: no UNO</span>
       </Button>
     );
-  else if (isOutOfHand(state, seat)) banner = <Note>The mercy rule got you. Back next hand.</Note>;
+  else if (isOutOfHand(state, seat))
+    banner = <Note>The mercy rule got you. {state.rules.goal > 0 ? "Back next hand." : "Stick around to see who wins."}</Note>;
+  else if (choosingColor) banner = <Note>Pick a color, or another card</Note>;
   else if (myTurn && p?.kind === "draw") banner = <Note>{p.challenge ? "Take them or challenge" : "Stack a draw card or take them"}</Note>;
   else if (myTurn && p?.kind === "roulette") banner = <Note>Name a color: you flip till you hit it</Note>;
   else if (myTurn && state.drew)
@@ -328,40 +349,37 @@ function Dock({
   else banner = last;
 
   let actions;
-  if (chosen)
+  if (choosingColor) actions = <ColorRow label="Pick a color" tight={unoReady} pending={pending} onPick={onPlay} />;
+  else if (chosen)
     actions = (
-      <Button size="xl" className="w-full" icon={<ArrowFatUpIcon weight="fill" />} pending={pending} onClick={onPlay}>
+      <Button size="xl" className="w-full" icon={<ArrowFatUpIcon weight="fill" />} pending={pending} onClick={() => onPlay()}>
         Play
       </Button>
     );
   else if (!myTurn) actions = null;
   else if (p?.kind === "roulette")
-    actions = (
-      <div role="group" aria-label="Spin for" className="grid grid-cols-4 gap-2">
-        {COLORS.map((c) => (
-          <Button
-            key={c}
-            size="xl"
-            variant="bare"
-            className="w-full rounded-lg px-1 font-display text-body text-paper phone-landscape:text-footnote"
-            style={{ background: `var(--color-uno-${c})` }}
-            pending={pending}
-            onClick={() => void move({ kind: "roulette", color: c })}
-          >
-            {COLOR_NAME[c]}
-          </Button>
-        ))}
-      </div>
-    );
+    actions = <ColorRow label="Spin for" pending={pending} onPick={(color) => void move({ kind: "roulette", color })} />;
   else if (p?.kind === "draw")
     actions = (
       <>
-        <Button size="xl" variant="destructive" className="w-full" pending={pending} onClick={() => void move({ kind: "take" })}>
+        <Button
+          size="xl"
+          variant="destructive"
+          className={cn("w-full", p.challenge && SIDE_BY_SIDE)}
+          pending={pending}
+          onClick={() => void move({ kind: "take" })}
+        >
           Take {p.amount}
           {state.rules.mercy > 0 && cards.length + Math.min(p.amount, drawable(state)) >= state.rules.mercy ? " and go out" : ""}
         </Button>
         {p.challenge && (
-          <Button size="xl" variant="secondary" className="w-full" pending={pending} onClick={() => void move({ kind: "challenge" })}>
+          <Button
+            size="xl"
+            variant="secondary"
+            className={cn("w-full", SIDE_BY_SIDE)}
+            pending={pending}
+            onClick={() => void move({ kind: "challenge" })}
+          >
             Challenge
           </Button>
         )}
@@ -391,11 +409,11 @@ function Dock({
   }
   const unoToggle = unoReady ? (
     <Button
-      size="xl"
+      size={landscape ? "default" : "xl"}
       variant={uno ? "default" : "secondary"}
-      className="w-full font-display"
+      className={cn("font-display", landscape ? "shrink-0 px-3" : "w-full", choosingColor && !landscape && "px-1")}
       aria-pressed={uno}
-      icon={<MegaphoneIcon weight={uno ? "fill" : "regular"} />}
+      icon={!choosingColor && !landscape && <MegaphoneIcon weight={uno ? "fill" : "regular"} />}
       onClick={() => {
         sfx(uno ? "recall" : "knock");
         onUno();
@@ -407,7 +425,10 @@ function Dock({
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex h-11 items-center">{banner}</div>
+      <div className="flex h-11 items-center gap-2">
+        <div className="min-w-0 flex-1">{banner}</div>
+        {landscape && unoToggle}
+      </div>
       <Hand
         cards={cards}
         playable={new Set(cards.filter((c) => cantPlay(state, seat, c, cards, drawn) === null))}
@@ -421,8 +442,13 @@ function Dock({
         onTap={onTap}
         onDown={onDown}
       />
-      <ActionRail className="h-14 phone-landscape:h-auto">
-        {unoToggle}
+      <ActionRail
+        className={cn(
+          "h-14 phone-landscape:h-auto phone-landscape:flex-row",
+          choosingColor && unoReady && "grid-cols-[minmax(0,1fr)_minmax(0,4fr)]",
+        )}
+      >
+        {!landscape && unoToggle}
         {actions}
         {!actions && !unoToggle && <span />}
       </ActionRail>
@@ -430,11 +456,31 @@ function Dock({
   );
 }
 
+const SIDE_BY_SIDE = "phone-landscape:w-auto phone-landscape:grow phone-landscape:px-2 phone-landscape:text-footnote";
+
+function ColorRow({ label, tight, pending, onPick }: { label: string; tight?: boolean; pending: boolean; onPick: (color: Color) => void }) {
+  return (
+    <div role="group" aria-label={label} className="grid w-full grid-cols-4 gap-2">
+      {COLORS.map((c) => (
+        <Button
+          key={c}
+          size="xl"
+          variant="bare"
+          className={cn("w-full rounded-lg px-1 font-display text-body text-paper phone-landscape:text-footnote", tight && "text-footnote")}
+          style={{ background: `var(--color-uno-${c})` }}
+          pending={pending}
+          onClick={() => onPick(c)}
+        >
+          {COLOR_NAME[c]}
+        </Button>
+      ))}
+    </div>
+  );
+}
+
 function Note({ children }: { children: ReactNode }) {
   return <p className="flex w-full items-center justify-center gap-2 text-center text-callout text-muted-foreground">{children}</p>;
 }
-
-const cap = (t: string) => t[0].toUpperCase() + t.slice(1);
 
 function LastLine({ kind, children }: { kind: string; children: ReactNode }) {
   return (
@@ -501,53 +547,6 @@ function SwapSheet({
   );
 }
 
-function UnoMenu({ match, state, seat }: { match: MatchView; state: UnoState; seat: number }) {
-  const name = (i: number) => (i === seat ? "you" : (match.players[i]?.name ?? "Someone"));
-  const entries = [...state.log].reverse();
-  const last = state.last;
-  return (
-    <>
-      {state.rules.goal > 0 && (
-        <section aria-label="Scores">
-          <SectionTitle className="pb-2">Hand {state.hand}</SectionTitle>
-          <ol className="flex flex-col gap-1.5">
-            {match.players
-              .map((pl, i) => ({ pl, i }))
-              .sort((a, b) => state.scores[b.i] - state.scores[a.i])
-              .map(({ pl, i }) => (
-                <li key={i} className="flex items-center gap-3 rounded-lg bg-muted/50 px-3 py-2">
-                  <PlayerAvatar player={pl} size={32} seat={seatColor(pl, isGone(state, i))} />
-                  <span className="min-w-0 flex-1 truncate">{i === seat ? "You" : pl.name}</span>
-                  <span className="font-display text-callout tabular-nums">
-                    {state.scores[i]}
-                    <span className="text-muted-foreground">/{state.rules.goal}</span>
-                  </span>
-                </li>
-              ))}
-          </ol>
-        </section>
-      )}
-      {(last || entries.length > 0) && (
-        <section aria-label="What happened">
-          <SectionTitle className="pb-2">What happened</SectionTitle>
-          <ol className="flex flex-col gap-1.5 text-callout">
-            {last && (
-              <li className="rounded-md bg-muted/50 px-3 py-2">{`${cap(name(last.winner))} won hand ${last.hand} for ${last.points}`}</li>
-            )}
-            {entries.map((e) => (
-              <li key={`${e.seq}:${e.kind}:${e.seat}`} className="flex items-center gap-2 rounded-md bg-muted/50 px-3 py-2">
-                {e.card ? <UnoCard card={e.card} width={22} chosen={e.color} /> : <span className="w-[22px]" />}
-                <span className="flex-1">{cap(entryText(e, name))}</span>
-                {e.hand !== state.hand && <span className="text-caption text-muted-foreground">Hand {e.hand}</span>}
-              </li>
-            ))}
-          </ol>
-        </section>
-      )}
-    </>
-  );
-}
-
 function PlayerSheet({
   seat,
   me,
@@ -572,7 +571,7 @@ function PlayerSheet({
           <div className="flex items-center gap-3">
             <PlayerAvatar player={pl} size={56} seat={seatColor(pl, out)} />
             <div className="flex flex-col gap-0.5">
-              <span className="font-display text-title tabular-nums">{out ? "Out" : `${state.counts[seat]} cards`}</span>
+              <span className="font-display text-title tabular-nums">{out ? "Out" : plural(state.counts[seat], "card")}</span>
               {state.rules.goal > 0 && (
                 <span className="text-footnote text-muted-foreground tabular-nums">
                   {state.scores[seat]} of {state.rules.goal} points
@@ -589,9 +588,6 @@ function PlayerSheet({
             >
               Catch them: +2
             </Button>
-          )}
-          {seat === me && match.status === "active" && !isGone(state, me) && (
-            <ResignButton match={match} detail="You'll drop to last and the game goes on without you." className="w-full" size="lg" />
           )}
         </>
       )}

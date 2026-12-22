@@ -5,7 +5,7 @@ import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import type { MatchView } from "../../../convex/matches";
 import { settingsOf } from "../../../convex/modes";
-import { centre, rulesOf, type ScrabbleState } from "../../../convex/scrabble/engine";
+import { centre, nextSeat, rulesOf, type ScrabbleState } from "../../../convex/scrabble/engine";
 import { Result } from "@/components/match";
 import { FullscreenStage } from "@/components/game/floating";
 import { InMenu } from "@/components/game/GameFrame";
@@ -48,6 +48,7 @@ export function ScrabbleGame({ match, meId }: { match: MatchView; meId: Id<"user
   const [selected, setSelected] = useState<number | null>(null);
   const [blankFor, setBlankFor] = useState<{ id: number; x: number; y: number } | null>(null);
   const [swapping, setSwapping] = useState<number[] | null>(null);
+  if (swapping && !myTurn) setSwapping(null);
 
   const putDown = (id: number, x: number, y: number, letter?: string) => {
     if (occupied.has(key(x, y))) return;
@@ -253,6 +254,7 @@ export function ScrabbleGame({ match, meId }: { match: MatchView; meId: Id<"user
             <DockActions
               match={match}
               myTurn={myTurn}
+              waiting={nextSeat(state, state.turn) === mySeat ? "You're next" : `Waiting for ${match.players[state.turn].name}`}
               placed={placed}
               evaluation={evaluation}
               bad={bad}
@@ -262,7 +264,7 @@ export function ScrabbleGame({ match, meId }: { match: MatchView; meId: Id<"user
               bagCount={state.bag}
               onBag={() => setBagOpen(true)}
               onShuffle={() => {
-                setOrder(shuffled(inRack.map((t) => t.id)));
+                setOrder([...shuffled(inRack.map((t) => t.id)), ...placed.map((p) => p.id)]);
                 setHop((h) => h + 1);
                 sfx("shuffle");
               }}

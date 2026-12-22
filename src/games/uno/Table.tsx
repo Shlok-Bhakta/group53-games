@@ -6,6 +6,7 @@ import { isOutOfHand, type UnoState } from "../../../convex/uno/engine";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { Button } from "@/components/ui/button";
 import { seatColor } from "@/games/seats";
+import { plural } from "@/lib/text";
 import { cn } from "@/lib/utils";
 import { UnoCard } from "./Card";
 import type { Aim } from "./useCardDrag";
@@ -192,7 +193,7 @@ function Seat({ match, state, i, at, onTap }: { match: MatchView; state: UnoStat
       data-count={count}
       data-up={up || undefined}
       onClick={onTap}
-      aria-label={`${pl.name}: ${out ? "out" : `${count} cards`}`}
+      aria-label={`${pl.name}: ${out ? "out" : plural(count, "card")}`}
       className={cn("absolute flex w-[76px] flex-col items-center gap-0.5 rounded-md", out && "opacity-45")}
       style={{ left: at.x, top: at.y, translate: "-50% -50%" }}
     >

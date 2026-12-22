@@ -393,4 +393,48 @@ describe("hidden information and stale taps", () => {
     await expect(p.as.mutation(api.poker.move, { id, hand: 1, street: 0, kind: "call" })).rejects.toThrow("The hand moved on.");
     expect(await stateOf(t, id)).toEqual(before);
   });
+
+  test("a Call from before a raise is refused when the action comes back round on the same street", async () => {
+    const t = setup();
+    const { id, seats } = await game(t, 2);
+    const caller = seats[(await stateOf(t, id)).turn];
+    const seen = (await get(t, id))!.moveCount;
+    const call = (moveCount?: number) => caller.as.mutation(api.poker.move, { id, hand: 1, street: 0, moveCount, kind: "call" });
+    await call(seen);
+    await (await up(t, id, seats)).move("raise", { to: 200 });
+    const raised = await stateOf(t, id);
+    expect(raised).toMatchObject({ hand: 1, street: 0, current: 200 });
+    expect(seats[raised.turn]).toBe(caller);
+    await expect(call(seen)).rejects.toThrow("The hand moved on.");
+    expect(await stateOf(t, id)).toEqual(raised);
+    await call((await get(t, id))!.moveCount);
+    expect((await stateOf(t, id)).street).toBe(1);
+  });
+
+  test("phones on the old build, which don't say which move they saw, can still call", async () => {
+    const t = setup();
+    const { id, seats } = await game(t, 2);
+    await (await up(t, id, seats)).move("call");
+    expect((await stateOf(t, id)).log.at(-1)).toMatchObject({ kind: "call" });
+  });
+
+  test("a move lined up before my last one can't fold me to a raise I haven't answered, on my turn or off it", async () => {
+    const t = setup();
+    const { id, seats } = await game(t, 3);
+    const [a, b, c] = seats;
+    const lineUp = (seen: number) => a.as.mutation(api.poker.plan, { id, hand: 1, street: 0, seen, kind: "checkfold" });
+    const beforeMyCall = (await stateOf(t, id)).log.length;
+    await (await up(t, id, seats)).move("call");
+    await expect(lineUp(beforeMyCall)).rejects.toThrow("The hand moved on.");
+    expect(await a.as.query(api.poker.myPlan, { id })).toBeNull();
+    const sinceMyCall = (await stateOf(t, id)).log.length;
+    await b.as.mutation(api.poker.move, { id, hand: 1, street: 0, kind: "raise", to: 100 });
+    await c.as.mutation(api.poker.move, { id, hand: 1, street: 0, kind: "call" });
+    const mine = await stateOf(t, id);
+    expect(seats[mine.turn]).toBe(a);
+    await expect(lineUp(beforeMyCall)).rejects.toThrow("The hand moved on.");
+    expect(await stateOf(t, id)).toEqual(mine);
+    await lineUp(sinceMyCall);
+    expect((await stateOf(t, id)).folded[0]).toBe(true);
+  });
 });

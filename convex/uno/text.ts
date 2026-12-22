@@ -1,7 +1,7 @@
 import { COLOR_NAME, cardName, isWild } from "./cards";
 import type { LogEntry, UnoState } from "./engine";
 
-const cards = (n: number) => (n === 1 ? "1 card" : `${n} cards`);
+export const cards = (n: number) => (n === 1 ? "1 card" : `${n} cards`);
 
 export function entryText(e: LogEntry, nameOf: (seat: number) => string): string {
   const who = nameOf(e.seat);
