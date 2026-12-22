@@ -75,21 +75,23 @@ const isRunning = (pid) => {
 
 function removeOrphan(host, port) {
   const name = containerOn(host, port);
-  if (!name) return;
+  if (!name) return false;
   const { stdout } = spawnSync("docker", ["inspect", name, "--format", `{{index .Config.Labels "${OWNER}"}}`], { encoding: "utf8" });
   const [machine, pid] = (stdout ?? "").trim().split(" ");
-  if (machine !== os.hostname() || !Number(pid) || isRunning(Number(pid))) return;
+  if (machine !== os.hostname() || !Number(pid) || isRunning(Number(pid))) return false;
   console.log(`${host}:${port} was left held by ${name}, whose run was killed; removing it.`);
   stopBackend(name);
+  return true;
 }
 
 async function waitForPort(host, port) {
-  if (!(await portFree(host, port))) removeOrphan(host, port);
   const end = Date.now() + PORT_WAIT_MS;
   let told = false;
   while (!(await portFree(host, port))) {
-    if (!told) console.log(`${host}:${port} is held by ${holderOf(host, port)}; waiting for it to finish...`);
-    told = true;
+    if (!removeOrphan(host, port) && !told) {
+      console.log(`${host}:${port} is held by ${holderOf(host, port)}; waiting for it to finish...`);
+      told = true;
+    }
     if (Date.now() > end)
       throw new Error(
         `${host}:${port} is still held by ${holderOf(host, port)}. If another run is using it, wait for that; if a crash left it behind, remove it.`,

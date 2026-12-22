@@ -292,15 +292,15 @@ describe("rematches", () => {
     });
   });
 
-  test("a phone on the last build can still answer and take back", async () => {
+  test("a phone on the last build, which answers no when it leaves the result, leaves the offer be", async () => {
     const t = setup();
     const { id, white, black } = await finished(t);
     await white.as.mutation(api.matches.rematch, { id });
-    await black.as.mutation(api.matches.answerRematch, { id });
-    expect(await offer(white, id)).toMatchObject({ status: "declined", declinedBy: black.userId });
-    await white.as.mutation(api.matches.rematch, { id });
-    await white.as.mutation(api.matches.answerRematch, { id });
-    expect(await offer(white, id)).toMatchObject({ status: "declined" });
+    for (const p of [white, black]) await p.as.mutation(api.matches.answerRematch, { id });
+    expect((await offer(white, id)).status).toBe("pending");
+    expect(await black.as.mutation(api.matches.rematch, { id }), "and its Accept still starts the game").toBe(
+      (await offer(white, id)).matchId,
+    );
   });
 
   test("a rematch waiting doesn't stand in for a new challenge", async () => {
@@ -378,8 +378,9 @@ describe("rematches", () => {
     const c = await signedIn(t, "Boiler");
     await expect(c.as.mutation(api.matches.rematch, { id: g.id })).rejects.toThrow("just played");
     await g.white.as.mutation(api.matches.rematch, { id: g.id });
-    await c.as.mutation(api.matches.answerRematch, { id: g.id });
-    expect((await offer(g.white, g.id)).status, "nor answer for them").toBe("pending");
+    const next = (await offer(g.white, g.id)).matchId;
+    await expect(c.as.mutation(api.matches.decline, { id: next })).rejects.toThrow("nothing to decline");
+    await expect(c.as.mutation(api.matches.join, { id: next })).rejects.toThrow("invite-only");
   });
 });
 

@@ -713,7 +713,7 @@ test.describe("chess", () => {
     const oldUrl = g.white.url();
 
     await g.white.getByRole("button", { name: "Rematch" }).click();
-    await expect(g.white.getByText("Rematch sent to Chris")).toBeVisible();
+    await expect(g.white.getByText(`Rematch sent to ${g.blackPlayer.name}`)).toBeVisible();
     await expect(g.black.getByText(/wants a rematch/)).toBeVisible();
     expect(g.white.url()).toBe(oldUrl);
 
@@ -737,24 +737,26 @@ test.describe("chess", () => {
     await ready(g.black);
 
     await g.white.getByRole("button", { name: "Rematch" }).click();
-    await expect(g.white.getByText("Rematch sent to Chris")).toBeVisible();
+    await expect(g.white.getByText(`Rematch sent to ${g.blackPlayer.name}`)).toBeVisible();
     const pushesOf = (player: typeof g.blackPlayer) => admin().query(anyApi.testing.pushesOf, { userId: player.userId });
     await expect
-      .poll(async () => (await pushesOf(g.blackPlayer)).at(-1), { message: "Chris's phone gets it" })
-      .toMatchObject({ title: "Shlok wants a rematch", url: expect.stringMatching(/accept=1$/) });
+      .poll(async () => (await pushesOf(g.blackPlayer)).at(-1), { message: "their phone gets it" })
+      .toMatchObject({ title: `${g.whitePlayer.name} wants a rematch`, url: expect.stringMatching(/accept=1$/) });
     await g.white.goto("/");
-    await expect(g.white.getByRole("region", { name: "Waiting" }).getByRole("link", { name: /Chris.*Sent/ })).toBeVisible();
+    await expect(
+      g.white.getByRole("region", { name: "Waiting" }).getByRole("link", { name: new RegExp(`${g.blackPlayer.name}.*Sent`) }),
+    ).toBeVisible();
 
-    const card = g.black.getByRole("region", { name: "Rematch from Shlok" });
+    const card = g.black.getByRole("region", { name: `Rematch from ${g.whitePlayer.name}` });
     await expect(card, "leaving the result doesn't turn it down").toBeVisible();
     await card.getByRole("button", { name: "Accept" }).click();
     await expect(g.black.getByRole("grid", { name: "Classic chess board" })).toBeVisible();
     const next = matchIdOf(g.black);
     expect(g.black.url()).not.toBe(oldUrl);
-    await expect(g.white.getByRole("region", { name: "Waiting" }).getByRole("link", { name: /Chris/ }), "it's on").toHaveAttribute(
-      "href",
-      `/chess/${next}`,
-    );
+    await expect(
+      g.white.getByRole("region", { name: "Waiting" }).getByRole("link", { name: new RegExp(g.blackPlayer.name) }),
+      "it's on",
+    ).toHaveAttribute("href", `/chess/${next}`);
 
     await g.white.goto(oldUrl);
     await expect(g.white.getByRole("heading", { name: "You lost" }), "the old game can still be looked at").toBeVisible();
@@ -766,16 +768,16 @@ test.describe("chess", () => {
     const g = await startClassic(phones);
     await resign(g.white);
     await g.white.getByRole("button", { name: "Rematch" }).click();
-    await expect(g.black.getByText("Shlok wants a rematch")).toBeVisible();
+    await expect(g.black.getByText(`${g.whitePlayer.name} wants a rematch`)).toBeVisible();
     await g.white.getByRole("button", { name: "Cancel" }).click();
     for (const p of [g.white, g.black]) await expect(p.getByRole("button", { name: "Rematch", exact: true })).toBeVisible();
     await expect(g.white.getByText(/passed on a rematch/), "nobody turned it down").toHaveCount(0);
 
     await g.white.getByRole("button", { name: "Rematch" }).click();
     await g.black.getByRole("button", { name: "No thanks" }).click();
-    await expect(g.white.getByText("Chris passed on a rematch.")).toBeVisible();
-    await expect(g.white.getByRole("button", { name: "New game" })).toBeVisible();
-    await expect(g.black.getByRole("button", { name: "Rematch", exact: true }), "Chris can change their mind").toBeVisible();
+    await expect(g.white.getByText(`${g.blackPlayer.name} passed on a rematch.`)).toBeVisible();
+    for (const p of [g.white, g.black])
+      await expect(p.getByRole("button", { name: "Rematch", exact: true }), "either can ask again").toBeVisible();
   });
 
   test("someone else can watch a game but not touch it, with Stockfish's eval bar the players don't get", async ({ phones }) => {

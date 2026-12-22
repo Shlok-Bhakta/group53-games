@@ -5,7 +5,7 @@ import { ArrowsClockwiseIcon } from "@phosphor-icons/react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import type { MatchView } from "../../../convex/matches";
-import { flexibleSeats, matchPath, modePath, type ModeKey } from "../../../convex/modes";
+import { flexibleSeats, matchPath } from "../../../convex/modes";
 import { Button } from "@/components/ui/button";
 import { AsyncButton } from "@/components/AsyncButton";
 import { usePresence } from "@/presence";
@@ -92,20 +92,12 @@ export function Rematch({ match, meId }: { match: MatchView; meId: Id<"users"> }
       </div>
     );
   }
-  if (next?.declinedBy && next.declinedBy !== meId) {
-    return (
-      <div className={WRAP}>
-        <p className="text-callout text-muted-foreground">{nameOf(next.declinedBy)} passed on a rematch.</p>
-        <Button size="xl" className="w-full" onClick={() => navigate(modePath(match.mode as ModeKey))}>
-          New game
-        </Button>
-      </div>
-    );
-  }
   const stillHere = others.filter((p) => isOnline(p.userId));
+  const passed = status === "declined" && next?.declinedBy !== meId ? next?.declinedBy : undefined;
   return (
     <div className={WRAP}>
-      {stillHere.length > 0 && (
+      {passed && <p className="text-callout text-muted-foreground">{nameOf(passed)} passed on a rematch.</p>}
+      {!passed && stillHere.length > 0 && (
         <p className="flex items-center justify-center gap-2 text-footnote text-muted-foreground">
           <span className="size-2 rounded-full bg-online" />
           {stillHere.length === others.length
