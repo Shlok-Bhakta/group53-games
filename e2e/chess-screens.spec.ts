@@ -87,6 +87,11 @@ test("chess screens", async ({ browser }) => {
   await black.locator("[data-square=g8]").click();
   await shot(black, "classic-selected");
   await shot(white, "classic-waiting");
+  await white.getByRole("button", { name: "Menu" }).click();
+  await expect(white.getByRole("dialog").getByRole("region", { name: "Players" })).toBeVisible();
+  await shot(white, "classic-menu");
+  await white.keyboard.press("Escape");
+  await expect(white.getByRole("dialog")).toHaveCount(0);
   await black.locator("[data-square=f6]").click();
   await black.emulateMedia({ colorScheme: "dark" });
   await shot(black, "classic-confirm-dark");
