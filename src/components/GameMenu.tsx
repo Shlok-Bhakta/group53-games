@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { ListIcon, ShareNetworkIcon, SlidersHorizontalIcon, XIcon } from "@phosphor-icons/react";
 import type { MatchView } from "../../convex/matches";
 import {
@@ -98,6 +98,13 @@ export function GameMenu({
   slots?: MenuSlotRefs;
 }) {
   const title = MODES[match.mode as ModeKey]?.title ?? gameOf(match.mode);
+  const { onOpenChange } = menu;
+  const over = match.status === "finished";
+  const wasOver = useRef(over);
+  useEffect(() => {
+    if (over && !wasOver.current) onOpenChange(false);
+    wasOver.current = over;
+  }, [over, onOpenChange]);
   return (
     <SideMenu
       {...menu}

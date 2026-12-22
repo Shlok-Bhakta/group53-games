@@ -70,7 +70,11 @@ export function App() {
           </Authenticated>
         </CrashBoundary>
         {/* platform: sonner uses mobileOffset on phones, not offset. */}
-        <Toaster position="top-center" offset={{ top: "var(--toast-top)" }} mobileOffset={{ top: "var(--toast-top)" }} />
+        <Toaster
+          position="top-center"
+          offset={{ top: "var(--toast-top)" }}
+          mobileOffset={{ top: "var(--toast-top)", left: "var(--toast-side)", right: "var(--toast-side)" }}
+        />
         <ConnectionLost />
         <UpdateOverlay />
         <TopEdge />

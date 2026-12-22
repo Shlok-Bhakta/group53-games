@@ -130,6 +130,17 @@ export const golfWorld = internalQuery({
   },
 });
 
+export const golfStall = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    assertTestDeployment();
+    const jobs = await ctx.db.system.query("_scheduled_functions").collect();
+    const ticks = jobs.filter((job) => job.state.kind === "pending" && /^golf(\.js)?:tick$/.test(job.name));
+    for (const job of ticks) await ctx.scheduler.cancel(job._id);
+    return ticks.length;
+  },
+});
+
 export const golfGive = internalMutation({
   args: { matchId: v.id("matches"), userId: v.id("users"), bag: v.array(v.string()) },
   handler: async (ctx, { matchId, userId, bag }) => {
@@ -357,10 +368,11 @@ export const pokerPatch = internalMutation({
 });
 
 export const hexhavenPatch = internalMutation({
-  args: { id: v.id("matches"), state: v.any() },
-  handler: async (ctx, { id, state }) => {
+  args: { id: v.id("matches"), state: v.any(), held: v.optional(v.array(v.any())) },
+  handler: async (ctx, { id, state, held }) => {
     assertTestDeployment();
     const m = (await ctx.db.get(id))!;
+    for (const [i, cards] of (held ?? []).entries()) await writeSecret(ctx, id, m.players[i].userId, cards);
     const g = await hexhavenLoad(ctx, m);
     await hexhavenStore(ctx, m, { ...g.s, ...(state as Partial<HexState>) });
   },
@@ -383,6 +395,14 @@ export const cungeonPatch = internalMutation({
       .withIndex("by_user", (q) => q.eq("userId", userId))
       .unique())!;
     await ctx.db.patch(p._id, { at: Date.now(), ...patch });
+  },
+});
+
+export const cungeonCamp = internalMutation({
+  args: { seed: v.number() },
+  handler: async (ctx, { seed }) => {
+    assertTestDeployment();
+    await ctx.db.insert("cungeonFloors", { key: "hub", seed, n: 1, at: Date.now(), state: "camp" });
   },
 });
 

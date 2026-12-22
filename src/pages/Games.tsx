@@ -23,7 +23,9 @@ export function Games() {
     <div className="flex flex-col gap-7">
       <div>
         <LargeTitle title="Games" />
-        <NotificationBanner push={push} />
+        <div className="mb-4 empty:hidden">
+          <NotificationBanner push={push} />
+        </div>
         <Shelf games={on(undefined)} locked={locked} />
       </div>
       <section aria-label="Work in progress">

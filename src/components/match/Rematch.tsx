@@ -13,6 +13,7 @@ import { listNames } from "@/lib/text";
 import { useNow } from "@/lib/time";
 
 const REMATCH_TTL_MS = 2 * 60 * 1000;
+const TIGHT_ON_ITS_SIDE = "phone-landscape:px-2 phone-landscape:text-callout";
 
 export function Rematch({ match, meId }: { match: MatchView; meId: Id<"users"> }) {
   const rematch = useMutation(api.matches.rematch);
@@ -60,10 +61,15 @@ export function Rematch({ match, meId }: { match: MatchView; meId: Id<"users"> }
           {asker?.name} wants a rematch{alsoIn > 0 ? ` (${yes.length}/${match.players.length} in)` : ""}
         </p>
         <div className="grid grid-cols-[auto_1fr] gap-2.5">
-          <AsyncButton size="xl" variant="secondary" onClick={() => answer({ id: match._id })}>
+          <AsyncButton size="xl" variant="secondary" className={TIGHT_ON_ITS_SIDE} onClick={() => answer({ id: match._id })}>
             No thanks
           </AsyncButton>
-          <AsyncButton size="xl" icon={<ArrowsClockwiseIcon weight="bold" />} onClick={() => rematch({ id: match._id })}>
+          <AsyncButton
+            size="xl"
+            className={TIGHT_ON_ITS_SIDE}
+            icon={<ArrowsClockwiseIcon weight="bold" className="phone-landscape:hidden" />}
+            onClick={() => rematch({ id: match._id })}
+          >
             Accept rematch
           </AsyncButton>
         </div>
