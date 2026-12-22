@@ -278,7 +278,10 @@ describe("four-player chess", () => {
     await g.red.as.mutation(api.matches.rematch, { id: g.id });
     await g.blue.as.mutation(api.matches.rematch, { id: g.id });
     await g.green.as.mutation(api.matches.rematch, { id: g.id });
-    expect((await match(t, g.id))!.rematch).toMatchObject({ status: "pending", yes: [g.red.userId, g.blue.userId, g.green.userId] });
+    expect((await g.red.as.query(api.matches.get, { id: g.id }))!.rematch).toMatchObject({
+      status: "pending",
+      yes: [g.red.userId, g.blue.userId, g.green.userId],
+    });
     const next = (await g.yellow.as.mutation(api.matches.rematch, { id: g.id }))!;
     const m = (await match(t, next))!;
     expect(m.status).toBe("active");
@@ -286,6 +289,25 @@ describe("four-player chess", () => {
     expect([colorOf(g.blue), colorOf(g.yellow), colorOf(g.green), colorOf(g.red)], "blue moves up to red, red goes round to green").toEqual(
       ["red", "blue", "yellow", "green"],
     );
+  });
+
+  test("turning a rematch down opens the seat to the crew", async () => {
+    const t = setup();
+    const g = await fourGame(t);
+    const fifth = await signedIn(t, "Alex");
+    for (const p of [g.green, g.blue, g.red]) await p.as.mutation(api.matches.resign, { id: g.id });
+    for (const p of [g.red, g.blue, g.green]) await p.as.mutation(api.matches.rematch, { id: g.id });
+    const offer = async () => (await g.red.as.query(api.matches.get, { id: g.id }))!.rematch!;
+    await g.yellow.as.mutation(api.matches.decline, { id: (await offer()).matchId });
+    const next = await offer();
+    expect(next).toMatchObject({ status: "pending", waitingOn: [] });
+    await fifth.as.mutation(api.matches.join, { id: next.matchId });
+    const m = (await match(t, next.matchId))!;
+    expect(m.status).toBe("active");
+    expect(
+      m.players.map((p) => p.userId),
+      "the newcomer sits last",
+    ).toEqual([g.blue.userId, g.green.userId, g.red.userId, fifth.userId]);
   });
 });
 

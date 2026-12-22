@@ -91,7 +91,7 @@ Built on `convex/lib/`, so the file is only the game's rules:
 Export them from `convex/<game>.ts` and add them to `hooksFor` in `convex/games.ts`. `matches.ts` calls them and never names a game. `hooksFor` builds its table inside the function on purpose: game files import `matches.ts`, which imports `games.ts`, so at module load the hooks may not exist yet. Never move that table to the top level.
 
 - `seats(mode, n)`: seat colors in turn order (`SEAT_COLORS.slice(0, n)` from `convex/lib/seats.ts` when one color each is enough).
-- `start(ctx, match)`: every seat is filled and colored; set up `state`, whose turn it is, and the first pushes (`startPushes`, which sends none on a rematch). Write the secrets here.
+- `start(ctx, match)`: every seat is filled and colored; set up `state`, whose turn it is, and the first pushes (`startPushes`). Write the secrets here.
 - `resign(ctx, match, userId)`: decide whether play goes on without them or the game ends.
 - `timeout(ctx, match, userId)`: an async move timer ran out on the player to move. `timeoutWarning` ends the last reminder: "Move in the next 8 hours <timeoutWarning>". A game with no limit makes `timeout` a no-op and the warning "".
 - `unstarted(match)` (real-time only): still waiting for everyone to open the board; `matches.sweep` calls it off after 3 minutes.

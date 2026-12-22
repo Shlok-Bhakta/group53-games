@@ -144,6 +144,24 @@ test("chess screens", async ({ browser }) => {
   await black.getByRole("button", { name: "Game review" }).click();
   await expect(black.locator("[data-accuracy]")).toHaveCount(2);
   await shot(black, "classic-review-light");
+  await b.goto("/");
+  await a.goto(`/chess/${id}`);
+  await a.getByRole("button", { name: "Rematch" }).click();
+  await expect(a.getByText(/Rematch sent to/)).toBeVisible();
+  await shot(a, "rematch-sent");
+  await expect(b.getByRole("region", { name: /Rematch from/ })).toBeVisible();
+  await shot(b, "rematch-home");
+  await b.goto(`/chess/${id}`);
+  await expect(b.getByRole("button", { name: "Accept rematch" })).toBeVisible();
+  await shot(b, "rematch-asked", true);
+  await a.goto("/");
+  await expect(a.getByRole("region", { name: "Waiting" })).toBeVisible();
+  await shot(a, "rematch-waiting-home");
+  await b.getByRole("button", { name: "Accept rematch" }).click();
+  await expect(b.getByRole("grid", { name: "Classic chess board" })).toBeVisible();
+  await a.goto(`/chess/${id}`);
+  await expect(a.getByRole("link", { name: "Go to the rematch" })).toBeVisible();
+  await shot(a, "rematch-on", true);
 
   await a.goto("/chess/mode/realtime");
   await a.getByRole("button", { name: "Find a game" }).click();

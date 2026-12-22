@@ -86,7 +86,7 @@ Phones rotate; iOS ignores the manifest's `"orientation": "portrait"` (kept for 
 - U+FE0E after suit glyphs stops iOS swapping in emoji.
 - Sonner uses `mobileOffset` on phones, not `offset`: set both.
 - react-router counts in-app history in `history.state.idx`, which a replace keeps at 0; `useGoBack` falls back when it's 0.
-- Convex queries only re-run when data changes, never when time passes: anything showing "ago", an expiry (Rematch's offer) or an online window reads `useNow`.
+- Convex queries only re-run when data changes, never when time passes: anything showing "ago", an expiry or an online window reads `useNow`.
 - A frame (iframe) doesn't get the phone's safe areas: HostedGame insets it by `--safe-*` and `TOP_CLEAR` itself.
 - `updateViaCache: "none"` on the service worker so deploys land on next load.
 - Chromium doesn't emulate `env(safe-area-inset-*)`: tests set `--safe-*` instead.

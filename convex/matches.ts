@@ -13,6 +13,7 @@ import {
   changedSettings,
   flexibleSeats,
   isMode,
+  matchPath,
   modeDef,
   modePath,
   reasonOf,
@@ -22,7 +23,7 @@ import {
   type ModeKey,
   type Settings,
 } from "./modes";
-import { isTestUser, notify, notifyMatch } from "./notify";
+import { isTestUser, notify, notifyLobby, notifyMatch } from "./notify";
 import { placesOf, recordResult } from "./ratings";
 import { hooksFor } from "./games";
 import { DEFAULT_PROFILE } from "./profileOptions";
@@ -37,9 +38,33 @@ const unclaimedSeats = (match: Doc<"matches">) => modeOf(match).players - match.
 const canJoin = (match: Doc<"matches">, userId: Id<"users">) =>
   !isPlayer(match, userId) && (match.invited.includes(userId) || (openToCrew(match) && unclaimedSeats(match) > 0));
 
+const rematchAnswered = (match: Doc<"matches">) =>
+  !!match.rematchOf && invitesUnanswered(match).length === 0 && match.players.length >= modeOf(match).minPlayers;
+
 export function listNames(names: string[]) {
   if (names.length <= 1) return names[0] ?? "nobody";
   return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+}
+
+const latestRematch = (ctx: QueryCtx, id: Id<"matches">) =>
+  ctx.db
+    .query("matches")
+    .withIndex("by_rematch_of", (q) => q.eq("rematchOf", id))
+    .order("desc")
+    .first();
+
+async function rematchView(ctx: QueryCtx, match: Doc<"matches">) {
+  const next = match.status === "finished" ? await latestRematch(ctx, match._id) : null;
+  if (!next) return undefined;
+  return {
+    matchId: next._id,
+    by: next.createdBy,
+    at: next._creationTime,
+    status: next.status === "waiting" ? ("pending" as const) : next.status === "cancelled" ? ("declined" as const) : ("accepted" as const),
+    yes: next.players.map((p) => p.userId),
+    waitingOn: invitesUnanswered(next),
+    declinedBy: next.declinedBy,
+  };
 }
 
 async function withPeople(ctx: QueryCtx, match: Doc<"matches">) {
@@ -68,7 +93,7 @@ async function withPeople(ctx: QueryCtx, match: Doc<"matches">) {
       return { userId: id, name: user?.name ?? "Player", image: user?.image, joined: match.players.some((p) => p.userId === id) };
     }),
   );
-  return { ...match, players, invitedPeople };
+  return { ...match, players, invitedPeople, rematch: await rematchView(ctx, match) };
 }
 
 export type MatchView = Awaited<ReturnType<typeof withPeople>>;
@@ -84,9 +109,22 @@ function shuffled<T>(items: T[]) {
   return out;
 }
 
-async function start(ctx: MutationCtx, match: Doc<"matches">, seating: "shuffle" | "as seated" = "shuffle") {
+function seatsMovedOneAlong(match: Doc<"matches">) {
+  const colors = hooksFor(match.mode).seats(match.mode as ModeKey, match.players.length);
+  return colors.map((_, i) => match.players.find((p) => p.color === colors[(i + 1) % colors.length])!.userId);
+}
+
+async function seating(ctx: MutationCtx, match: Doc<"matches">) {
+  const last = match.rematchOf && (await ctx.db.get(match.rematchOf));
+  if (!last) return shuffled(match.players);
+  const order = seatsMovedOneAlong(last);
+  const place = (p: { userId: Id<"users"> }) => (order.includes(p.userId) ? order.indexOf(p.userId) : order.length);
+  return [...match.players].sort((a, b) => place(a) - place(b));
+}
+
+async function start(ctx: MutationCtx, match: Doc<"matches">) {
   const now = Date.now();
-  const seats = seating === "shuffle" ? shuffled(match.players) : match.players;
+  const seats = await seating(ctx, match);
   const hooks = hooksFor(match.mode);
   const colors = hooks.seats(match.mode as ModeKey, seats.length);
   const players = seats.map((p, i) => ({ ...p, color: colors[i] }));
@@ -193,11 +231,12 @@ export const sweep = internalMutation({
       .collect();
     const seen = new Set<string>();
     for (const m of waiting.sort((a, b) => b._creationTime - a._creationTime)) {
-      const key = `${m.createdBy}:${m.mode}:${[...m.invited].sort().join(",")}`;
+      const key = `${m.createdBy}:${m.mode}:${m.rematchOf ?? ""}:${[...m.invited].sort().join(",")}`;
       const duplicate = m.invited.length > 0 && seen.has(key);
       seen.add(key);
       const stale =
-        now - m._creationTime > DAY_MS || (MODES[m.mode as ModeKey]?.kind === "realtime" && now - m._creationTime > REALTIME_LOBBY_MS);
+        (!m.rematchOf && now - m._creationTime > DAY_MS) ||
+        (MODES[m.mode as ModeKey]?.kind === "realtime" && now - m._creationTime > REALTIME_LOBBY_MS);
       if (duplicate || stale) await ctx.db.patch(m._id, { status: "cancelled", lastActivityAt: now });
     }
     const active = await ctx.db
@@ -224,7 +263,14 @@ function refuseRetired(mode: string) {
   if (retiredMode(mode)) throw new Error(`${modeDef(mode as ModeKey).title} is retired.`);
 }
 
-export async function create(ctx: MutationCtx, userId: Id<"users">, mode: ModeKey, invited: Id<"users">[], settings?: Settings) {
+export async function create(
+  ctx: MutationCtx,
+  userId: Id<"users">,
+  mode: ModeKey,
+  invited: Id<"users">[],
+  settings?: Settings,
+  rematchOf?: Id<"matches">,
+) {
   const now = Date.now();
   const changed = changedSettings(mode, withSeeds(mode, settings));
   const leavesSeatsForCrew = invited.length > 0 && invited.length < MODES[mode].players - 1;
@@ -236,6 +282,7 @@ export async function create(ctx: MutationCtx, userId: Id<"users">, mode: ModeKe
     invited,
     ...(Object.keys(changed).length ? { settings: changed } : {}),
     openSeats: leavesSeatsForCrew ? true : undefined,
+    rematchOf,
     state: null,
     moveCount: 0,
     lastActivityAt: now,
@@ -250,11 +297,11 @@ export async function addPlayer(ctx: MutationCtx, match: Doc<"matches">, userId:
   const updated = { ...match, players };
   const name = await displayName(ctx, userId);
   const mode = modeOf(match);
-  const full = players.length >= mode.players;
+  const full = players.length >= mode.players || rematchAnswered(updated);
   const flexible = flexibleSeats(match.mode);
   for (const p of match.players) {
     const host = p.userId === match.createdBy;
-    await notifyMatch(ctx, p.userId, match, {
+    await notifyLobby(ctx, p.userId, match, {
       title: full || flexible ? `${name} joined` : `${name} joined (${players.length}/${mode.players})`,
       body: full
         ? mode.kind === "realtime"
@@ -314,6 +361,48 @@ export const queue = mutation({
   },
 });
 
+async function sendChallenge(
+  ctx: MutationCtx,
+  userId: Id<"users">,
+  mode: ModeKey,
+  invited: Id<"users">[],
+  settings?: Settings,
+  rematchOf?: Id<"matches">,
+) {
+  const id = await create(ctx, userId, mode, invited, settings, rematchOf);
+  const match = (await ctx.db.get(id))!;
+  const name = await displayName(ctx, userId);
+  const m = MODES[mode];
+  const flexible = flexibleSeats(mode);
+  for (const who of invited) {
+    const others = await namesOf(
+      ctx,
+      invited.filter((x) => x !== who),
+    );
+    const seatsForCrew = flexible ? 0 : m.players - 1 - invited.length;
+    const company = others.length
+      ? ` with ${listNames(seatsForCrew > 0 ? [...others, `${seatsForCrew} more`] : others)}`
+      : seatsForCrew > 0
+        ? ` with ${seatsForCrew} more`
+        : "";
+    await notifyLobby(ctx, who, match, {
+      title: rematchOf ? `${name} wants a rematch` : `${name} challenged you`,
+      body: `${capitalize(m.title)}${company}. Tap to accept.`,
+      url: acceptPath(match),
+    });
+  }
+  if (match.openSeats && !flexible) {
+    const free = m.players - 1 - invited.length;
+    await pingCrew(
+      ctx,
+      match,
+      `${name} has ${free === 1 ? "a free seat" : `${free} free seats`}`,
+      `${capitalize(m.title)} with ${listNames(await namesOf(ctx, invited))}. Tap to join.`,
+    );
+  }
+  return id;
+}
+
 export const challenge = mutation({
   args: { mode: v.string(), opponent: v.optional(v.id("users")), opponents: v.optional(v.array(v.id("users"))), settings: settingsArg },
   handler: async (ctx, { mode, opponent, opponents, settings }) => {
@@ -330,41 +419,9 @@ export const challenge = mutation({
       .withIndex("by_creator_status", (q) => q.eq("createdBy", userId).eq("status", "waiting"))
       .collect();
     const sameSet = (m: Doc<"matches">) => m.invited.length === invited.length && invited.every((id) => m.invited.includes(id));
-    const alreadySent = mine.find((m) => m.mode === mode && sameSet(m));
+    const alreadySent = mine.find((m) => m.mode === mode && !m.rematchOf && sameSet(m));
     if (alreadySent) return alreadySent._id;
-    const id = await create(ctx, userId, mode, invited, settings);
-    const name = await displayName(ctx, userId);
-    const m = MODES[mode];
-    const flexible = flexibleSeats(mode);
-    for (const who of invited) {
-      const others = await namesOf(
-        ctx,
-        invited.filter((x) => x !== who),
-      );
-      const seatsForCrew = flexible ? 0 : m.players - 1 - invited.length;
-      const company = others.length
-        ? ` with ${listNames(seatsForCrew > 0 ? [...others, `${seatsForCrew} more`] : others)}`
-        : seatsForCrew > 0
-          ? ` with ${seatsForCrew} more`
-          : "";
-      await notifyMatch(
-        ctx,
-        who,
-        { _id: id, mode },
-        { title: `${name} challenged you`, body: `${capitalize(m.title)}${company}. Tap to accept.`, url: acceptPath({ _id: id, mode }) },
-      );
-    }
-    const match = (await ctx.db.get(id))!;
-    if (match.openSeats && !flexible) {
-      const free = m.players - 1 - invited.length;
-      await pingCrew(
-        ctx,
-        match,
-        `${name} has ${free === 1 ? "a free seat" : `${free} free seats`}`,
-        `${capitalize(m.title)} with ${listNames(await namesOf(ctx, invited))}. Tap to join.`,
-      );
-    }
-    return id;
+    return await sendChallenge(ctx, userId, mode, invited, settings);
   },
 });
 
@@ -381,6 +438,48 @@ export const join = mutation({
   },
 });
 
+async function turnDown(ctx: MutationCtx, match: Doc<"matches">, userId: Id<"users">) {
+  const name = await displayName(ctx, userId);
+  const mode = modeOf(match);
+  const flexible = flexibleSeats(match.mode);
+  const invited = match.invited.filter((x) => x !== userId);
+  const left = { ...match, invited };
+  const tooFewLeft = match.players.length + invitesUnanswered(left).length < mode.minPlayers;
+  if (mode.players === 2 || (match.rematchOf && flexible && tooFewLeft)) {
+    await ctx.db.patch(match._id, { status: "cancelled", declinedBy: userId, lastActivityAt: Date.now() });
+    for (const p of match.players) {
+      await notifyMatch(ctx, p.userId, match, {
+        title: `${name} declined`,
+        body: `Your ${mode.title} ${match.rematchOf ? "rematch" : "challenge"} was turned down.`,
+        url: match.rematchOf ? matchPath({ _id: match.rematchOf, mode: match.mode }) : modePath(match.mode as ModeKey),
+      });
+    }
+    return;
+  }
+  if (flexible) {
+    await ctx.db.patch(match._id, { invited, lastActivityAt: Date.now() });
+    await notifyLobby(ctx, match.createdBy, match, { title: `${name} declined`, body: `They're sitting this ${mode.title} game out.` });
+    if (rematchAnswered(left)) await start(ctx, left);
+    return;
+  }
+  await ctx.db.patch(match._id, { invited, openSeats: true, lastActivityAt: Date.now() });
+  for (const p of match.players) {
+    await notifyLobby(ctx, p.userId, match, { title: `${name} declined`, body: "Their seat is open to the crew now." });
+  }
+  const declinerSkipped = { ...left, openSeats: true, invited: [...invited, userId] };
+  await pingCrew(
+    ctx,
+    declinerSkipped,
+    `A seat opened up`,
+    `${capitalize(mode.title)} with ${listNames(
+      await namesOf(
+        ctx,
+        match.players.map((p) => p.userId),
+      ),
+    )}. Tap to join.`,
+  );
+}
+
 export const decline = mutation({
   args: { id: v.id("matches") },
   handler: async (ctx, { id }) => {
@@ -388,40 +487,7 @@ export const decline = mutation({
     const match = await loadMatch(ctx, id);
     if (match.status !== "waiting" || !match.invited.includes(userId) || isPlayer(match, userId))
       throw new Error("There's nothing to decline.");
-    const name = await displayName(ctx, userId);
-    const mode = modeOf(match);
-    if (mode.players === 2) {
-      await ctx.db.patch(id, { status: "cancelled", lastActivityAt: Date.now() });
-      await notifyMatch(ctx, match.createdBy, match, {
-        title: `${name} declined`,
-        body: `Your ${mode.title} challenge was turned down.`,
-        url: modePath(match.mode as ModeKey),
-      });
-      return;
-    }
-    if (flexibleSeats(match.mode)) {
-      await ctx.db.patch(id, { invited: match.invited.filter((x) => x !== userId), lastActivityAt: Date.now() });
-      await notifyMatch(ctx, match.createdBy, match, { title: `${name} declined`, body: `They're sitting this ${mode.title} game out.` });
-      return;
-    }
-    const invited = match.invited.filter((x) => x !== userId);
-    const updated = { ...match, invited, openSeats: true };
-    await ctx.db.patch(id, { invited, openSeats: true, lastActivityAt: Date.now() });
-    for (const p of match.players) {
-      await notifyMatch(ctx, p.userId, match, { title: `${name} declined`, body: "Their seat is open to the crew now." });
-    }
-    const declinerSkipped = { ...updated, invited: [...invited, userId] };
-    await pingCrew(
-      ctx,
-      declinerSkipped,
-      `A seat opened up`,
-      `${capitalize(mode.title)} with ${listNames(
-        await namesOf(
-          ctx,
-          match.players.map((p) => p.userId),
-        ),
-      )}. Tap to join.`,
-    );
+    await turnDown(ctx, match, userId);
   },
 });
 
@@ -444,20 +510,24 @@ export const leave = mutation({
   },
 });
 
+async function callOff(ctx: MutationCtx, match: Doc<"matches">) {
+  await ctx.db.patch(match._id, { status: "cancelled", lastActivityAt: Date.now() });
+  const name = await displayName(ctx, match.createdBy);
+  for (const other of opponentsOf(match, match.createdBy)) {
+    await notifyLobby(ctx, other, match, {
+      title: `${name} called it off`,
+      body: `The ${modeOf(match).title} game you joined isn't happening.`,
+    });
+  }
+}
+
 export const cancel = mutation({
   args: { id: v.id("matches") },
   handler: async (ctx, { id }) => {
     const userId = await requireUser(ctx);
     const match = await loadMatch(ctx, id);
     if (match.status !== "waiting" || match.createdBy !== userId) throw new Error("You can only cancel a game you're waiting in.");
-    await ctx.db.patch(id, { status: "cancelled", lastActivityAt: Date.now() });
-    const name = await displayName(ctx, userId);
-    for (const other of opponentsOf(match, userId)) {
-      await notifyMatch(ctx, other, match, {
-        title: `${name} called it off`,
-        body: `The ${modeOf(match).title} game you joined isn't happening.`,
-      });
-    }
+    await callOff(ctx, match);
   },
 });
 
@@ -527,48 +597,23 @@ export const declineDraw = mutation({
   },
 });
 
-export const REMATCH_TTL_MS = 2 * 60 * 1000;
-
-function seatsMovedOneAlong(match: Doc<"matches">) {
-  const colors = hooksFor(match.mode).seats(match.mode as ModeKey, match.players.length);
-  return colors.map((_, i) => ({ userId: match.players.find((p) => p.color === colors[(i + 1) % colors.length])!.userId }));
-}
-
 export const rematch = mutation({
   args: { id: v.id("matches") },
   handler: async (ctx, { id }) => {
     const userId = await requireUser(ctx);
     const match = await loadMatch(ctx, id);
     if (match.status !== "finished" || !isPlayer(match, userId)) throw new Error("You can only rematch a game you just played.");
+    const next = await latestRematch(ctx, id);
+    if (next && (next.status === "active" || next.status === "finished")) return next._id;
     refuseRetired(match.mode);
-    const offer = match.rematch;
-    if (offer?.status === "accepted") return offer.matchId!;
-    const live = offer?.status === "pending" && Date.now() - offer.at < REMATCH_TTL_MS;
-    const yes = live ? (offer!.yes ?? [offer!.by]) : [];
-    if (yes.includes(userId)) return null;
-    const votes = [...yes, userId];
-    const everyoneSaidYes = live && match.players.every((p) => votes.includes(p.userId));
-    if (everyoneSaidYes) {
-      const now = Date.now();
-      const settings = changedSettings(match.mode, withSeeds(match.mode, match.settings, true));
-      const order = seatsMovedOneAlong(match);
-      const newId = await ctx.db.insert("matches", {
-        mode: match.mode,
-        status: "waiting",
-        createdBy: offer!.by,
-        players: order,
-        invited: [],
-        ...(Object.keys(settings).length ? { settings } : {}),
-        state: null,
-        moveCount: 0,
-        lastActivityAt: now,
-        rematchOf: id,
-      });
-      await start(ctx, (await ctx.db.get(newId))!, "as seated");
-      await ctx.db.patch(id, { rematch: { ...offer!, yes: votes, status: "accepted", matchId: newId } });
-      return newId;
+    if (next?.status === "waiting") {
+      if (isPlayer(next, userId)) return null;
+      if (!next.invited.includes(userId) && unclaimedSeats(next) <= 0) throw new Error("That game is full.");
+      await addPlayer(ctx, next, userId);
+      return (await loadMatch(ctx, next._id)).status === "active" ? next._id : null;
     }
-    await ctx.db.patch(id, { rematch: live ? { ...offer!, yes: votes } : { by: userId, yes: votes, at: Date.now(), status: "pending" } });
+    const mode = match.mode as ModeKey;
+    await sendChallenge(ctx, userId, mode, opponentsOf(match, userId), withSeeds(mode, match.settings, true), id);
     return null;
   },
 });
@@ -577,9 +622,10 @@ export const answerRematch = mutation({
   args: { id: v.id("matches") },
   handler: async (ctx, { id }) => {
     const userId = await requireUser(ctx);
-    const match = await loadMatch(ctx, id);
-    if (!isPlayer(match, userId) || match.rematch?.status !== "pending") return;
-    await ctx.db.patch(id, { rematch: { ...match.rematch, status: "declined" } });
+    const next = await latestRematch(ctx, id);
+    if (next?.status !== "waiting") return;
+    if (next.createdBy === userId) await callOff(ctx, next);
+    else if (next.invited.includes(userId) && !isPlayer(next, userId)) await turnDown(ctx, next, userId);
   },
 });
 

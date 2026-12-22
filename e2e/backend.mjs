@@ -2,6 +2,7 @@ import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { generateKeyPairSync, randomBytes } from "node:crypto";
 import { closeSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import net from "node:net";
+import os from "node:os";
 import path from "node:path";
 import { ConvexHttpClient } from "convex/browser";
 import { makeFunctionReference } from "convex/server";
@@ -48,13 +49,42 @@ const portFree = (host, port) =>
 
 const PORT_WAIT_MS = 120_000;
 
-function holderOf(host, port) {
+const OWNER = "group53.e2e.owner";
+
+function containerOn(host, port) {
   const { stdout } = spawnSync("docker", ["ps", "--format", "{{.Names}} {{.Ports}}"], { encoding: "utf8" });
-  const holder = stdout?.split("\n").find((line) => line.includes(`${host}:${port}->`));
-  return holder ? `the container ${holder.split(" ")[0]}` : "something that isn't an e2e backend";
+  return stdout
+    ?.split("\n")
+    .find((line) => line.includes(`${host}:${port}->`))
+    ?.split(" ")[0];
+}
+
+function holderOf(host, port) {
+  const name = containerOn(host, port);
+  return name ? `the container ${name}` : "something that isn't an e2e backend";
+}
+
+const isRunning = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err.code === "EPERM";
+  }
+};
+
+function removeOrphan(host, port) {
+  const name = containerOn(host, port);
+  if (!name) return;
+  const { stdout } = spawnSync("docker", ["inspect", name, "--format", `{{index .Config.Labels "${OWNER}"}}`], { encoding: "utf8" });
+  const [machine, pid] = (stdout ?? "").trim().split(" ");
+  if (machine !== os.hostname() || !Number(pid) || isRunning(Number(pid))) return;
+  console.log(`${host}:${port} was left held by ${name}, whose run was killed; removing it.`);
+  stopBackend(name);
 }
 
 async function waitForPort(host, port) {
+  if (!(await portFree(host, port))) removeOrphan(host, port);
   const end = Date.now() + PORT_WAIT_MS;
   let told = false;
   while (!(await portFree(host, port))) {
@@ -154,6 +184,8 @@ export async function startBackend({ build = true, slot = 1 } = {}) {
       "--rm",
       "--name",
       name,
+      "--label",
+      `${OWNER}=${os.hostname()} ${process.pid}`,
       "-p",
       `${host}:${apiPort}:3210`,
       "-p",

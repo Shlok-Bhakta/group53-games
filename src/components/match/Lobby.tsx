@@ -24,6 +24,7 @@ import { ConfirmButton } from "@/components/ConfirmButton";
 import { AsyncButton } from "@/components/AsyncButton";
 import { SettingsSection } from "@/components/SettingsPicker";
 import { shareLink } from "@/share";
+import { listNames } from "@/lib/text";
 import { errorText } from "@/lib/errors";
 import { Tiles } from "@/Tiles";
 
@@ -89,28 +90,32 @@ export function Lobby({
     );
   }
 
+  const asked = match.rematchOf ? `${host.name} wants a rematch` : `${host.name} challenged you`;
+  const sent = match.rematchOf ? "Rematch sent" : "Challenge sent";
   const title = flexible
     ? isHost
       ? enough
         ? `${match.players.length} in`
         : pendingInvites.length
-          ? "Challenge sent"
+          ? sent
           : "Waiting for players"
       : joined
-        ? `Waiting for ${host.name} to start`
+        ? match.rematchOf && pendingInvites.length
+          ? `Waiting for ${listNames(pendingInvites.map((p) => p.name))}`
+          : `Waiting for ${host.name} to start`
         : invitedMe
-          ? `${host.name} challenged you`
+          ? asked
           : `${host.name} wants a game`
     : isHost
       ? match.invited.length > 0 && !open && match.players.length === 1
-        ? "Challenge sent"
+        ? sent
         : mode.players === 2
           ? "Looking for an opponent"
           : `Waiting for ${needed} more`
       : joined
         ? `You're in. Waiting for ${needed} more`
         : invitedMe
-          ? `${host.name} challenged you`
+          ? asked
           : `${host.name} wants a game`;
   const share = (
     <Button

@@ -224,7 +224,7 @@ test.describe("4-player chess", () => {
     await expect(g.red.getByRole("heading", { name: "You won" })).toBeVisible();
 
     await g.red.getByRole("button", { name: "Rematch" }).click();
-    await expect(g.red.getByText(/Waiting for .* and /)).toBeVisible();
+    await expect(g.red.getByText(/Rematch sent to .* and /)).toBeVisible();
     for (const p of [g.blue, g.yellow]) await p.getByRole("button", { name: "Accept rematch" }).click();
     await expect(g.green.getByText("(3/4 in)")).toBeVisible();
     await g.green.getByRole("button", { name: "Accept rematch" }).click();
