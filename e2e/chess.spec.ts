@@ -527,6 +527,14 @@ test.describe("chess", () => {
     await a.getByRole("button", { name: "Find a game" }).click();
     await a.waitForURL(/\/chess\/[a-z0-9]+$/);
     const id = matchIdOf(a);
+    const shown = await a.evaluateHandle(() => {
+      const seen: string[] = [];
+      new MutationObserver(() => {
+        const now = document.querySelector("[data-countdown]") ? "countdown" : document.querySelector("[data-playing]") ? "playing" : null;
+        if (now && seen.at(-1) !== now) seen.push(now);
+      }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-countdown", "data-playing"] });
+      return seen;
+    });
     await b.goto(`/chess/${id}`);
     await b.getByRole("button", { name: "Join game" }).click();
     const boardOf = (p: Page) => p.getByRole("grid", { name: "Real-time chess board" });
@@ -538,6 +546,11 @@ test.describe("chess", () => {
     const white = m.players.find((p: { color: string }) => p.color === "w").userId === shlok.userId ? a : b;
     const black = white === a ? b : a;
     for (const p of [white, black]) await expect(boardOf(p), "the countdown's over").toHaveAttribute("data-playing", "true");
+    await expect
+      .poll(() => shown.evaluate((seen) => seen.slice(seen.indexOf("playing"))), {
+        message: "the board never unlocks before the countdown",
+      })
+      .toEqual(["playing"]);
     await tapMove(white, "e2", "e4");
     await tapMove(black, "d7", "d5");
 

@@ -99,7 +99,7 @@ export function RealtimeGame({
   const displayTick = useCallback(() => (startAt === null ? -1 : (clock.now() - startAt) / TICK_MS), [clock, startAt]);
 
   const [sim, setSim] = useState<State>(() => initialState(variant, pace));
-  const [countdown, setCountdown] = useState<number | null>(null);
+  const [countdown, setCountdown] = useState<number | null | "unmeasured">("unmeasured");
   const structure = useRef("");
   const pieceEls = useRef(new Map<number, HTMLDivElement>());
   const cooldownEls = useRef(new Map<number, HTMLDivElement>());
@@ -214,7 +214,7 @@ export function RealtimeGame({
         >
           {overlay}
         </RtBoard>
-        <Overlay match={match} state={state} meId={meId} countdown={countdown} />
+        <Overlay match={match} state={state} meId={meId} countdown={countdown === "unmeasured" ? null : countdown} />
       </div>
       {!landscape && below}
       {!landscape && note}
