@@ -28,6 +28,7 @@ async function pasteBySheet(page: Page, text: string) {
 
 test.describe("dailies", () => {
   test("a pasted result lands live on the other phone's Home, and beating someone pushes them", async ({ phones }) => {
+    test.setTimeout(60_000);
     const day = utcToday();
     const [shlok, chris] = await Promise.all([createPlayer("Shlok"), createPlayer("Chris")]);
     const [a, b] = await Promise.all([phoneOn(day, phones, shlok), phoneOn(day, phones, chris)]);

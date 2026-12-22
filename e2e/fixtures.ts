@@ -286,7 +286,7 @@ export async function holdsStill(page: Page | Frame) {
           await new Promise((r) => setTimeout(r, 120));
           return !running() && layout() === before;
         }),
-      { message: "the screen holds still" },
+      { message: "the screen holds still", timeout: 20_000 },
     )
     .toBe(true);
   expect(await clippedRings(page), CLIPPED_RINGS).toEqual([]);

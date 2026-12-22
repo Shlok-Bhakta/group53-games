@@ -94,7 +94,9 @@ function film(page: Page, ms: number) {
     ms,
   );
 }
-const patch = (id: string, state: Record<string, unknown>) => admin().mutation(anyApi.testing.pokerPatch, { id, state });
+type Cards = { held?: string[][]; deck?: string[] };
+const patch = (id: string, state: Record<string, unknown>, cards: Cards = {}) =>
+  admin().mutation(anyApi.testing.pokerPatch, { id, state, ...cards });
 
 test.describe("Poker", () => {
   test("the game card opens the Poker page with its four games", async ({ phones }) => {
@@ -232,10 +234,22 @@ test.describe("Poker", () => {
 
   test("the menu's chips keep to what the table has shown, so an open menu never gives a hand away", async ({ phones }) => {
     const { id, first, second } = await twoPlayerGame(phones);
+    const { state } = await getMatch(id);
+    const winner = state.turn as number;
+    const covers = (chips: number[]) => chips.map((n, seat) => (seat === winner ? n : n + 500));
+    await patch(
+      id,
+      { stacks: covers(state.stacks), start: covers(state.start) },
+      {
+        held: [0, 1].map((seat) => (seat === winner ? ["As", "Ah"] : ["2c", "7d"])),
+        deck: Array(5).fill(["3s", "4h", "8d", "9c", "Jd"]).flat(),
+      },
+    );
     await first.page.getByRole("button", { name: "Raise", exact: true }).click();
     await first.page.getByRole("button", { name: "All in", exact: true }).click();
     await first.page.getByRole("button", { name: /^All in \d/ }).click();
-    await expect(second.page.getByRole("button", { name: /^All in/ })).toBeVisible();
+    const call = second.page.getByRole("button", { name: /^Call/ });
+    await expect(call).toBeVisible();
     await first.page.getByRole("button", { name: "Menu" }).click();
     const rows = first.page.getByRole("dialog").getByRole("list", { name: "Scores" }).getByRole("listitem");
     await expect(rows.filter({ hasText: "You" })).toHaveText(/All in.*0/);
@@ -246,16 +260,17 @@ test.describe("Poker", () => {
           let bothAllIn = false;
           const frame = () => {
             const now = chips();
-            if (now.every((c) => c === "0")) bothAllIn = true;
+            if (now.some((c) => c === "0") && now.some((c) => c === "500")) bothAllIn = true;
             else if (bothAllIn) return done(document.querySelector("p[data-pile]")?.textContent ?? "");
             requestAnimationFrame(frame);
           };
           frame();
         }),
     );
-    await second.page.getByRole("button", { name: /^All in/ }).click();
+    await call.click();
     await expect.poll(async () => (await getMatch(id)).state.last?.showdown).toBe(true);
     expect(await bannerWhenPaid).toMatch(/the pot/);
+    expect((await getMatch(id)).status, "the caller still has chips, so the menu stays open").toBe("active");
   });
 
   test("the last hand ends the game with the result on both phones", async ({ phones }) => {

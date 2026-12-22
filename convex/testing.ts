@@ -359,10 +359,13 @@ export const hexhavenBots = internalMutation({
 });
 
 export const pokerPatch = internalMutation({
-  args: { id: v.id("matches"), state: v.any() },
-  handler: async (ctx, { id, state }) => {
+  args: { id: v.id("matches"), state: v.any(), held: v.optional(v.array(v.array(v.string()))), deck: v.optional(v.array(v.string())) },
+  handler: async (ctx, { id, state, held, deck }) => {
     assertTestDeployment();
     const m = (await ctx.db.get(id))!;
+    const { hand } = m.state as PokerState;
+    for (const [i, cards] of (held ?? []).entries()) await writeSecret(ctx, id, m.players[i].userId, { cards, hand });
+    if (deck) await writeSecret(ctx, id, undefined, { deck, muck: [] });
     await ctx.db.patch(id, { state: { ...(m.state as PokerState), ...state } });
   },
 });
