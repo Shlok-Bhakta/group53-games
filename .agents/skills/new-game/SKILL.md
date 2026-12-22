@@ -106,14 +106,14 @@ Export them from `convex/<game>.ts` and add them to `hooksFor` in `convex/games.
 
 Add the game to `GAME_UI` in `src/games/index.tsx` (`Record<GameKey, GameUI>`; routes, the Games card, the hub and mode pages come from it):
 
-- `key`, `path`, `name` (from `GAMES`), `blurb` (the Games card).
+- `key`, `path`, `name` (from `GAMES`). Its place in `GAME_UI` is its place on the Games tab.
 - `banner()`: the card art, playing in once (about a second, no idle loop). `modeArt(mode)`: each mode card's art.
 - `rules(mode, settings)`: how to play as these settings have it, one string per rule (`src/games/<game>/rules.ts`).
 - `Game`: the screen for a started or finished game, `{ match, meId }`. A big screen goes through `downloadedWhenOpened(() => import("./<game>/<Game>Game"))` so it only downloads when a game opens.
 - `summary: GameSummary` (`src/games/<game>/summary.ts`): `lastMove(match)` for list rows ("Nf3", "QUIZ 42"), `points(match, seat)` for standings in games that keep score (null otherwise), `pointsUnit` ("pts", "chips", "strokes"). Import only engine types here, never components.
 - Optional: `fullscreen(match)` (the game draws its own top bar and takes the whole screen; `MatchScreen` leaves out the nav bar), `extra()` (more on the game's page under the modes), `setup(...)` (under a mode page's settings and in the lobby; `editable` only for the host).
 
-A game announced before it's built can get a coming-soon `GameCard` with `wip: true` in `games` (PvP Wordle had one) and a page-only og module: drop the card once the game's in `GAME_UI`, and give its og module the match parts.
+A game that isn't in `GAMES` yet but can be played gets a plain `GameCard` with `shelf: "wip"` in `games`, which lists it under Work in progress, and a page-only og module.
 
 The lobby, settings picker, result, standings, rematch, resign confirmation, game menu (`GameMenu`), mode pages and hub are shared; don't rebuild them. Build the screen from the design system (the `ui` skill): `GameFrame` and `DockNote` (or `FullscreenStage`, `FloatingTopBar`, `FloatButton`, `FloatPill` for fullscreen), `TurnText`, `PlayerAvatar`, `Button`/`IconButton` (no naked `<button>`), `AsyncButton`/`usePending` for every async tap, `ConfirmButton` for anything destructive, `Sheet` for small focused things, `Segmented` for a few options. Theme tokens only; colors that must not follow the theme (a physical board, a canvas) go in `src/games/<game>/palette.ts`. Phones first: 44px tap targets, 56px primary actions, heights under the board fixed so nothing shifts it, nothing sticky at the top, reduced motion respected. Make it live: other players' moves, presence ("is on it") and animations triggered by someone else's action, because every Convex query is a live subscription. Sounds go through `sfx(...)` from `src/sound.ts`, never louder than the pack's own.
 

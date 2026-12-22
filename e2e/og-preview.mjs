@@ -106,9 +106,8 @@ await s4.client.mutation(anyApi.matches.queue, { mode: "hexhaven:classic" });
 await a.client.mutation(anyApi.matches.startGame, { id: hid });
 for (let i = 0; i < 8; i++) await admin.mutation(anyApi.testing.hexhavenBots, { id: hid, steps: 20 });
 
-const wid = await a.client.mutation(anyApi.matches.queue, { mode: "wordle:classic" });
-await c.client.mutation(anyApi.matches.queue, { mode: "wordle:classic" });
-await s4.client.mutation(anyApi.matches.queue, { mode: "wordle:classic" });
+const wid = await admin.mutation(anyApi.testing.openLobbyAs, { userId: a.userId, mode: "wordle:classic" });
+for (const p of [c, s4]) await p.client.mutation(anyApi.matches.join, { id: wid });
 await a.client.mutation(anyApi.matches.startGame, { id: wid });
 for (const [who, words] of [
   [a, ["pious", "crane"]],

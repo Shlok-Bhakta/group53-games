@@ -5,6 +5,11 @@ const args = process.argv.slice(2);
 const everything = args.includes("--all");
 const rest = args.filter((a) => a !== "--all");
 
+if (rest.some((a) => !a.startsWith("-"))) {
+  console.log("unit scope: only what you named.");
+  process.exit(spawnSync("npx", ["vitest", "run", ...rest], { stdio: "inherit" }).status ?? 1);
+}
+
 const decision = everything ? { all: true, reason: "--all" } : scope();
 const files = unitTestsFor(decision);
 console.log(describeUnit(decision, files ?? []));

@@ -46,11 +46,22 @@ const portFree = (host, port) =>
     srv.listen(port, host, () => srv.close(() => resolve(true)));
   });
 
+const PORT_WAIT_MS = 120_000;
+
+function holderOf(port) {
+  const { stdout } = spawnSync("docker", ["ps", "--filter", `publish=${port}`, "--format", "{{.Names}} (up {{.RunningFor}})"], {
+    encoding: "utf8",
+  });
+  return stdout?.trim().replaceAll("\n", ", ") || "something outside Docker";
+}
+
 async function waitForPort(host, port) {
+  const end = Date.now() + PORT_WAIT_MS;
   let told = false;
   while (!(await portFree(host, port))) {
-    if (!told) console.log(`${host}:${port} is held by another e2e backend; waiting for it to finish...`);
+    if (!told) console.log(`${host}:${port} is held by ${holderOf(port)}; waiting for it to finish...`);
     told = true;
+    if (Date.now() > end) throw new Error(`${host}:${port} is still held by ${holderOf(port)}. Stop it, then run this again.`);
     await new Promise((r) => setTimeout(r, 2000));
   }
 }
@@ -108,7 +119,7 @@ function adminClient(url, adminKey) {
   return (kind, name, args) => client[kind](makeFunctionReference(name), args);
 }
 
-const running = new Set();
+const running = new Map();
 
 export function buildApp(outDir, convexUrl) {
   mkdirSync(path.resolve("e2e/.state"), { recursive: true });
@@ -127,8 +138,8 @@ export async function startBackend({ build = true, slot = 1 } = {}) {
   const name = `group53-e2e-${randomBytes(3).toString("hex")}`;
   const url = `http://${host}:${apiPort}`;
   const siteUrl = `http://${host}:${sitePort}`;
-  running.add(name);
   const dir = slotDir(slot);
+  running.set(name, path.join(dir, "backend.log"));
   mkdirSync(dir, { recursive: true });
   const built = build ? buildApp("e2e/.state/dist", url) : Promise.resolve();
   built.catch(() => {});
@@ -201,10 +212,19 @@ export async function startBackend({ build = true, slot = 1 } = {}) {
 }
 
 export function stopRunning() {
-  for (const name of running) stopBackend(name);
+  for (const name of running.keys()) stopBackend(name);
+}
+
+function keepLogs(name) {
+  const log = running.get(name);
+  if (!log) return;
+  const out = openSync(log, "w");
+  spawnSync("docker", ["logs", name], { stdio: ["ignore", out, out] });
+  closeSync(out);
 }
 
 export function stopBackend(name) {
+  keepLogs(name);
   running.delete(name);
   // platform: rootless Docker spends 10s on `rm -f` asking the backend to stop; a kill is instant and --rm still cleans up.
   if (spawnSync("docker", ["kill", name], { stdio: "ignore" }).status !== 0)

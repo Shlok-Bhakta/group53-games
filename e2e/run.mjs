@@ -59,6 +59,11 @@ function chooseSpecs() {
 }
 const chosen = chooseSpecs();
 if (chosen === null) process.exit(0);
+const keys = await testsFor(shard, chosen);
+if (keys.length === 0) {
+  console.log("No e2e tests match.");
+  process.exit(0);
+}
 const browser = spawnSync("npx", ["playwright", "install", "chromium-headless-shell"], {
   stdio: ["ignore", "inherit", "inherit"],
   env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: "0" },
@@ -69,12 +74,6 @@ if (browser.status !== 0) {
 }
 const built = buildApp(TEMPLATE, PLACEHOLDER);
 built.catch(() => {});
-const keys = await testsFor(shard, chosen);
-if (keys.length === 0) {
-  console.log("No e2e tests match.");
-  await built;
-  process.exit(0);
-}
 const plan = planShards(keys, readJson(TIMINGS), Math.max(1, Math.min(wanted, keys.length)));
 const parallel = plan.length > 1;
 const where = shard ? `Shard ${shard.index}/${shard.total}: ` : "";
@@ -132,8 +131,12 @@ async function runSlot(slot, slotKeys) {
       { stdio: "ignore" },
     );
     children.add(preview);
+    const stopped = new Promise((_, reject) =>
+      preview.once("exit", () => reject(new Error(`The app's preview on ${appUrl(slot)} stopped. Is something else using that port?`))),
+    );
+    stopped.catch(() => {});
     try {
-      await waitForUrl(appUrl(slot));
+      await Promise.race([waitForUrl(appUrl(slot)), stopped]);
       console.log(`${label}Backend and app ready in ${since()}.`);
       const list = path.join(slotDir(slot), "tests.txt");
       writeTestList(list, slotKeys);
