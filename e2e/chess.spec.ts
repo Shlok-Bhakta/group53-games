@@ -546,11 +546,6 @@ test.describe("chess", () => {
     const white = m.players.find((p: { color: string }) => p.color === "w").userId === shlok.userId ? a : b;
     const black = white === a ? b : a;
     for (const p of [white, black]) await expect(boardOf(p), "the countdown's over").toHaveAttribute("data-playing", "true");
-    await expect
-      .poll(() => shown.evaluate((seen) => seen.slice(seen.indexOf("playing"))), {
-        message: "the board never unlocks before the countdown",
-      })
-      .toEqual(["playing"]);
     await tapMove(white, "e2", "e4");
     await tapMove(black, "d7", "d5");
 
@@ -572,6 +567,9 @@ test.describe("chess", () => {
     await expect
       .poll(() => pieceOn(black, "wP", "e5"), { timeout: 9000, message: "the premove fires by itself the moment the cooldown ends" })
       .toBe(true);
+    expect(await shown.evaluate((seen) => seen.slice(seen.indexOf("playing"))), "the board never unlocked before the countdown").toEqual([
+      "playing",
+    ]);
 
     await resign(white);
     await expect(black.getByRole("heading", { name: "You won" })).toBeVisible();
