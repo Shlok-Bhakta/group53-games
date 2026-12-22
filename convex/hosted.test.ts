@@ -28,6 +28,16 @@ describe("hosted games", () => {
   beforeEach(() => vi.stubEnv("CONVEX_SITE_URL", "https://site.test"));
   afterEach(() => vi.unstubAllEnvs());
 
+  test("registering the same upload twice keeps its file", async () => {
+    const t = convexTest(schema, modules);
+    const storageId = await t.run((ctx) => ctx.storage.store(new Blob(["<h1>hi</h1>"])));
+    const file = { game: "g", build: "b1", path: "index.html", storageId, type: "text/html; charset=utf-8", gzip: false };
+    await t.mutation(internal.hosted.addFile, file);
+    await t.mutation(internal.hosted.addFile, file);
+    expect(await t.run((ctx) => ctx.storage.getUrl(storageId))).not.toBeNull();
+    expect(await t.run((ctx) => ctx.db.query("hostedFiles").collect())).toHaveLength(1);
+  });
+
   test("nothing's live until a whole build is published", async () => {
     const t = convexTest(schema, modules);
     expect(await t.query(api.hosted.current, { game: "g" })).toBeNull();

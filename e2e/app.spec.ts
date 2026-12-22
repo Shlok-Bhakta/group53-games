@@ -2,7 +2,22 @@ import AxeBuilder from "@axe-core/playwright";
 import type { WebSocketRoute } from "@playwright/test";
 import { anyApi } from "convex/server";
 import { FRAME_COLOR } from "../convex/palette";
-import { admin, clippedRings, createPlayer, expect, getMatch, iPhone, onScreen, ready, resign, test } from "./fixtures";
+import {
+  admin,
+  clippedRings,
+  createPlayer,
+  expect,
+  fillLobby,
+  getMatch,
+  holdsStill,
+  iPhone,
+  matchIdOf,
+  onScreen,
+  openLobby,
+  ready,
+  resign,
+  test,
+} from "./fixtures";
 
 const ANDROID_UA = "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Mobile Safari/537.36";
 
@@ -59,10 +74,16 @@ test.describe("updates", () => {
     await page.goto("/");
     await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
     const real = (await (await page.request.get("/version.json")).json()).id as string;
+    await page.evaluate(() =>
+      new MutationObserver(() => {
+        if (document.querySelector('[role=status][aria-label="Updating"]')) sessionStorage.setItem("e2e-covered", "yes");
+      }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-label"] }),
+    );
+    const reloaded = page.waitForEvent("load");
     await page.route("**/version.json*", (r) => r.fulfill({ json: { id: "newer-build" } }));
     await page.getByRole("link", { name: "Games" }).click();
-    await expect(page.getByRole("status", { name: "Updating" })).toBeVisible();
-    await page.waitForEvent("load");
+    await reloaded;
+    expect(await page.evaluate(() => sessionStorage.getItem("e2e-covered")), "Updating covered the app before it reloaded").toBe("yes");
     await expect(page.getByText("A new version is ready")).toBeVisible();
     await page.unroute("**/version.json*");
     await page.evaluate((id) => sessionStorage.setItem("updating-to", id), real);
@@ -155,6 +176,37 @@ test.describe("updates", () => {
     await expect(tint).toHaveCount(0, { timeout: 20_000 });
   });
 
+  test("a game screen whose read failed once puts itself back", async ({ phones }) => {
+    test.setTimeout(60_000);
+    const [host, guest] = await Promise.all(
+      ["Shlok", "Chris"].map(async (name) => phones.open({ player: await createPlayer(name), push: "on" })),
+    );
+    const reads = new Set<number>();
+    let failures = 0;
+    await host.routeWebSocket(/.*/, (ws) => {
+      const server = ws.connectToServer();
+      ws.onMessage((m) => {
+        const sent = JSON.parse(String(m)) as { modifications?: { type: string; queryId: number; udfPath?: string }[] };
+        for (const q of sent.modifications ?? []) if (q.type === "Add" && q.udfPath === "uno:hand") reads.add(q.queryId);
+        server.send(m);
+      });
+      server.onMessage((m) => {
+        const got = JSON.parse(String(m)) as { modifications?: { type: string; queryId: number }[] };
+        const read = got.modifications?.find((q) => q.type === "QueryUpdated" && reads.has(q.queryId));
+        if (!read || failures > 0) return ws.send(m);
+        failures++;
+        const failed = { type: "QueryFailed", queryId: read.queryId, errorMessage: "Server Error", logLines: [], journal: null };
+        ws.send(JSON.stringify({ ...got, modifications: got.modifications?.map((q) => (q === read ? failed : q)) }));
+      });
+    });
+    await openLobby(host, "uno", "classic");
+    await fillLobby(host, [guest]);
+    await expect(host.getByRole("alert").getByText("This screen hit a bug")).toBeVisible();
+    await expect(host.getByRole("group", { name: "Your hand" })).toBeVisible();
+    await expect(host.getByText("hit a bug")).toHaveCount(0);
+    expect(failures).toBe(1);
+  });
+
   test("a notification tap on a socket that went quiet in the background shows the screen's frame, never a blank page", async ({
     phones,
   }) => {
@@ -226,6 +278,26 @@ test.describe("updates", () => {
 });
 
 test.describe("signed in", () => {
+  test("a link that can't be copied says so, without covering a button", async ({ phones }) => {
+    const page = await phones.open({ player: await createPlayer("Shlok"), push: "on" });
+    await page.goto("/chess");
+    await ready(page);
+    await page.getByRole("button", { name: "Share Chess" }).click();
+    const said = page.locator("[data-sonner-toast]");
+    await expect(said).toHaveText("Couldn't copy the link");
+    await holdsStill(page);
+    const covered = await said.evaluate((message) => {
+      const m = message.getBoundingClientRect();
+      return [...document.querySelectorAll("main button, main a[href]")]
+        .filter((el) => {
+          const r = el.getBoundingClientRect();
+          return r.left < m.right && r.right > m.left && r.top < m.bottom && r.bottom > m.top;
+        })
+        .map((el) => el.getAttribute("aria-label") ?? el.textContent);
+    });
+    expect(covered).toEqual([]);
+  });
+
   test("games stay locked until notifications are on, then unlock in one tap", async ({ phones }) => {
     const me = await createPlayer("Shlok");
     const page = await phones.open({ player: me });
@@ -233,15 +305,22 @@ test.describe("signed in", () => {
     await expect(page.getByRole("heading", { name: "Games", level: 1 })).toBeVisible();
     const cards = page.getByRole("article");
     await expect(cards.first()).toBeVisible();
-    const playable = (await cards.count()) - (await page.getByRole("button", { name: "Coming soon" }).count());
+    const playable = await cards.count();
     expect(playable).toBeGreaterThanOrEqual(5);
-    await expect(page.getByRole("button", { name: "Locked" })).toHaveCount(playable);
-    for (const b of await page.getByRole("button", { name: "Locked" }).all()) await expect(b).toBeDisabled();
+    await expect(cards.getByRole("img", { name: "Locked" })).toHaveCount(playable);
+    await expect(cards.getByRole("link")).toHaveCount(0);
+    await expect(cards.getByRole("button", { name: "Share Journey Across Mereddia" }), "a link can be shared before then").toBeVisible();
     await page.getByRole("button", { name: "Turn on notifications" }).click();
     await expect(page.getByRole("link", { name: /^Play / })).toHaveCount(playable);
     for (const name of ["Chess", "Scrabble", "Poker", "Golf", "Stonks"])
       await expect(page.getByRole("link", { name: `Play ${name}` })).toBeVisible();
     await expect(page.getByText("Turn on notifications to play")).toHaveCount(0);
+    const wip = page.getByRole("region", { name: "Work in progress" });
+    await expect(wip.getByRole("link")).toHaveCount(2);
+    for (const name of ["Cungeon Drawler", "Journey Across Mereddia"])
+      await expect(wip.getByRole("link", { name: `Play ${name}` })).toBeVisible();
+    await page.getByRole("button", { name: "Retired" }).click();
+    for (const name of ["Crunch", "PvP Wordle"]) await expect(page.getByRole("link", { name: `Past ${name} games` })).toBeVisible();
   });
 
   test("game cards play their art only once you scroll to them", async ({ phones }) => {
@@ -372,9 +451,51 @@ test.describe("signed in", () => {
     const chrisPage = await phones.open({ player: chris, push: "on" });
     await chrisPage.goto("/");
     await expect(page.getByLabel("1 online")).toBeVisible();
-    await expect(page.getByText("Chris is playing")).toHaveCount(0);
+    await expect(page.getByRole("img", { name: "Chris playing now" })).toHaveCount(0);
     await chrisPage.goto("/chess");
-    await expect(page.getByText("Chris is playing")).toBeVisible();
+    await expect(page.getByRole("img", { name: "Chris playing now" })).toBeVisible();
+  });
+
+  test("a bigger table's rematch: whoever's in can leave and come back, and the host can start without the rest", async ({ phones }) => {
+    test.setTimeout(60_000);
+    const [host, chris, sam] = await Promise.all(
+      ["Shlok", "Chris", "Sam"].map(async (name) => phones.open({ player: await createPlayer(name), push: "on" })),
+    );
+    await openLobby(host, "uno", "classic");
+    await fillLobby(host, [chris, sam]);
+    const played = matchIdOf(host);
+    for (const p of [chris, sam]) {
+      await expect(p.getByRole("group", { name: "Your hand" })).toBeVisible();
+      await resign(p);
+    }
+
+    await host.getByRole("button", { name: "Rematch" }).click();
+    await expect(host.getByText(/Rematch sent to (Chris and Sam|Sam and Chris)/)).toBeVisible();
+    await chris.getByRole("button", { name: "Accept rematch" }).click();
+    await expect(host.getByText("You're in. Waiting for Sam")).toBeVisible();
+    await chris.getByRole("button", { name: "Leave" }).click();
+    await expect(host.getByText("Rematch sent to Sam")).toBeVisible();
+    await expect(host.getByText("Chris passed on a rematch.")).toBeVisible();
+    await chris.getByRole("button", { name: "Rematch", exact: true }).click();
+    await expect(chris.getByText("You're in. Waiting for Sam")).toBeVisible();
+
+    await host.getByRole("button", { name: "Cancel" }).click();
+    await host.getByRole("alertdialog", { name: "Cancel the rematch?" }).getByRole("button", { name: "Keep it" }).click();
+
+    await host.goto("/");
+    const row = host.getByRole("region", { name: "Waiting" }).getByRole("link", { name: /Chris/ });
+    await expect(row).toContainText("Waiting");
+    await row.click();
+    await expect(host.getByRole("heading", { name: "2 in" })).toBeVisible();
+    await expect(host.getByRole("list", { name: "Seats" }), "no seat is offered to someone who can't take it").not.toContainText("Open");
+    await expect(host.getByRole("button", { name: "Share invite link" })).toHaveCount(0);
+
+    await host.goto(`/uno/${played}`);
+    await host.getByRole("button", { name: "Start with 2" }).click();
+    for (const p of [host, chris]) await expect.poll(() => matchIdOf(p)).not.toBe(played);
+    expect(matchIdOf(host)).toBe(matchIdOf(chris));
+    await expect(sam.getByRole("link", { name: "Watch the rematch" })).toBeVisible();
+    expect(matchIdOf(sam), "nobody's pulled into a game they're not in").toBe(played);
   });
 
   test("old links land on the right mode page", async ({ phones }) => {
@@ -382,10 +503,10 @@ test.describe("signed in", () => {
     const page = await phones.open({ player: me, push: "on" });
     await page.goto("/?new=four");
     await expect(page).toHaveURL(/\/chess\/mode\/four$/);
-    await expect(page.getByRole("heading", { name: "4-Player", level: 1 })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Chess 4-Player", level: 1 })).toBeVisible();
     await page.goto("/chess?mode=chess:realtime");
     await expect(page).toHaveURL(/\/chess\/mode\/realtime$/);
-    await expect(page.getByRole("heading", { name: "Real-time", level: 1 })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Chess Real-time", level: 1 })).toBeVisible();
   });
 
   test("a mistyped or cut-off game link says the game doesn't exist", async ({ phones }) => {
@@ -594,7 +715,6 @@ test.describe("signed in", () => {
     const page = await phones.open({ player: me, push: "on" });
     await page.goto(`/chess/${id}`);
     await ready(page);
-    await expect(onScreen(page).getByRole("button", { name: "Resign" })).toBeVisible();
     let checks = 0;
     await page.route("**/version.json*", (route) => {
       checks++;
@@ -645,17 +765,23 @@ test("the clipped-ring check catches a ring its scrolling or hidden parent cuts 
   await page.goto("/");
   await ready(page);
   await page.evaluate(() => {
-    const strip = (pad: string, label: string) => {
+    const strip = (pad: string, label: string, before = 0) => {
       const el = document.createElement("div");
       el.style.cssText = `display:flex;overflow-x:auto;padding:${pad};width:200px`;
       const pill = document.createElement("span");
       pill.setAttribute("aria-label", label);
-      pill.style.cssText = "display:block;width:80px;height:44px;flex-shrink:0;box-shadow:0 0 0 2px red";
+      pill.style.cssText = `display:block;width:80px;height:44px;flex-shrink:0;margin-left:${before}px;box-shadow:0 0 0 2px red`;
       el.append(pill);
       document.body.append(el);
+      return el;
     };
     strip("0 12px", "Cut pill");
     strip("4px 12px", "Roomy pill");
+    strip("0 12px", "Pill to scroll to", 400);
+    const wrapped = document.createElement("div");
+    wrapped.style.cssText = "overflow:hidden;width:224px";
+    document.body.append(wrapped);
+    wrapped.append(strip("4px 12px", "Pill half scrolled away", 170));
     const box = document.createElement("div");
     box.style.cssText = "overflow:hidden;width:60px;padding:4px";
     const wide = document.createElement("span");
@@ -663,9 +789,19 @@ test("the clipped-ring check catches a ring its scrolling or hidden parent cuts 
     wide.style.cssText = "display:block;width:120px;height:44px;box-shadow:0 0 0 2px red";
     box.append(wide);
     document.body.append(box);
+
+    const zoomed = document.createElement("div");
+    zoomed.style.cssText = "width:200px;height:100px;overflow:hidden;padding:4px;transform:scale(2);transform-origin:0 0";
+    zoomed.innerHTML = '<button style="display:block;width:180px;height:40px;box-shadow:0 0 0 2px red">Zoomed pill</button>';
+    const camera = document.createElement("div");
+    camera.style.cssText = "width:200px;height:100px;overflow:hidden";
+    camera.innerHTML =
+      '<div style="transform:translateX(-90px)"><button style="display:block;width:120px;height:44px;margin:4px;box-shadow:0 0 0 2px red">Panned half away</button></div>';
+    document.body.append(zoomed, camera);
   });
   const found = await clippedRings(page);
-  expect(found).toHaveLength(2);
+  expect(found).toHaveLength(3);
   expect(found[0]).toContain('"Cut pill" loses its top and bottom edge');
-  expect(found[1]).toContain('"Hidden pill" loses its right edge');
+  expect(found[1]).toContain('"Pill to scroll to" loses its top and bottom edge');
+  expect(found[2]).toContain('"Hidden pill" loses its right edge');
 });

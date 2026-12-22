@@ -14,6 +14,8 @@ import { Result } from "@/components/match";
 import { Button } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/sheet";
 import { Countdown } from "@/components/game/Countdown";
+import { InMenu } from "@/components/game/GameFrame";
+import { MenuSection } from "@/components/game/MenuParts";
 import { FloatButton, FloatPill, FloatingTopBar, FullscreenStage } from "@/components/game/floating";
 import { useTurnText } from "@/components/game/TurnText";
 import { ThinkingDots } from "@/presence";
@@ -381,6 +383,11 @@ function Finished({ match, st, meId }: { match: MatchView; st: GolfState; meId: 
   return (
     <div className="flex flex-col gap-6 pt-4">
       <Result match={match} meId={meId} />
+      <InMenu part="scores">
+        <MenuSection title="Scores">
+          <Scorecard match={match} st={st} meId={meId} />
+        </MenuSection>
+      </InMenu>
       <section aria-label="The card" className="flex flex-col gap-2">
         <h2 className="px-1 font-display text-heading">The card</h2>
         <Scorecard match={match} st={st} meId={meId} />

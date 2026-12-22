@@ -7,7 +7,8 @@ import type { MatchView } from "../../../convex/matches";
 import { settingsOf } from "../../../convex/modes";
 import { isOut, streetOf, type PokerState } from "../../../convex/poker/engine";
 import { AsyncButton } from "@/components/AsyncButton";
-import { ActionRail, DockNote, GameFrame } from "@/components/game/GameFrame";
+import { ActionRail, DockNote, GameFrame, InMenu } from "@/components/game/GameFrame";
+import { MenuResign } from "@/components/GameMenu";
 import { Button } from "@/components/ui/button";
 import { Result } from "@/components/match";
 import { sfx } from "@/sound";
@@ -15,6 +16,7 @@ import { BetDock, type Move } from "./BetDock";
 import { chips } from "./format";
 import { usePhoneLandscape } from "@/components/game/landscape";
 import { LastHand } from "./LastHand";
+import { PokerScores } from "./PokerScores";
 import { useShow } from "./show";
 import { Table } from "./Table";
 import { WaitDock } from "./WaitDock";
@@ -55,9 +57,11 @@ function PokerTable({ match, meId }: { match: MatchView; meId: Id<"users"> | und
     setPicked({ spot, cards: swap.includes(i) ? swap.filter((x) => x !== i) : [...swap, i] });
   };
 
+  const [seenMoves, setSeenMoves] = useState(match.moveCount);
+  if (!show.behind && seenMoves !== match.moveCount) setSeenMoves(match.moveCount);
   const send = useMutation(api.poker.move);
   const move = async (m: Move) => {
-    await send({ id: match._id, hand: state.hand, street: state.street, ...m });
+    await send({ id: match._id, hand: state.hand, street: state.street, moveCount: seenMoves, ...m });
   };
 
   const over = match.status === "finished" && !show.busy && !show.behind;
@@ -88,9 +92,10 @@ function PokerTable({ match, meId }: { match: MatchView; meId: Id<"users"> | und
     <WaitDock match={match} state={state} seat={mySeat} />
   );
 
+  const topLine = <TopLine match={match} state={state} meId={meId} nameOf={nameOf} />;
   return (
-    <GameFrame tight dock={dock} aside={landscape ? <TopLine match={match} state={state} /> : undefined}>
-      {!landscape && <TopLine match={match} state={state} />}
+    <GameFrame tight dock={dock} aside={landscape ? topLine : undefined}>
+      {!landscape && topLine}
       <Table
         match={match}
         show={show}
@@ -102,11 +107,36 @@ function PokerTable({ match, meId }: { match: MatchView; meId: Id<"users"> | und
         swap={swap}
         onPick={toggleSwap}
       />
+      <InMenu part="scores">
+        <PokerScores match={match} show={show} meId={meId} />
+      </InMenu>
+      {active && playing && !isOut(state, mySeat) && (
+        <InMenu part="footer">
+          <MenuResign
+            match={match}
+            detail={
+              match.players.length > 2
+                ? "You fold, your chips leave with you, and you place below everyone still playing."
+                : "You fold and your opponent gets the win."
+            }
+          />
+        </InMenu>
+      )}
     </GameFrame>
   );
 }
 
-function TopLine({ match, state }: { match: MatchView; state: PokerState }) {
+function TopLine({
+  match,
+  state,
+  meId,
+  nameOf,
+}: {
+  match: MatchView;
+  state: PokerState;
+  meId: Id<"users"> | undefined;
+  nameOf: (seat: number) => string;
+}) {
   const hands = settingsOf(match.mode, match.settings).hands;
   const [open, setOpen] = useState(false);
   const last = state.last;
@@ -124,7 +154,7 @@ function TopLine({ match, state }: { match: MatchView; state: PokerState }) {
           <Button variant="ghost" size="sm" className="-mr-2 gap-1 text-muted-foreground" onClick={() => setOpen(true)}>
             Last hand <CaretRightIcon weight="bold" />
           </Button>
-          <LastHand match={match} results={results} open={open} onClose={() => setOpen(false)} />
+          <LastHand match={match} results={results} meId={meId} nameOf={nameOf} open={open} onClose={() => setOpen(false)} />
         </>
       )}
     </div>

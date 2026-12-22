@@ -5,12 +5,12 @@ import {
   internalAction,
   internalMutation,
   internalQuery,
-  mutation,
   query,
   type ActionCtx,
   type MutationCtx,
   type QueryCtx,
 } from "./_generated/server";
+import { mutation } from "./lib/refusals";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { finish } from "./matches";
@@ -32,7 +32,7 @@ import {
 } from "./chess/realtime";
 import { COLORS4, SIZE as SIZE4, type Color4 } from "./chess/four/board";
 import { initialFour, move4, retire4, type FourState } from "./chess/four/classic";
-import { REVIEW_DEPTH, fensOf, terminalEval, type Eval } from "./chess/review";
+import { REVIEW_DEPTH, fensOf, terminalEval, withHistory, type Eval } from "./chess/review";
 import { evalFields } from "./chess/schema";
 import { STOCKFISH_WASM_SHA256, STOCKFISH_WASM_URL, sha256Base64, startEngine, type Engine } from "./chess/stockfish";
 import { openingOf } from "./chess/openings";
@@ -119,7 +119,10 @@ export const move = mutation({
   handler: async (ctx, { id, from, to, promotion }) => {
     const { userId, match, color } = await seated(ctx, id, { game: "chess", modes: ["chess:classic"] });
     const state = match.state as ClassicState;
-    const chess = new Chess(state.fen);
+    const chess = withHistory(
+      state.fen,
+      state.moves.map((m) => m.lan),
+    );
     if (chess.turn() !== color) throw new Error("It's not your move.");
     let played;
     try {

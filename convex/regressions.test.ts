@@ -1,7 +1,9 @@
+import { ConvexError, convexToJson } from "convex/values";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { gameOf, matchPath, reasonOf, type ModeKey } from "./modes";
+import { refusing } from "./lib/refusals";
 import { setup, signedIn } from "./test.setup";
 import type { PokerState } from "./poker/engine";
 import type { FourState } from "./chess";
@@ -50,6 +52,14 @@ test("a live Scrabble game on my turn shows once on Home, under live", async () 
   expect(inbox.myTurn).toEqual([]);
 });
 
+test("a refused move carries its reason where production can't hide it", async () => {
+  const t = setup();
+  const { id, seats } = await game(t, "uno:classic", 2);
+  await expect(seats[0].as.mutation(api.matches.offerDraw, { id }), "production only sends ConvexError data").rejects.toMatchObject({
+    data: "There are no draws in this game.",
+  });
+});
+
 describe("draws", () => {
   test("only modes that allow them take a draw offer", async () => {
     const t = setup();
@@ -65,6 +75,22 @@ describe("draws", () => {
     const { id, seats } = await game(t, "chess:realtime", 2);
     await seats[0].as.mutation(api.matches.offerDraw, { id });
     await seats[1].as.mutation(api.matches.offerDraw, { id });
+    expect((await get(t, id))!).toMatchObject({ status: "finished", result: { draw: true, reason: "agreement" } });
+  });
+
+  test("accepting an offer that's gone is refused instead of offering one back", async () => {
+    const t = setup();
+    const { id, seats, match } = await game(t, "chess:classic", 2);
+    const white = seats.find((s) => s.userId === match.turn)!;
+    const black = seats.find((s) => s !== white)!;
+    await white.as.mutation(api.matches.offerDraw, { id });
+    await white.as.mutation(api.chess.move, { id, from: "e2", to: "e4" });
+    await expect(black.as.mutation(api.matches.offerDraw, { id, accept: true })).rejects.toMatchObject({
+      data: "That draw offer is gone.",
+    });
+    expect((await get(t, id))!.drawOffer).toBeUndefined();
+    await white.as.mutation(api.matches.offerDraw, { id });
+    await black.as.mutation(api.matches.offerDraw, { id, accept: true });
     expect((await get(t, id))!).toMatchObject({ status: "finished", result: { draw: true, reason: "agreement" } });
   });
 });
@@ -211,11 +237,15 @@ describe("per-game tables", () => {
 
 test("one game's secret query never hands back my secret from another game", async () => {
   const t = setup();
-  const { id, seats } = await game(t, "wordle:classic", 2);
-  await seats[0].as.mutation(api.wordle.guess, { id, word: "pious", round: 0, row: 0 });
-  expect(await seats[0].as.query(api.poker.cards, { id })).toBeNull();
-  expect(await seats[0].as.query(api.hexhaven.cards, { id })).toBeNull();
-  expect(await seats[0].as.query(api.scrabble.rack, { id })).toBeNull();
+  vi.stubEnv("ALLOW_TEST_HELPERS", "1");
+  const [host, guest] = await crew(t, 2);
+  const id = await t.mutation(internal.testing.openLobbyAs, { userId: host.userId, mode: "wordle:classic" });
+  await guest.as.mutation(api.matches.join, { id });
+  await host.as.mutation(api.matches.startGame, { id });
+  await host.as.mutation(api.wordle.guess, { id, word: "pious", round: 0, row: 0 });
+  expect(await host.as.query(api.poker.cards, { id })).toBeNull();
+  expect(await host.as.query(api.hexhaven.cards, { id })).toBeNull();
+  expect(await host.as.query(api.scrabble.rack, { id })).toBeNull();
 });
 
 test("a mistyped or foreign game link reads as no game instead of throwing", async () => {
@@ -244,4 +274,15 @@ test("leaving a lobby that just started says so, so the guest stays in the game"
   const guest = seats.find((s) => s.userId !== match.createdBy)!;
   expect(await guest.as.mutation(api.matches.leave, { id })).toBe(false);
   expect((await get(t, id))!.players.some((p) => p.userId === guest.userId)).toBe(true);
+});
+
+test("a refusal reaches the phone in words, and an error quoting what it was writing doesn't", async () => {
+  const refusal = refusing(() => {
+    throw new Error("It's not your turn.");
+  });
+  await expect(refusal()).rejects.toEqual(new ConvexError("It's not your turn."));
+  const quoting = refusing(() => convexToJson({ hand: ["As", undefined as unknown as string] }));
+  const err = await quoting().catch((e: unknown) => e);
+  expect(String(err), "Convex quotes the whole row").toContain("As");
+  expect(err).not.toBeInstanceOf(ConvexError);
 });

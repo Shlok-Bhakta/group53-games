@@ -3,7 +3,7 @@ import type { MutationCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { internal } from "../_generated/api";
 import { REMINDER_MS } from "../modes";
-import { notifyMatch } from "../notify";
+import { notifyLobby, notifyMatch } from "../notify";
 
 export async function scheduleReminder(ctx: MutationCtx, matchId: Id<"matches">, moveCount: number, strikes = 0) {
   await ctx.scheduler.runAfter(REMINDER_MS, internal.matches.remind, { id: matchId, moveCount, strikes });
@@ -41,9 +41,8 @@ export async function startPushes(
   match: Doc<"matches">,
   push: (player: Doc<"matches">["players"][number]) => { title: string; body: string } | null,
 ) {
-  if (match.rematchOf) return;
   for (const p of match.players) {
     const m = push(p);
-    if (m) await notifyMatch(ctx, p.userId, match, m);
+    if (m) await notifyLobby(ctx, p.userId, match, m);
   }
 }

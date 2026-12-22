@@ -84,7 +84,13 @@ export function Home() {
                   meId={meId}
                   status={
                     m.status === "waiting" ? (
-                      <Chip tone="quiet">{m.players.length > 1 || m.invited.length === 0 ? "Open" : "Sent"}</Chip>
+                      <Chip tone="quiet">
+                        {m.players.length === 1 && m.invited.length > 0
+                          ? "Sent"
+                          : m.openSeats || m.invited.length === 0
+                            ? "Open"
+                            : "Waiting"}
+                      </Chip>
                     ) : (
                       <TurnChip match={m} meId={meId} />
                     )

@@ -4,13 +4,15 @@ import { useEffect, useState } from "react";
 import { Navigate, useNavigate, useParams } from "react-router";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
-import { MODES, gameOf, matchPath, settingsOf, type ModeKey } from "../../convex/modes";
+import { gameOf, matchPath, settingsOf, type ModeKey } from "../../convex/modes";
 import { NavBar, useGoBack } from "@/components/AppHeader";
 import { GameChrome } from "@/components/game/GameFrame";
 import { CrashBoundary } from "@/components/CrashBoundary";
 import { Skeleton } from "@/components/ui/skeleton";
 import { GameMenu, MenuButton } from "@/components/GameMenu";
 import { Lobby } from "@/components/match";
+import { useMenuSlots } from "@/components/game/menuSlots";
+import { fullModeLabel } from "@/components/parts";
 import type { GameUI } from "@/games";
 
 export function MatchScreen({ game }: { game: GameUI }) {
@@ -19,7 +21,7 @@ export function MatchScreen({ game }: { game: GameUI }) {
   const me = useQuery(api.users.me);
   const navigate = useNavigate();
   const [menu, setMenu] = useState(false);
-  const [menuSlot, setMenuSlot] = useState<HTMLElement | null>(null);
+  const [menuSlots, menuRefs] = useMenuSlots();
   const goBack = useGoBack("/");
   useHoldUpdates(true);
   const sawEnd = useMutation(api.matches.sawEnd);
@@ -50,7 +52,7 @@ export function MatchScreen({ game }: { game: GameUI }) {
   }
   if (gameOf(match.mode) !== game.key) return <Navigate to={matchPath(match)} replace />;
 
-  const mode = MODES[match.mode as ModeKey];
+  const title = fullModeLabel(match.mode);
   const Game = game.Game;
   if (match.status !== "waiting" && match.status !== "cancelled" && game.fullscreen?.(match))
     return (
@@ -62,7 +64,7 @@ export function MatchScreen({ game }: { game: GameUI }) {
   return (
     <div className="group/match flex min-h-[calc(100svh-var(--safe-bottom)-16px)] flex-col">
       <NavBar
-        title={mode.name}
+        title={title}
         back="/"
         action={<MenuButton onClick={() => setMenu(true)} />}
         className="phone-landscape:group-has-[[data-game-frame]]/match:hidden"
@@ -71,14 +73,13 @@ export function MatchScreen({ game }: { game: GameUI }) {
         open={menu}
         onOpenChange={setMenu}
         match={match}
-        title={mode.name}
         rules={game.rules(match.mode as ModeKey, settingsOf(match.mode, match.settings))}
-        slot={setMenuSlot}
+        slots={menuRefs}
       />
       {match.status === "waiting" || match.status === "cancelled" ? (
         <Lobby match={match} meId={me?._id} onLeave={() => navigate("/", { replace: true })} setup={game.setup} />
       ) : (
-        <GameChrome title={mode.name} onBack={goBack} onMenu={() => setMenu(true)} menuSlot={menuSlot}>
+        <GameChrome title={title} onBack={goBack} onMenu={() => setMenu(true)} menuSlots={menuSlots}>
           <CrashBoundary title="This screen hit a bug">
             <Game match={match} meId={me?._id} />
           </CrashBoundary>

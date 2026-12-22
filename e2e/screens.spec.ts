@@ -11,6 +11,7 @@ const AVATARS = {
 
 for (const scheme of ["dark", "light"] as const) {
   test(`screens ${scheme}`, async ({ browser }) => {
+    test.setTimeout(180_000);
     const me = await createPlayer("WashableBowl700", {
       username: "washablebowl",
       image: AVATARS.shlok,

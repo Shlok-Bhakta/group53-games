@@ -14,9 +14,9 @@ import { Sheet } from "@/components/ui/sheet";
 import { GameFrame, InMenu } from "@/components/game/GameFrame";
 import { CopyPgn, PgnMenu } from "./pgn";
 import { ConfirmMove, draftTargets, realSquare, useMoveDraft, useSendMove, type Dock } from "./dock";
-import { BackToNow, MoveChip, MoveLine, useHistory, type History } from "./history";
+import { BackToNow, LookingAt, MoveChip, MoveLine, useHistory, type History } from "./history";
 import { BesideTheBoard, usePhoneLandscape } from "./landscape";
-import { capturesAt, latestEval, type Verdict } from "../../../convex/chess/review";
+import { capturesAt, latestEval, replay, type Verdict } from "../../../convex/chess/review";
 import {
   BestMoveArrow,
   ClassicSide,
@@ -24,6 +24,7 @@ import {
   ReviewButton,
   ReviewDock,
   SquareVerdict,
+  VERDICT_MARK,
   VerdictMark,
   useReview,
   useWatchEvals,
@@ -116,7 +117,8 @@ export function ClassicGame({
   const chessReview = useReview(match);
   const watchEvals = useWatchEvals(match, meId);
   const [reviewing, setReviewing] = useState<string | null>(null);
-  const inReview = reviewing === match._id && match.status === "finished";
+  const finished = match.status === "finished";
+  const inReview = reviewing === match._id && finished;
   const captured = useMemo(() => capturesAt(lans, history.at), [lans, history.at]);
   const verdicts = useMemo(() => new Map(chessReview?.review.moves.map((m) => [m.ply, m.verdict])), [chessReview]);
   const side = useMemo(
@@ -127,12 +129,7 @@ export function ClassicGame({
     [captured, chessReview],
   );
   const reviewed = inReview ? chessReview?.review.moves.find((m) => m.ply === history.at - 1) : undefined;
-  const past = useMemo(() => {
-    if (history.live) return null;
-    const c = new Chess();
-    for (const m of state.moves.slice(0, history.at)) c.move({ from: m.lan.slice(0, 2), to: m.lan.slice(2, 4), promotion: m.lan[4] });
-    return c;
-  }, [history.live, history.at, state.moves]);
+  const past = useMemo(() => (history.live ? null : replay(lans.slice(0, history.at))), [history.live, history.at, lans]);
   const shown = preview && !past ? draft : null;
   const display = past ?? preview?.chess ?? chess;
   const board = useMemo(() => display.board(), [display]);
@@ -182,14 +179,23 @@ export function ClassicGame({
     send(san, () => move({ id: match._id, from: squareName(d.from), to: squareName(d.to), promotion: d.promotion }));
   const moveList = <MoveList moves={sans} history={history} verdicts={verdicts} />;
   const finishedDock =
-    match.status === "finished" && state.moves.length > 0 ? (
+    finished && state.moves.length > 0 ? (
       <>
-        {inReview && <ReviewDock chess={chessReview} match={match} sans={sans} history={history} onClose={() => setReviewing(null)} />}
+        {inReview && (
+          <ReviewDock
+            chess={chessReview}
+            match={match}
+            sans={sans}
+            history={history}
+            askedForRematch={!!me && match.rematch?.status === "pending" && match.rematch.waitingOn.includes(me.userId)}
+            onClose={() => setReviewing(null)}
+          />
+        )}
         <div hidden={inReview}>
           {dock()}
-          <div className="mt-2.5 grid grid-cols-[1fr_auto] gap-2.5">
+          <div className="mt-2.5 grid grid-cols-[1fr_auto] gap-2.5 phone-landscape:grid-cols-1">
             <ReviewButton onOpen={() => setReviewing(match._id)} />
-            <CopyPgn match={match} review={chessReview} />
+            <CopyPgn match={match} review={chessReview} className="phone-landscape:hidden" />
           </div>
         </div>
       </>
@@ -218,65 +224,68 @@ export function ClassicGame({
   );
 
   return (
-    <ClassicSide value={side}>
-      <GameFrame
-        dock={
-          finishedDock ??
-          dock(
-            sending ? (
-              <ConfirmMove move={sending} busy />
-            ) : shown && preview ? (
-              <ConfirmMove
-                move={preview.move.san}
-                onCancel={() => setDraft(null)}
-                onConfirm={() => void confirm(shown, preview.move.san)}
-              />
-            ) : undefined,
-          )
-        }
-        aside={
-          landscape && (
-            <BesideTheBoard>
-              {above}
-              {moveList}
-              {below}
-            </BesideTheBoard>
-          )
-        }
-      >
-        {!landscape && above}
-        {barEvals ? (
-          <div className="flex w-full gap-1.5 phone-landscape:justify-center">
-            <EvalBar value={latestEval(barEvals, history.at)} flipped={myColor === "b"} />
-            <div className="relative min-w-0 flex-1 phone-landscape:flex-none phone-landscape:square-fit">{boardBlock}</div>
-          </div>
-        ) : (
-          <div className="relative phone-landscape:square-fit">{boardBlock}</div>
-        )}
-        {!landscape && below}
-        {!landscape && moveList}
-        <Sheet open={!!draft?.choosing && myTurn} onClose={() => setDraft(null)} title="Promote to">
-          <div className="grid grid-cols-4 gap-3">
-            {(["q", "r", "b", "n"] as const).map((p) => (
-              <Button
-                key={p}
-                variant="card"
-                aria-label={{ q: "Queen", r: "Rook", b: "Bishop", n: "Knight" }[p]}
-                onClick={() => draft && setDraft({ from: draft.from, to: draft.to, promotion: p })}
-                className="aspect-square h-auto rounded-lg p-0"
-              >
-                <img src={`/pieces/${myColor}${p.toUpperCase()}.svg`} alt="" className="size-4/5" />
-              </Button>
-            ))}
-          </div>
-        </Sheet>
-        {match.status === "finished" && (
-          <InMenu>
-            <PgnMenu match={match} review={chessReview} />
-          </InMenu>
-        )}
-      </GameFrame>
-    </ClassicSide>
+    <LookingAt value={history}>
+      <ClassicSide value={side}>
+        <GameFrame
+          dock={
+            finishedDock ??
+            dock(
+              sending ? (
+                <ConfirmMove move={sending} busy />
+              ) : shown && preview ? (
+                <ConfirmMove
+                  move={preview.move.san}
+                  onCancel={() => setDraft(null)}
+                  onConfirm={() => void confirm(shown, preview.move.san)}
+                />
+              ) : undefined,
+            )
+          }
+          aside={
+            landscape && (
+              <BesideTheBoard finished={finished}>
+                {finished && moveList}
+                {!inReview && above}
+                {!finished && moveList}
+                {!inReview && below}
+              </BesideTheBoard>
+            )
+          }
+        >
+          {!landscape && above}
+          {barEvals ? (
+            <div className="flex w-full gap-1.5 phone-landscape:justify-center">
+              <EvalBar value={latestEval(barEvals, history.at)} flipped={myColor === "b"} />
+              <div className="relative min-w-0 flex-1 phone-landscape:flex-none phone-landscape:square-fit">{boardBlock}</div>
+            </div>
+          ) : (
+            <div className="relative phone-landscape:square-fit">{boardBlock}</div>
+          )}
+          {!landscape && below}
+          {!landscape && moveList}
+          <Sheet open={!!draft?.choosing && myTurn} onClose={() => setDraft(null)} title="Promote to">
+            <div className="grid grid-cols-4 gap-3">
+              {(["q", "r", "b", "n"] as const).map((p) => (
+                <Button
+                  key={p}
+                  variant="card"
+                  aria-label={{ q: "Queen", r: "Rook", b: "Bishop", n: "Knight" }[p]}
+                  onClick={() => draft && setDraft({ from: draft.from, to: draft.to, promotion: p })}
+                  className="aspect-square h-auto rounded-lg p-0"
+                >
+                  <img src={`/pieces/${myColor}${p.toUpperCase()}.svg`} alt="" className="size-4/5" />
+                </Button>
+              ))}
+            </div>
+          </Sheet>
+          {finished && (
+            <InMenu>
+              <PgnMenu match={match} review={chessReview} />
+            </InMenu>
+          )}
+        </GameFrame>
+      </ClassicSide>
+    </LookingAt>
   );
 }
 
@@ -288,7 +297,7 @@ function kingSquare(chess: Chess, color: "w" | "b"): Sq | null {
 function MoveList({ moves, history, verdicts }: { moves: string[]; history: History; verdicts: Map<number, Verdict> }) {
   const pairs = Array.from({ length: Math.ceil(moves.length / 2) }, (_, i) => [moves[2 * i], moves[2 * i + 1]] as const);
   return (
-    <MoveLine history={history} empty="No moves yet. White starts.">
+    <MoveLine history={history} marks={[...verdicts.values()].filter((v) => VERDICT_MARK[v]).length} empty="No moves yet. White starts.">
       {pairs.map(([w, b], i) => (
         <span key={i} className="flex h-full shrink-0 items-center gap-1.5">
           <span className="text-muted-foreground">{i + 1}.</span>

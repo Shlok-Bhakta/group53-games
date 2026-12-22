@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { useQuery } from "convex/react";
 import { ArrowSquareOutIcon, ClockCounterClockwiseIcon, CrownSimpleIcon } from "@phosphor-icons/react";
@@ -9,9 +10,14 @@ import { NavBar } from "@/components/AppHeader";
 import { Group, Section } from "@/components/parts";
 import { ListRow } from "@/components/ListRow";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
+import { MenuButton, SideMenu } from "@/components/GameMenu";
+import { MenuSection } from "@/components/game/MenuParts";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { plural } from "@/lib/text";
+import { cn } from "@/lib/utils";
 import { PasteButton } from "./Paste";
+import { DAILY_RULES } from "./rules";
 import { Standings, useFaces } from "./Standings";
 import { useToday } from "./today";
 
@@ -37,12 +43,46 @@ function PlayLink({ game }: { game: DailyGame }) {
   );
 }
 
+function PlayRow({ game, result, history }: { game: DailyGame; result?: string; history?: boolean }) {
+  return (
+    <div className="flex items-center">
+      <Button variant="row" size="row" className="min-h-14 min-w-0 flex-1" asChild>
+        <a href={game.url} target="_blank" rel="noreferrer" aria-label={`Play ${game.name}`}>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate font-semibold">{game.name}</span>
+            <span className="block truncate text-footnote text-muted-foreground">{game.blurb}</span>
+          </span>
+          {result && <span className="font-display text-body tabular-nums">{result}</span>}
+          <ArrowSquareOutIcon weight="bold" className="size-4 text-muted-foreground" />
+        </a>
+      </Button>
+      {history && (
+        <Button size="icon" variant="ghost" className="mr-2" asChild>
+          <Link to={dailyPath(game.key)} aria-label={`${game.name} history`}>
+            <ClockCounterClockwiseIcon weight="bold" />
+          </Link>
+        </Button>
+      )}
+    </div>
+  );
+}
+
 type BoardRow = { userId: string; crowns: number; played: number; streak: number };
 
-function Board({ label, rows, meId }: { label: string; rows: BoardRow[]; meId: Id<"users"> | undefined }) {
+function Board({
+  label,
+  rows,
+  meId,
+  surface = "bg-card",
+}: {
+  label: string;
+  rows: BoardRow[];
+  meId: Id<"users"> | undefined;
+  surface?: "bg-card" | "bg-muted/50";
+}) {
   const faces = useFaces();
   return (
-    <ol data-slot="card" aria-label={label} className="divide-y divide-border overflow-hidden rounded-lg bg-card">
+    <ol data-slot="card" aria-label={label} className={cn("divide-y divide-border overflow-hidden rounded-lg", surface)}>
       {rows.map((r) => {
         const face = faces.get(r.userId);
         const detail = [`${r.played} played`, r.streak > 1 ? `${r.streak}-day streak` : null].filter(Boolean).join(", ");
@@ -54,7 +94,7 @@ function Board({ label, rows, meId }: { label: string; rows: BoardRow[]; meId: I
               title={r.userId === meId ? "You" : (face?.name ?? "Player")}
               detail={detail}
               trailing={
-                <span className="flex items-center gap-1.5 font-display text-heading tabular-nums" aria-label={`${r.crowns} crowns`}>
+                <span className="flex items-center gap-1.5 font-display text-heading tabular-nums" aria-label={plural(r.crowns, "crown")}>
                   <CrownSimpleIcon weight="fill" className="size-5 text-[var(--tile-yellow)]" />
                   {r.crowns}
                 </span>
@@ -68,6 +108,7 @@ function Board({ label, rows, meId }: { label: string; rows: BoardRow[]; meId: I
 }
 
 export function Daily() {
+  const [menu, setMenu] = useState(false);
   const day = useToday();
   const meId = useMe();
   const rounds = useQuery(api.daily.today, { day });
@@ -78,7 +119,22 @@ export function Daily() {
   return (
     <div className="flex flex-col gap-7">
       <div className="flex flex-col gap-3">
-        <NavBar title="Dailies" />
+        <NavBar title="Dailies" action={<MenuButton onClick={() => setMenu(true)} />} />
+        <SideMenu
+          open={menu}
+          onOpenChange={setMenu}
+          title="Dailies"
+          scores={
+            week &&
+            week.length > 0 && (
+              <MenuSection title="This week">
+                <Board label="Scores" rows={week} meId={meId} surface="bg-muted/50" />
+              </MenuSection>
+            )
+          }
+          rules={DAILY_RULES}
+          share={{ path: "/daily", text: "Dailies on Group 53:" }}
+        />
         <PasteButton />
       </div>
       {rounds === undefined && <Skeleton className="h-40 rounded-lg" />}
@@ -107,22 +163,7 @@ export function Daily() {
       )}
       <Section title="Play">
         {DAILY_GAMES.map((g) => (
-          <ListRow
-            key={g.key}
-            title={g.name}
-            detail={g.blurb}
-            trailing={
-              <span className="-mr-2 flex items-center">
-                {mine.has(g.key) && <span className="pr-1 font-display text-body tabular-nums">{mine.get(g.key)}</span>}
-                <Button size="icon" variant="ghost" asChild>
-                  <Link to={dailyPath(g.key)} aria-label={`${g.name} history`}>
-                    <ClockCounterClockwiseIcon weight="bold" />
-                  </Link>
-                </Button>
-                <PlayLink game={g} />
-              </span>
-            }
-          />
+          <PlayRow key={g.key} game={g} result={mine.get(g.key)} history />
         ))}
       </Section>
     </div>
@@ -165,7 +206,7 @@ export function DailyHistory() {
       ))}
       {history && history.days.length === 0 && (
         <Group>
-          <ListRow title={game.name} detail={game.blurb} trailing={<PlayLink game={game} />} />
+          <PlayRow game={game} />
         </Group>
       )}
     </div>

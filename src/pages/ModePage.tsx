@@ -5,7 +5,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { ArchiveIcon, CaretRightIcon, CheckIcon, MagnifyingGlassIcon, SpinnerGapIcon, SwordIcon } from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
-import { MODES, flexibleSeats, isRetired, matchPath, modeBySlug, type ModeKey, type Settings } from "../../convex/modes";
+import { MODES, flexibleSeats, isRetired, matchPath, modeBySlug, modePath, modesOf, type ModeKey, type Settings } from "../../convex/modes";
 import { NavBar } from "@/components/AppHeader";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -14,7 +14,8 @@ import { ListRow } from "@/components/ListRow";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { Rules } from "@/components/Rules";
 import { SettingsSection, useModeSettings } from "@/components/SettingsPicker";
-import { Chip, Group, Leaderboard, MatchRow, ResultChip, Section, TurnChip } from "@/components/parts";
+import { Chip, Group, Leaderboard, MatchRow, ResultChip, Section, TurnChip, fullModeLabel } from "@/components/parts";
+import { ShareButton } from "@/components/ShareButton";
 import type { GameUI } from "@/games";
 import type { MatchView } from "../../convex/matches";
 import { OnlineDot, usePresence } from "@/presence";
@@ -22,7 +23,8 @@ import { cn } from "@/lib/utils";
 
 export function ModePage({ game }: { game: GameUI }) {
   const { slug } = useParams<{ slug: string }>();
-  const mode = modeBySlug(game.key, slug ?? "");
+  const modes = modesOf(game.key);
+  const mode = slug === undefined && modes.length === 1 ? modes[0] : modeBySlug(game.key, slug ?? "");
   if (!mode) return <Navigate to={game.path} replace />;
   return <ModeScreen key={mode} game={game} mode={mode} />;
 }
@@ -34,15 +36,30 @@ function ModeScreen({ game, mode }: { game: GameUI; mode: ModeKey }) {
   const queue = useMutation(api.matches.queue);
   const navigate = useNavigate();
   const [settings, setSettings] = useModeSettings(mode);
-  const info = MODES[mode];
+  const title = fullModeLabel(mode);
   const flexible = flexibleSeats(mode);
   const waiting = lobby?.waiting ?? [];
-  const openLobby = waiting.find((m) => m.invited.length === 0 || m.openSeats);
+  const openLobby = waiting.find((m) => !m.rematchOf && (m.invited.length === 0 || m.openSeats));
   const retired = isRetired(game.key);
+  const queueJoins = !!lobby?.open.some((m) => !m.rematchOf);
+  const joining = queueJoins && !openLobby;
+  const settingsSection = (
+    <SettingsSection
+      mode={mode}
+      value={settings}
+      onChange={setSettings}
+      defaultOpen={new URLSearchParams(location.search).has("settings")}
+      preview={game.setup?.({ mode, settings, onChange: setSettings })}
+    />
+  );
 
   return (
     <div className="flex flex-col gap-7">
-      <NavBar title={info.name} back={game.path} />
+      <NavBar
+        title={title}
+        back={modesOf(game.key).length === 1 ? "/games" : game.path}
+        action={<ShareButton path={modePath(mode)} name={title} />}
+      />
 
       {lobby === undefined || lobby === null ? (
         <Skeleton className="h-14 rounded-lg" />
@@ -66,24 +83,14 @@ function ModeScreen({ game, mode }: { game: GameUI; mode: ModeKey }) {
                   icon={<MagnifyingGlassIcon weight="bold" />}
                   onClick={() => queue({ mode, settings }).then((id) => navigate(matchPath({ _id: id, mode })))}
                 >
-                  {lobby.open.length ? "Join a game" : flexible ? "Open a game" : "Find a game"}
+                  {queueJoins ? "Join a game" : flexible ? "Open a game" : "Find a game"}
                 </AsyncButton>
               )}
-              <SettingsSection
-                mode={mode}
-                value={settings}
-                onChange={setSettings}
-                defaultOpen={new URLSearchParams(location.search).has("settings")}
-                preview={game.setup?.({ mode, settings, onChange: setSettings })}
-              />
+              {!joining && settingsSection}
             </>
           )}
         </div>
       )}
-
-      {!retired && <Challenge mode={mode} meId={me?._id} settings={settings} sent={waiting} />}
-
-      {ratings && <Rules rules={game.rules(mode, settings)} defaultOpen={!ratings[mode]?.games} />}
 
       {lobby && lobby.open.length > 0 && (
         <Section title="Open seats">
@@ -99,6 +106,11 @@ function ModeScreen({ game, mode }: { game: GameUI; mode: ModeKey }) {
           ))}
         </Section>
       )}
+      {!retired && <Challenge mode={mode} meId={me?._id} settings={settings} sent={waiting} />}
+      {!retired && joining && <div>{settingsSection}</div>}
+
+      {ratings && <Rules rules={game.rules(mode, settings)} defaultOpen={!retired && !ratings[mode]?.games} />}
+
       {lobby && lobby.live.length > 0 && (
         <Section title="Happening now">
           {lobby.live.map((m) => (
@@ -113,7 +125,7 @@ function ModeScreen({ game, mode }: { game: GameUI; mode: ModeKey }) {
 
       {lobby && lobby.recent.length > 0 && (
         <Section title="Recent games">
-          {lobby.recent.slice(0, 5).map((m) => (
+          {lobby.recent.map((m) => (
             <MatchRow key={m._id} match={m} meId={me?._id} vs status={<ResultChip match={m} meId={me?._id} />} />
           ))}
         </Section>
@@ -130,7 +142,7 @@ function WaitingCard({ match, meId }: { match: MatchView; meId?: Id<"users"> }) 
     : seats > 2
       ? `${match.players.length} of ${seats} in`
       : challenged.length
-        ? `Challenge sent to ${challenged.join(", ")}`
+        ? `${match.rematchOf ? "Rematch" : "Challenge"} sent to ${challenged.join(", ")}`
         : "Looking for an opponent";
   return (
     <Link
@@ -177,7 +189,7 @@ function Challenge({ mode, meId, settings, sent }: { mode: ModeKey; meId?: Id<"u
     setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length < max ? [...p, id] : p));
   };
   const free = max - picked.length;
-  const challenged = (id: Id<"users">) => !multi && sent.some((g) => g.createdBy === meId && g.invited.includes(id));
+  const challenged = (id: Id<"users">) => !multi && sent.some((g) => !g.rematchOf && g.createdBy === meId && g.invited.includes(id));
 
   return (
     <Section title="Challenge" bare>

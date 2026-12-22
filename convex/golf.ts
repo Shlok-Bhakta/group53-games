@@ -1,7 +1,8 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { requireUser, seatOf, SEAT_COLORS } from "./lib/seats";
 import { v } from "convex/values";
-import { internalAction, internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { internalAction, internalMutation, internalQuery, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { mutation } from "./lib/refusals";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { courseOf, holeOf, worldOf } from "./golf/holes";
@@ -43,6 +44,8 @@ export const MAX_LAG = TPS * 2;
 export const SLACK = TPS / 4;
 const TICK_MS = 1000;
 const SNAPSHOT_EVERY = 4 * TPS;
+const STALE_TICKS = SNAPSHOT_EVERY + MAX_LAG + 10 * TPS;
+const WATCH_MS = 20_000;
 const settledAt = (serverTick: number) => serverTick - MAX_LAG - 2;
 
 export const tickAt = (world: Doc<"golfWorlds">, now: number) => Math.floor(((now - world.startAt) * TPS) / 1000);
@@ -88,9 +91,26 @@ const tickMs = (w: Doc<"golfWorlds">) => (w.matchId ? TICK_MS / 2 : TICK_MS);
 
 async function wake(ctx: MutationCtx, world: Doc<"golfWorlds">) {
   if (world.awake) return;
-  await ctx.db.patch(world._id, { awake: true });
+  const wokeAt = Date.now();
+  await ctx.db.patch(world._id, { awake: true, wokeAt });
   await ctx.scheduler.runAfter(tickMs(world), internal.golf.tick, { worldId: world._id });
+  await ctx.scheduler.runAfter(WATCH_MS, internal.golf.watch, { worldId: world._id, wokeAt });
 }
+
+async function restartIfStalled(ctx: MutationCtx, w: Doc<"golfWorlds">) {
+  const snap = await snapshotOf(ctx, w._id);
+  if (!snap || tickAt(w, Date.now()) - snap.tick > STALE_TICKS) await ctx.scheduler.runAfter(0, internal.golf.tick, { worldId: w._id });
+}
+
+export const watch = internalMutation({
+  args: { worldId: v.id("golfWorlds"), wokeAt: v.number() },
+  handler: async (ctx, { worldId, wokeAt }) => {
+    const w = await ctx.db.get(worldId);
+    if (!w?.awake || w.wokeAt !== wokeAt) return;
+    await restartIfStalled(ctx, w);
+    await ctx.scheduler.runAfter(WATCH_MS, internal.golf.watch, { worldId, wokeAt });
+  },
+});
 
 async function courseFor(ctx: QueryCtx, w: Doc<"golfWorlds">): Promise<Course | null> {
   if (!w.matchId) return courseOf(w.key);
@@ -631,10 +651,7 @@ export const here = mutation({
     const seat = seatOf(match, userId);
     if (seat >= 0 && st.idle[seat] > 0) await ctx.db.patch(id, { state: { ...st, idle: st.idle.map((n, k) => (k === seat ? 0 : n)) } });
     const w = st.worldId ? await ctx.db.get(st.worldId as Id<"golfWorlds">) : null;
-    if (w?.awake) {
-      const snap = await snapshotOf(ctx, w._id);
-      if (!snap || tickAt(w, Date.now()) - snap.tick > STALE_TICKS) await ctx.scheduler.runAfter(0, internal.golf.tick, { worldId: w._id });
-    }
+    if (w?.awake) await restartIfStalled(ctx, w);
     const built = st.holes.filter(Boolean).length;
     const stalled = built < st.total && Date.now() - (st.builtAt ?? match.startedAt ?? 0) > BUILD_STALL_MS;
     if (stalled) {
@@ -644,7 +661,6 @@ export const here = mutation({
   },
 });
 const BUILD_STALL_MS = 90_000;
-const STALE_TICKS = SNAPSHOT_EVERY + MAX_LAG + 10 * TPS;
 
 export const holeClock = internalMutation({
   args: { id: v.id("matches"), hole: v.number() },

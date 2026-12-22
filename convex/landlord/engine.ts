@@ -318,6 +318,15 @@ export function cantTrade(s: MonoState, t: Pick<Trade, "from" | "to" | "give" | 
   return null;
 }
 
+const sideKey = (side: Side) => JSON.stringify([side.cash, [...side.props].sort((a, b) => a - b), [...side.free].sort()]);
+type NewTrade = Omit<Trade, "id">;
+const tradeKey = (t: NewTrade) =>
+  JSON.stringify([t.from, t.to, sideKey(t.give), sideKey(t.get), [...(t.lift ?? [])].sort((a, b) => a - b)]);
+
+export function cantOffer(s: MonoState, t: NewTrade): string | null {
+  return cantTrade(s, t) ?? (s.trades.some((x) => tradeKey(x) === tradeKey(t)) ? "You've already sent them that." : null);
+}
+
 export function cantAccept(s: MonoState, t: Trade, lift: number[] = []): string | null {
   const why = cantTrade(s, t);
   if (why) return why;
@@ -550,11 +559,12 @@ export function act(g0: Game, seat: number, a: Action, rng: Rng = Math.random): 
       break;
     }
     case "offer": {
-      const t = { from: seat, to: a.to, give: cleanSide(a.give), get: cleanSide(a.get) };
-      const why = cantTrade(s, t);
+      const get = cleanSide(a.get);
+      const lift = (a.lift ?? []).filter((pos) => get.props.includes(pos));
+      const t: NewTrade = { from: seat, to: a.to, give: cleanSide(a.give), get, ...(lift.length ? { lift } : {}) };
+      const why = cantOffer(s, t);
       if (why) throw new Error(why);
-      const lift = (a.lift ?? []).filter((pos) => t.get.props.includes(pos));
-      const trade: Trade = { id: ++s.tradeSeq, ...t, ...(lift.length ? { lift } : {}) };
+      const trade: Trade = { id: ++s.tradeSeq, ...t };
       s.trades.push(trade);
       emit(g, { t: "offer", trade });
       break;

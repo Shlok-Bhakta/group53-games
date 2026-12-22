@@ -5,10 +5,12 @@ import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import type { Course, Power } from "../../../convex/golf/engine";
 import { TPS, cmdOrder, type Cmd, type Packed, type Pending, type WorldState } from "../../../convex/golf/world";
+import { errorText } from "@/lib/errors";
 import { useServerClock } from "@/lib/serverClock";
 
 type Vec = { x: number; y: number };
 const SEQ_SPAN = 1_000_000_000;
+const JOIN_RETRY_MS = 2000;
 export type CmdKind = "shot" | "use" | "fire" | "hop" | "brake" | "reset" | "end";
 export type CmdArgs = { a?: number; p?: number; i?: number; x?: number; y?: number; item?: Power };
 
@@ -35,6 +37,7 @@ export function useGolfNet(COURSE: Course, minTick?: { current: number }) {
   const join = useMutation(api.golf.join);
   const leave = useMutation(api.golf.leave);
   const [worldId, setWorldId] = useState<Id<"golfWorlds"> | null>(null);
+  const [misses, setMisses] = useState(0);
   const worldIdRef = useRef<Id<"golfWorlds"> | null>(null);
   const joinRef = useRef(() => {});
   joinRef.current = () => {
@@ -43,8 +46,16 @@ export function useGolfNet(COURSE: Course, minTick?: { current: number }) {
         worldIdRef.current = id;
         setWorldId(id);
       })
-      .catch(() => toast.error("Couldn't get onto the course."));
+      .catch(() => {
+        toast.error("Couldn't get onto the course. Trying again.", { id: "golf-join" });
+        setMisses((n) => n + 1);
+      });
   };
+  useEffect(() => {
+    if (!misses) return;
+    const retry = window.setTimeout(() => joinRef.current(), JOIN_RETRY_MS);
+    return () => window.clearTimeout(retry);
+  }, [misses]);
   const leavesWithMe = !COURSE.open;
   useEffect(() => {
     joinRef.current();
@@ -103,10 +114,10 @@ export function useGolfNet(COURSE: Course, minTick?: { current: number }) {
         mine.acked = true;
         n.pending.forEach((p) => p.seq === seq && (p.acked = true));
       })
-      .catch(() => {
+      .catch((err: unknown) => {
         n.pending = n.pending.filter((p) => p.seq !== seq);
         n.dirty = true;
-        toast.error("That didn't go through.");
+        toast.error(errorText(err));
       });
   };
   const sendRef = useRef(send);

@@ -3,6 +3,7 @@ import type { GameDef, ModeDef, Setting } from "../modeKit";
 export const WORDLE_GAME = {
   name: "PvP Wordle",
   path: "/wordle",
+  retired: true,
   reasons: {
     words: {
       label: "Most words, fewest guesses",

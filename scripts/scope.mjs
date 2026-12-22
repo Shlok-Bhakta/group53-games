@@ -52,7 +52,7 @@ const UNIT_ALL = [
 const SOUND_FILES = [/^src\/sound\.ts$/, /^public\/(sounds|music|audio)\//];
 
 const git = (...args) => execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-const lines = (text) => text.split("\n").filter(Boolean);
+const paths = (text) => text.split("\0").filter(Boolean);
 const isUnitTest = (file) => /\.test\.tsx?$/.test(file);
 
 export const gameKeys = () =>
@@ -169,8 +169,8 @@ function baseRef() {
 export function localChanges() {
   const base = baseRef();
   if (!base) return null;
-  const files = new Set(lines(git("diff", "--name-only", base)));
-  for (const f of lines(git("ls-files", "--others", "--exclude-standard"))) files.add(f);
+  const files = new Set(paths(git("diff", "--name-only", "--no-renames", "-z", base)));
+  for (const f of paths(git("ls-files", "--others", "--exclude-standard", "-z"))) files.add(f);
   return [...files].sort().map((file) => ({
     file,
     diff: REGISTRIES.has(file) ? git("diff", "--unified=0", base, "--", file) : "",

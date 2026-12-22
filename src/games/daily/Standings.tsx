@@ -53,7 +53,15 @@ export function Standings({
                 </>
               }
               title={mine ? "You" : (face?.name ?? "Player")}
-              detail={e.grid && <span className="whitespace-normal tracking-tight">{e.grid}</span>}
+              detail={
+                e.grid && (
+                  <span className="flex flex-wrap gap-x-1 text-caption tracking-tight whitespace-normal">
+                    {e.grid.split(" ").map((guess, i) => (
+                      <span key={i}>{guess}</span>
+                    ))}
+                  </span>
+                )
+              }
               trailing={
                 <span className="flex items-center gap-1">
                   <span className={cn("font-display text-heading tabular-nums", !e.solved && "text-muted-foreground")}>{e.display}</span>

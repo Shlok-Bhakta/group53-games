@@ -1,5 +1,6 @@
 import { v } from "convex/values";
-import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { internalMutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { mutation } from "./lib/refusals";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { finishBySeats } from "./matches";
@@ -104,7 +105,7 @@ function upNext(s: HexState): { title: string; body: string } {
       body: ph.i >= s.players.length ? "Place your second settlement and road." : "Place your first settlement and road.",
     };
   if (ph.k === "discard") return { title: "The robber is here", body: "A 7 came up. Give back half your cards." };
-  return { title: "Your turn", body: "Your roll." };
+  return { title: "Your move", body: "Your roll." };
 }
 
 async function tell(ctx: MutationCtx, match: Doc<"matches">, g: Game, by: Id<"users"> | null, fresh: boolean) {

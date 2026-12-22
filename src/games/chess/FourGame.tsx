@@ -9,7 +9,7 @@ import { Board, type BoardPiece } from "./Board";
 import { same, viewFor, type Sq } from "./geometry";
 import { GameFrame } from "@/components/game/GameFrame";
 import { ConfirmMove, draftTargets, realSquare, useMoveDraft, useSendMove, type Dock } from "./dock";
-import { BackToNow, MoveChip, MoveLine, useHistory, type History } from "./history";
+import { BackToNow, LookingAt, MoveChip, MoveLine, useHistory, type History } from "./history";
 import { BesideTheBoard, usePhoneLandscape } from "./landscape";
 import { SeatDot } from "@/components/game/SeatDot";
 import { SEAT_COLORS } from "@/games/seats";
@@ -83,45 +83,47 @@ export function FourGame({
   const moveList = <FourMoves state={state} history={history} />;
 
   return (
-    <GameFrame
-      dock={dock(
-        sending ? (
-          <ConfirmMove move={sending} busy />
-        ) : shown && text ? (
-          <ConfirmMove move={text} onCancel={() => setDraft(null)} onConfirm={() => void confirm(shown, text)} />
-        ) : undefined,
-      )}
-      aside={
-        landscape && (
-          <BesideTheBoard>
-            {below}
-            {moveList}
-          </BesideTheBoard>
-        )
-      }
-    >
-      <div className="relative -mx-2.5 phone-landscape:mx-0 phone-landscape:square-fit">
-        <Board
-          label="4-player chess board"
-          pieces={pieces}
-          view={view}
-          canSelect={(sq) => mine.some((m) => same(m, sq))}
-          selectable={mine}
-          selected={past ? null : selected}
-          targets={past ? [] : targets}
-          onSelect={setSelected}
-          onMove={onMove}
-          lastMove={shown ? [shown.from, shown.to] : last ? [last.from, last.to] : null}
-          check={checked}
-          disabled={!pickable || !!past}
-        >
-          {overlay}
-        </Board>
-        <BackToNow history={history} />
-      </div>
-      {!landscape && below}
-      {!landscape && moveList}
-    </GameFrame>
+    <LookingAt value={history}>
+      <GameFrame
+        dock={dock(
+          sending ? (
+            <ConfirmMove move={sending} busy />
+          ) : shown && text ? (
+            <ConfirmMove move={text} onCancel={() => setDraft(null)} onConfirm={() => void confirm(shown, text)} />
+          ) : undefined,
+        )}
+        aside={
+          landscape && (
+            <BesideTheBoard finished={match.status === "finished"}>
+              {below}
+              {moveList}
+            </BesideTheBoard>
+          )
+        }
+      >
+        <div className="relative -mx-2.5 phone-landscape:mx-0 phone-landscape:square-fit">
+          <Board
+            label="4-player chess board"
+            pieces={pieces}
+            view={view}
+            canSelect={(sq) => mine.some((m) => same(m, sq))}
+            selectable={mine}
+            selected={past ? null : selected}
+            targets={past ? [] : targets}
+            onSelect={setSelected}
+            onMove={onMove}
+            lastMove={shown ? [shown.from, shown.to] : last ? [last.from, last.to] : null}
+            check={checked}
+            disabled={!pickable || !!past}
+          >
+            {overlay}
+          </Board>
+          <BackToNow history={history} />
+        </div>
+        {!landscape && below}
+        {!landscape && moveList}
+      </GameFrame>
+    </LookingAt>
   );
 }
 

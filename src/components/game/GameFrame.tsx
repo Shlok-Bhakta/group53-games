@@ -1,10 +1,12 @@
 import { createContext, use, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { CaretLeftIcon, ListIcon } from "@phosphor-icons/react";
+import type { MenuPart, MenuSlots } from "@/components/game/menuSlots";
+import { WholeWords } from "@/components/parts";
 import { IconButton } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-type Chrome = { title: string; onBack: () => void; onMenu: () => void; menuSlot?: HTMLElement | null };
+type Chrome = { title: string; onBack: () => void; onMenu: () => void; menuSlots?: MenuSlots };
 
 const ChromeContext = createContext<Chrome | null>(null);
 
@@ -52,7 +54,9 @@ function SideChrome() {
       <IconButton label="Back" onClick={chrome.onBack}>
         <CaretLeftIcon size={24} weight="bold" />
       </IconButton>
-      <h1 className="min-w-0 flex-1 truncate text-center font-display text-body">{chrome.title}</h1>
+      <h1 className="line-clamp-2 min-w-0 flex-1 text-center font-display text-callout leading-tight">
+        <WholeWords text={chrome.title} />
+      </h1>
       <IconButton label="Menu" onClick={chrome.onMenu}>
         <ListIcon size={22} weight="bold" />
       </IconButton>
@@ -60,8 +64,8 @@ function SideChrome() {
   );
 }
 
-export function InMenu({ children }: { children: ReactNode }) {
-  const slot = use(ChromeContext)?.menuSlot;
+export function InMenu({ part = "more", children }: { part?: MenuPart; children: ReactNode }) {
+  const slot = use(ChromeContext)?.menuSlots?.[part];
   return slot ? createPortal(children, slot) : null;
 }
 

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "convex/react";
 import { AnimatePresence, motion } from "motion/react";
-import { CaretRightIcon, PathIcon, ScrollIcon, StackIcon, SwordIcon } from "@phosphor-icons/react";
+import { PathIcon, ScrollIcon, StackIcon, SwordIcon } from "@phosphor-icons/react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import type { MatchView } from "../../../convex/matches";
@@ -11,6 +11,7 @@ import {
   AWARD_POINTS,
   LONGEST_MIN,
   actor,
+  alive,
   banditHexes,
   canSeeHand,
   cantTrade,
@@ -24,18 +25,19 @@ import {
   villagesOf,
   waitingOn,
   withHand,
-  type Ev,
   type Held,
   type HexState,
 } from "../../../convex/hexhaven/engine";
 import { say } from "../../../convex/hexhaven/text";
 import { GameFrame, InMenu } from "@/components/game/GameFrame";
-import { SectionTitle } from "@/components/parts";
+import { MenuLog, MenuSection, Scores } from "@/components/game/MenuParts";
 import { usePhoneLandscape } from "@/components/game/landscape";
+import { MenuResign } from "@/components/GameMenu";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { Button } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/sheet";
 import { seatColor } from "@/games/seats";
+import { plural } from "@/lib/text";
 import { cn } from "@/lib/utils";
 import { sfx } from "@/sound";
 import { Board, type Pick } from "./Board";
@@ -44,7 +46,7 @@ import { Dock, type Building } from "./Dock";
 import { PALETTE } from "./palette";
 import { InfoSheet, type Topic } from "./InfoSheet";
 import { Cost, Fact, Facts, PIECE_NAME, ResIcon } from "./parts";
-import { TradeSheet } from "./TradeSheet";
+import { TradeSheet, blankOffer } from "./TradeSheet";
 
 const GAIN_SHOWN_MS = 1600;
 const NO_GAIN = [0, 0, 0, 0, 0];
@@ -103,9 +105,9 @@ export default function HexhavenGame({ match, meId }: { match: MatchView; meId: 
   const state = useMemo(() => withHand(shared, mySeat, hand), [shared, mySeat, hand]);
   const [building, setBuilding] = useState<Building | null>(null);
   const [chosen, setChosen] = useState<number | null>(null);
-  const [sheet, setSheet] = useState<"trade" | "cards" | "log" | null>(null);
+  const [sheet, setSheet] = useState<"trade" | "cards" | null>(null);
   const [player, setPlayer] = useState<number | null>(null);
-  const [tradeWith, setTradeWith] = useState<number | undefined>(undefined);
+  const [draft, setDraft] = useState(() => blankOffer());
   const [topic, setTopic] = useState<Topic | null>(null);
   const gained = useLive(state, mySeat, !hidden || hand !== undefined);
   const active = match.status === "active";
@@ -126,7 +128,7 @@ export default function HexhavenGame({ match, meId }: { match: MatchView; meId: 
     if (mySeat >= 0) sfx(match.result?.winners.includes(match.players[mySeat].userId) ? "win" : "lose");
   }, [match.status, match.result, match.players, mySeat]);
 
-  const top = <TopLine state={state} onLog={() => setSheet("log")} />;
+  const top = <TopLine state={state} />;
   const players = <Players match={match} state={state} mySeat={mySeat} onPlayer={setPlayer} />;
   return (
     <GameFrame
@@ -152,10 +154,7 @@ export default function HexhavenGame({ match, meId }: { match: MatchView; meId: 
           building={building}
           setBuilding={setBuilding}
           onDone={() => setChosen(null)}
-          onTrade={() => {
-            setTradeWith(undefined);
-            setSheet("trade");
-          }}
+          onTrade={() => setSheet("trade")}
           onCards={() => setSheet("cards")}
           onInfo={setTopic}
         />
@@ -182,16 +181,25 @@ export default function HexhavenGame({ match, meId }: { match: MatchView; meId: 
             match={match}
             state={state}
             seat={mySeat}
-            partner={tradeWith}
+            draft={draft}
+            onDraft={setDraft}
           />
           <CardsSheet open={sheet === "cards"} onClose={() => setSheet(null)} match={match} state={state} seat={mySeat} held={held} />
         </>
       )}
       <InfoSheet topic={topic} onClose={() => setTopic(null)} match={match} state={state} mySeat={mySeat} />
+      <InMenu part="scores">
+        <Points match={match} meId={meId} state={state} />
+      </InMenu>
       <InMenu>
         <CostsMenu state={state} mySeat={mySeat} />
+        <Log match={match} state={state} mySeat={mySeat} />
       </InMenu>
-      <LogSheet open={sheet === "log"} onClose={() => setSheet(null)} match={match} state={state} mySeat={mySeat} />
+      {active && playing && !state.players[mySeat].out && (
+        <InMenu part="footer">
+          <MenuResign match={match} detail={resignDetail(match, state, mySeat)} />
+        </InMenu>
+      )}
       <PlayerSheet
         seat={player}
         onClose={() => setPlayer(null)}
@@ -200,7 +208,7 @@ export default function HexhavenGame({ match, meId }: { match: MatchView; meId: 
         mySeat={mySeat}
         held={held}
         onTrade={() => {
-          setTradeWith(player ?? undefined);
+          if (player !== null) setDraft({ ...draft, to: player });
           setPlayer(null);
           setSheet("trade");
         }}
@@ -253,7 +261,7 @@ function Die({ n }: { n: number }) {
   );
 }
 
-function TopLine({ state, onLog }: { state: HexState; onLog: () => void }) {
+function TopLine({ state }: { state: HexState }) {
   const lastRoll = [...state.log].reverse().find((e) => e.t === "roll");
   return (
     <div className="flex h-11 items-center justify-between gap-2 px-1">
@@ -279,9 +287,6 @@ function TopLine({ state, onLog }: { state: HexState; onLog: () => void }) {
             </motion.span>
           )}
         </AnimatePresence>
-        <Button variant="ghost" size="sm" className="-mr-2 gap-1 text-muted-foreground" onClick={onLog}>
-          Log <CaretRightIcon weight="bold" />
-        </Button>
       </div>
     </div>
   );
@@ -312,7 +317,7 @@ function Players({
             data-seat={seat}
             data-points={pts}
             onClick={() => onPlayer(seat)}
-            aria-label={`${seat === mySeat ? "You" : pl.name}: ${pts} points, ${cardsIn(p)} cards`}
+            aria-label={`${seat === mySeat ? "You" : pl.name}: ${plural(pts, "point")}, ${plural(cardsIn(p), "card")}`}
             className={cn(
               "relative shrink-0 rounded-full py-1 pl-1 pr-3 transition-colors duration-150",
               waiting.has(seat) ? "bg-primary/15" : "bg-muted/60",
@@ -338,35 +343,52 @@ function Players({
   );
 }
 
-function LogSheet({
-  open,
-  onClose,
-  match,
-  state,
-  mySeat,
-}: {
-  open: boolean;
-  onClose: () => void;
-  match: MatchView;
-  state: HexState;
-  mySeat: number;
-}) {
-  const name = (seat: number) => (seat === mySeat ? "you" : (match.players[seat]?.name ?? "someone"));
-  const lines = [...state.log]
-    .reverse()
-    .map((e: Ev) => ({ n: e.n, text: say(e, name) }))
-    .filter((l): l is { n: number; text: string } => !!l.text);
+function Points({ match, meId, state }: { match: MatchView; meId: Id<"users"> | undefined; state: HexState }) {
+  const waiting = match.status === "active" ? waitingOn(state) : [];
+  const detail = (seat: number) => {
+    const p = state.players[seat];
+    if (p.out) return "Resigned";
+    return [
+      plural(cardsIn(p), "card"),
+      p.devs > 0 && plural(p.devs, "development card"),
+      state.longest === seat && "Longest Road",
+      state.army === seat && "Largest Army",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  };
   return (
-    <Sheet open={open} onClose={onClose} title="What happened" closable>
-      <ol className="flex flex-col gap-1.5 text-callout" aria-label="What happened">
-        {lines.map((l) => (
-          <li key={l.n} className="rounded-md bg-muted/50 px-3 py-2">
-            {l.text}
-          </li>
-        ))}
-      </ol>
-    </Sheet>
+    <Scores
+      match={match}
+      meId={meId}
+      lines={state.players
+        .map((p, seat) => ({ seat, out: p.out, points: p.points ?? publicPoints(state, seat) }))
+        .sort((a, b) => Number(a.out) - Number(b.out) || b.points - a.points)
+        .map(({ seat, out, points }) => ({
+          seat,
+          out,
+          up: waiting.includes(seat),
+          score: points,
+          label: plural(points, "point"),
+          detail: detail(seat),
+        }))}
+    />
   );
+}
+
+function Log({ match, state, mySeat }: { match: MatchView; state: HexState; mySeat: number }) {
+  const name = (seat: number) => (seat === mySeat ? "you" : (match.players[seat]?.name ?? "someone"));
+  const lines = state.log.flatMap((e) => {
+    const text = say(e, name);
+    return text ? [{ key: e.n, text }] : [];
+  });
+  return <MenuLog lines={lines.reverse()} />;
+}
+
+function resignDetail(match: MatchView, state: HexState, seat: number) {
+  const others = alive(state).filter((i) => i !== seat);
+  if (others.length < 2) return `The game ends and ${match.players[others[0]]?.name ?? "nobody"} wins.`;
+  return "Your cards go back to the bank. Your roads, settlements and cities stay on the island but earn nothing. The others play on, and you place below them.";
 }
 
 function PlayerSheet({
@@ -404,10 +426,10 @@ function PlayerSheet({
     <Sheet open={seat !== null} onClose={onClose} title={pl ? (mine ? "You" : pl.name) : ""} closable>
       {p && pl && seat !== null && (
         <>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 pt-1">
             <PlayerAvatar player={pl} size={56} seat={seatColor(pl, p.out)} />
             <div>
-              <div className="font-display text-title tabular-nums">{p.points ?? publicPoints(state, seat)} points</div>
+              <div className="font-display text-title tabular-nums">{plural(p.points ?? publicPoints(state, seat), "point")}</div>
               <div className="text-footnote text-muted-foreground tabular-nums">
                 {!revealed && secret > 0 ? `${publicPoints(state, seat) + secret} with hidden · ` : ""}
                 {state.rules.points} to win
@@ -434,12 +456,12 @@ function PlayerSheet({
               className="flex h-12 items-center justify-center gap-2 rounded-md bg-muted/60 text-callout text-muted-foreground tabular-nums"
             >
               <StackIcon size={20} weight="fill" />
-              {cardsIn(p)} {cardsIn(p) === 1 ? "card" : "cards"}, hidden
+              {plural(cardsIn(p), "card")}, hidden
             </div>
           )}
           <Facts label="Points">
-            <Fact label={`${villagesOf(state, seat)} settlements ×1`}>{villagesOf(state, seat)}</Fact>
-            <Fact label={`${townsOf(state, seat)} cities ×2`}>{2 * townsOf(state, seat)}</Fact>
+            <Fact label={`${plural(villagesOf(state, seat), "settlement")} ×1`}>{villagesOf(state, seat)}</Fact>
+            <Fact label={`${plural(townsOf(state, seat), "city", "cities")} ×2`}>{2 * townsOf(state, seat)}</Fact>
             <Fact
               label={
                 <>
@@ -488,8 +510,7 @@ function PlayerSheet({
 function CostsMenu({ state, mySeat }: { state: HexState; mySeat: number }) {
   const hand = mySeat >= 0 ? state.players[mySeat].res : undefined;
   return (
-    <section aria-label="Building costs">
-      <SectionTitle className="pb-2">Building costs</SectionTitle>
+    <MenuSection title="Building costs">
       <Facts label="Building costs">
         {(["road", "village", "town", "card"] as Piece[]).map((k) => (
           <Fact key={k} label={PIECE_NAME[k]}>
@@ -498,7 +519,7 @@ function CostsMenu({ state, mySeat }: { state: HexState; mySeat: number }) {
           </Fact>
         ))}
       </Facts>
-    </section>
+    </MenuSection>
   );
 }
 

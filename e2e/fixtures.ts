@@ -27,18 +27,21 @@ const closingFetch: typeof fetch = (input, init) => {
 };
 
 const failedToFetch = (e: unknown) => e instanceof Error && /fetch failed/.test(e.message);
+const readAgain = (e: unknown) => failedToFetch(e) || (e instanceof Error && /Server Error/.test(e.message));
 const neverSent = (e: unknown) => {
   const code = (e as { cause?: { code?: string } }).cause?.code;
   return failedToFetch(e) && (code === "ECONNREFUSED" || code === "UND_ERR_CONNECT_TIMEOUT");
 };
 
-async function retrying<T>(call: () => Promise<T>, again: (e: unknown) => boolean): Promise<T> {
+const neverCommitted = (e: unknown) => neverSent(e) || (e instanceof Error && e.message.includes("OptimisticConcurrencyControlFailure"));
+
+async function retrying<T>(call: () => Promise<T>, again: (e: unknown) => boolean, tries = 4): Promise<T> {
   try {
     return await call();
   } catch (e) {
-    if (!again(e)) throw e;
+    if (tries <= 1 || !again(e)) throw e;
     await new Promise((r) => setTimeout(r, 200));
-    return await call();
+    return retrying(call, again, tries - 1);
   }
 }
 
@@ -58,8 +61,8 @@ export function admin(): Admin {
   const http = new ConvexHttpClient(url, { fetch: closingFetch });
   (http as unknown as { setAdminAuth: (k: string) => void }).setAdminAuth(adminKey);
   const client: Admin = {
-    query: (fn, args) => retrying(() => http.query(byName<"query", typeof fn>(fn), args ?? {}), failedToFetch),
-    mutation: (fn, args) => retrying(() => http.mutation(byName<"mutation", typeof fn>(fn), args ?? {}), neverSent),
+    query: (fn, args) => retrying(() => http.query(byName<"query", typeof fn>(fn), args ?? {}), readAgain),
+    mutation: (fn, args) => retrying(() => http.mutation(byName<"mutation", typeof fn>(fn), args ?? {}), neverCommitted),
     action: (fn, args) => retrying(() => http.action(byName<"action", typeof fn>(fn), args ?? {}), neverSent),
   };
   cached = { url, admin: client };
@@ -270,19 +273,22 @@ export async function holdsStill(page: Page | Frame) {
     .poll(
       () =>
         page.evaluate(async () => {
-          const running = document.getAnimations().some((a) => a.playState === "running" && a.effect?.getTiming().iterations !== Infinity);
+          const running = () =>
+            document.getAnimations().some((a) => a.playState === "running" && a.effect?.getTiming().iterations !== Infinity);
+          const half = (n: number) => Math.round(n * 2) / 2;
           const layout = () =>
-            [...document.querySelectorAll("button, a, h1, h2, [role=img]")]
+            [...document.querySelectorAll("button, a, h1, h2, canvas, [role=img], [role=dialog], [role=alertdialog], [data-wide]")]
               .map((el) => {
                 const r = el.getBoundingClientRect();
-                return `${Math.round(r.x)},${Math.round(r.y)},${Math.round(r.width)},${Math.round(r.height)}`;
+                return `${half(r.x)},${half(r.y)},${half(r.width)},${half(r.height)}`;
               })
               .join(" ");
+          if (running()) return false;
           const before = layout();
           await new Promise((r) => setTimeout(r, 120));
-          return !running && layout() === before;
+          return !running() && layout() === before;
         }),
-      { message: "the screen holds still" },
+      { message: "the screen holds still", timeout: 20_000 },
     )
     .toBe(true);
   expect(await clippedRings(page), CLIPPED_RINGS).toEqual([]);
@@ -320,32 +326,49 @@ export function clippedRings(page: Page | Frame) {
       const label = el.getAttribute("aria-label") ?? (el.textContent ?? "").trim().replace(/\s+/g, " ").slice(0, 30);
       return `<${el.tagName.toLowerCase()} class="${String(el.getAttribute("class") ?? "").slice(0, 70)}"> "${label}"`;
     };
+    const zoomOf = (el: Element) =>
+      el instanceof HTMLElement && el.offsetWidth > 0 ? el.getBoundingClientRect().width / el.offsetWidth : 1;
+    const PANNED_PAST = 2;
     const problems: string[] = [];
     for (const el of document.querySelectorAll("body *")) {
-      const out = reach(el);
+      const out = reach(el) * zoomOf(el);
       if (!out || !visible(el) || looping(el)) continue;
       const r = el.getBoundingClientRect();
+      let onCamera = false;
+      let slidesX = false;
+      let slidesY = false;
       for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
         const s = getComputedStyle(a);
-        const clipsX = s.overflowX !== "visible";
-        const clipsY = s.overflowY !== "visible";
-        if (!clipsX && !clipsY) continue;
+        const clipsX = s.overflowX !== "visible" && !slidesX;
+        const clipsY = s.overflowY !== "visible" && !slidesY;
+        if (s.overflowX === "visible" && s.overflowY === "visible") {
+          onCamera ||= s.transform !== "none";
+          continue;
+        }
         const box = a.getBoundingClientRect();
         const scrollsX = s.overflowX === "auto" || s.overflowX === "scroll";
         const scrollsY = s.overflowY === "auto" || s.overflowY === "scroll";
-        const left = box.left + a.clientLeft - (scrollsX ? a.scrollLeft : 0);
-        const top = box.top + a.clientTop - (scrollsY ? a.scrollTop : 0);
-        const width = scrollsX ? Math.max(a.scrollWidth, a.clientWidth) : a.clientWidth;
-        const height = scrollsY ? Math.max(a.scrollHeight, a.clientHeight) : a.clientHeight;
+        const outOfReach =
+          (clipsX && !scrollsX && (r.right <= box.left || r.left >= box.right)) ||
+          (clipsY && !scrollsY && (r.bottom <= box.top || r.top >= box.bottom));
+        if (outOfReach) break;
+        const zoom = zoomOf(a);
+        const left = box.left + (a.clientLeft - (scrollsX ? a.scrollLeft : 0)) * zoom;
+        const top = box.top + (a.clientTop - (scrollsY ? a.scrollTop : 0)) * zoom;
+        const width = (scrollsX ? Math.max(a.scrollWidth, a.clientWidth) : a.clientWidth) * zoom;
+        const height = (scrollsY ? Math.max(a.scrollHeight, a.clientHeight) : a.clientHeight) * zoom;
+        const isCut = (past: number) => past + out > 0.5 && !(onCamera && past > PANNED_PAST);
         const cut: string[] = [];
-        if (clipsX && r.left - out < left - 0.5) cut.push("left");
-        if (clipsX && r.right + out > left + width + 0.5) cut.push("right");
-        if (clipsY && r.top - out < top - 0.5) cut.push("top");
-        if (clipsY && r.bottom + out > top + height + 0.5) cut.push("bottom");
+        if (clipsX && isCut(left - r.left)) cut.push("left");
+        if (clipsX && isCut(r.right - left - width)) cut.push("right");
+        if (clipsY && isCut(top - r.top)) cut.push("top");
+        if (clipsY && isCut(r.bottom - top - height)) cut.push("bottom");
         if (cut.length) {
           problems.push(`${named(el)} loses its ${cut.join(" and ")} edge inside ${named(a)} on ${location.pathname}`);
           break;
         }
+        slidesX ||= scrollsX && a.scrollWidth > a.clientWidth;
+        slidesY ||= scrollsY && a.scrollHeight > a.clientHeight;
       }
     }
     return problems;
@@ -420,8 +443,29 @@ async function watchForNestedCards(context: BrowserContext) {
 export const onScreen = (page: Page) => page.locator("[data-screen]:not([inert])");
 
 export async function resign(page: Page) {
-  await page.getByRole("button", { name: "Resign" }).click();
+  const menu = page.getByRole("dialog").filter({ has: page.getByRole("button", { name: "Share this game" }) });
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
+  await menu.getByRole("button", { name: "Resign" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Resign" }).click();
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+}
+
+export async function refusesTheFirst(page: Page, udfPath: string) {
+  await page.addInitScript((path) => {
+    const Real = window.WebSocket;
+    let refused = false;
+    class Refusing extends Real {
+      send(data: string | ArrayBufferLike | Blob | ArrayBufferView) {
+        const msg = typeof data === "string" ? (JSON.parse(data) as { type: string; udfPath?: string }) : null;
+        if (refused || msg?.type !== "Mutation" || msg.udfPath !== path) return super.send(data);
+        refused = true;
+        super.send(JSON.stringify({ ...msg, args: [{ nonsense: true }] }));
+      }
+    }
+    window.WebSocket = Refusing as unknown as typeof WebSocket;
+  }, udfPath);
 }
 
 export async function openLobby(host: Page, game: string, mode: string, settings: Record<string, string> = {}) {

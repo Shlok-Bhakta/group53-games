@@ -12,7 +12,7 @@ Chris's single-player RPG. It needs nothing from the database, so it isn't in th
 - `main`:
   - `src/games/mereddia/card.tsx` (`MereddiaBanner`: the pixel sprites from `public/mereddia-card/` plus two SVG slimes);
   - `src/games/mereddia/palette.ts` (the card art's fixed colours: meadow, slime green, the rainbow slime's stops, eye and shine);
-  - `MEREDDIA` in `src/games/index.tsx` (a plain `GameCard`, path `/mereddia`);
+  - `MEREDDIA` in `src/games/index.tsx` (a plain `GameCard`, path `/mereddia`, with Share on the card, `shareOnCard`, since its page has no bar for one);
   - the route in `src/App.tsx` (`<HostedGame game="mereddia" title="Journey Across Mereddia" />`);
   - `src/games/HostedGame.tsx`, `convex/hosted.ts`, `scripts/publish-hosted.mjs`, `e2e/hosted.spec.ts`.
 - The game's source lives on the `mereddia-hosted` branch, never `main`. There, `npm run mereddia:build` builds `vite.mereddia.config.ts` into `dist-mereddia/`, renames `mereddia.html` to `index.html`, and copies `public/mereddia` in.

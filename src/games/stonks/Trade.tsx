@@ -9,7 +9,7 @@ import type { Side } from "../../../convex/stonks/trade";
 import { sfx } from "@/sound";
 import { Change } from "./bits";
 import { opensAt, price } from "./format";
-import { S } from "./skeletons";
+import { MONEY_CARD, S } from "./skeletons";
 import { Ticker } from "./Ticker";
 import { playerPath } from "./warm";
 
@@ -47,7 +47,7 @@ export function Money({ me, crew }: { me: Portfolio; crew: Crew }) {
   const place = crew.findIndex((c) => c.me) + 1;
   const mine = crew.find((c) => c.me);
   return (
-    <section aria-label="Your money" className="px-1">
+    <section aria-label="Your money" data-slot="card" className={MONEY_CARD}>
       <div className={`flex ${S.heroTop} items-center justify-between gap-3`}>
         <span className="text-callout font-semibold text-muted-foreground">Your money</span>
         {mine && (

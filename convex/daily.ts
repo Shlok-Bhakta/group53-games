@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import { getAuthUserId } from "@convex-dev/auth/server";
-import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { mutation } from "./lib/refusals";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireUser } from "./lib/seats";
 import { displayName } from "./lib/people";

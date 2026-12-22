@@ -13,7 +13,7 @@ Players paste what a daily web game copied (Scrandle, Krillion, Minellion, Quark
 - `convex/daily/days.ts`: day strings (`YYYY-MM-DD`), `localDay`, `addDays`, `plausibleToday`. `convex/daily/standings.ts`: `ranked` (ties share a place), `crownsOf`, `streakOf`, `board`.
 - `convex/daily/schema.ts`: `dailyResults`, one row per post (`userId`, `game`, `day`, `puzzle?`, `score`, `display`, `solved`, `grid?`, the raw `text`, `at`), indexed `by_day` and `by_user_game`. Rows are only inserted or deleted, never rewritten.
 - `convex/daily.ts`: `post` (through `postResult`, which `testing:dailyAs` also calls), `remove` (your own only), `today({ day })`, `week({ day })`, `history({ game, day })`.
-- `src/games/daily/`: `Daily.tsx` (`/daily`: Paste result, today's standings per game, This week, Play; and `DailyHistory` at `/daily/:game`: the last 30 days' board and each day), `DailyStrip.tsx` (Home), `Paste.tsx` (`PasteButton` and its sheet), `Standings.tsx`, `today.ts` (`useToday`), `DailyBanner.tsx`.
+- `src/games/daily/`: `Daily.tsx` (`/daily`: the shared menu with this week's crowns, `DAILY_RULES` and Share, Paste result, today's standings per game, This week, Play, whose rows open the game (`PlayRow`) with History beside them; and `DailyHistory` at `/daily/:game`: the last 30 days' board and each day), `DailyStrip.tsx` (Home), `Paste.tsx` (`PasteButton` and its sheet), `Standings.tsx`, `today.ts` (`useToday`), `DailyBanner.tsx`.
 - `og/games/daily.mjs`: the page card. `e2e/daily.spec.ts`, `e2e/daily-screens.spec.ts`.
 
 ## Rules
@@ -24,7 +24,7 @@ Players paste what a daily web game copied (Scrandle, Krillion, Minellion, Quark
 - **Pushes**: posting pushes everyone already on today's board for that game whom you beat outright ("Shlok beat your Scrandle", "9/10 vs your 6/10"), tagged `daily:<game>:<day>` so a newer one replaces it. Nobody else is pushed: a post isn't news to people who haven't played.
 - **Crowns** count first places (ties share) only in rounds where at least two people played, so playing alone wins nothing. A streak survives until you miss a whole day.
 - **Parsers** find the result anywhere in the paste (people add comments), strip U+FE0F where emoji vary, and return null for practice rounds, archives and other modes. A wrong parse is worse than none: add a game only from its real share code or real posts, and put those texts in `games.test.ts`.
-- **The Home strip** is one card per game played today, newest first, swiped sideways (snap). It never rotates on a timer (nothing loops while idle); when someone posts it scrolls back to the start, where their game now is, and their face pops in.
+- **The Home strip**'s heading opens `/daily`. Before anyone has posted today it's one row, "Today's games". After, it's one card per game played today, newest first, swiped sideways (snap). It never rotates on a timer (nothing loops while idle); when someone posts it scrolls back to the start, where their game now is, and their face pops in.
 
 ## Quarkillion
 
@@ -38,5 +38,5 @@ Write its `read` from the real share text, add it to `DAILY_GAMES` (order is the
 
 - `convex/daily/games.test.ts`: every game's real share texts, text around them, Wordle, practice and archives refused, better always scores higher.
 - `convex/daily/server.test.ts`: ranking and pushes, double taps, one per day, puzzle repeats, old dates, removing, the week and history boards.
-- `e2e/daily.spec.ts`: a post landing live on the other phone's Home and pushing the beaten player, the one-tap clipboard paste (`clipboard-read` granted), the sheet's live recognition, the refusal toast, removing, landscape. The strip exposes `[data-daily=<game>]` and rows `[data-entry=mine|theirs]`.
+- `e2e/daily.spec.ts`: a post landing live on the other phone's Home and pushing the beaten player, the one-tap clipboard paste (`clipboard-read` granted), the sheet's live recognition, the refusal toast, removing, the heading and "Today's games" opening the page, a game's name in Play opening the game, landscape. Each test takes the day once (`utcToday`) and fixes its phones' clocks to noon on it (`phoneOn`), so midnight can't split its posts. The strip exposes `[data-daily=<game>]` and rows `[data-entry=mine|theirs]`.
 - `SCREENS=1 npm run test:e2e -- daily-screens`: Home, the page, the sheet and a history page, dark and light, seeded through `testing:dailyAs`.

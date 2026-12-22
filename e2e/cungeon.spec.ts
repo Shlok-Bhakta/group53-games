@@ -1,25 +1,36 @@
 import type { Page } from "@playwright/test";
 import { anyApi } from "convex/server";
-import { adjacent, aimFor, buildFloor, campSpots, isFloor, plan, type Floor, type Spot } from "../convex/cungeon/engine";
-import { admin, createPlayer, expect, holdsStill, ready, test } from "./fixtures";
-import { expectFitsScreen, rotate } from "./landscape";
+import { adjacent, buildFloor, campSpots, isFloor, plan, type Floor, type Spot } from "../convex/cungeon/engine";
+import { admin, createPlayer, expect, holdsStill, ready, refusesTheFirst, test, type Phones, type Player } from "./fixtures";
+import { expectFitsScreen, LANDSCAPE, rotate } from "./landscape";
 
 type Hook = {
   moveTo: (x: number, y: number) => void;
   floor: () => { seed: number; n: number; depth: number; wyrm: boolean };
   enemies: () => { id: string; kind: string; x: number; y: number; guard: boolean }[];
   merchant: () => Spot;
+  resting: () => boolean;
+  draws: () => number;
 };
 type HookWindow = { __cungeon: Hook };
 
 const BOOT_MS = 40_000;
+const ROCKY_CAMP = { seed: 1520856339, spot: { x: 38, y: 5 }, rock: { x: 35, y: 2 }, fire: { x: 36, y: 2 }, lands: { x: 35, y: 3 } };
+const IDLE_DRAWS_A_SECOND = 18;
+
+const caveReady = () => {
+  const stage = document.querySelector<HTMLElement>("[data-cungeon]");
+  const hook = (window as unknown as Partial<HookWindow>).__cungeon;
+  return !!stage && !!hook && stage.dataset.booted === stage.dataset.floor && String(hook.floor().n) === stage.dataset.floor;
+};
+const drawn = (page: Page) =>
+  expect.poll(() => page.evaluate(caveReady), { timeout: BOOT_MS, message: "the floor the phone is on is drawn" }).toBe(true);
 
 async function intoCave(page: Page) {
   await page.goto("/cungeon");
-  await expect(page.locator("[data-cungeon]")).toHaveAttribute("data-booted", "yes", { timeout: BOOT_MS });
+  await drawn(page);
   await expect(page.locator("[data-cungeon]")).toBeVisible();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^(Camp|Floor \d+)/);
-  await expect.poll(() => page.evaluate(() => typeof (window as unknown as Partial<HookWindow>).__cungeon)).toBe("object");
 }
 
 async function startRun(page: Page, mode: "Co-op" | "Versus" | "Endless") {
@@ -30,8 +41,7 @@ async function startRun(page: Page, mode: "Co-op" | "Versus" | "Endless") {
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
     mode === "Co-op" ? "Floor 1/5" : mode === "Versus" ? "Floor 1/4" : "Floor 1",
   );
-  await expect(page.locator("[data-cungeon]")).toHaveAttribute("data-booted", "yes", { timeout: BOOT_MS });
-  await expect.poll(() => page.evaluate(() => typeof (window as unknown as Partial<HookWindow>).__cungeon)).toBe("object");
+  await drawn(page);
 }
 
 const floorOn = async (page: Page) => {
@@ -46,22 +56,42 @@ const besideOf = (f: Floor, thing: Spot) => {
 };
 
 async function restingX(page: Page, label: string) {
-  let last = Number.NaN;
   await expect
-    .poll(
-      async () => {
-        const x = await page.evaluate(async (sel) => {
-          for (let i = 0; i < 10; i++) await new Promise(requestAnimationFrame);
-          return document.querySelector(sel)!.getBoundingClientRect().x;
-        }, label);
-        const still = Math.abs(x - last) < 0.02;
-        last = x;
-        return still;
-      },
-      { message: "the view comes to rest" },
-    )
+    .poll(() => page.evaluate(() => (window as unknown as HookWindow).__cungeon.resting()), {
+      timeout: BOOT_MS,
+      message: "the view comes to rest",
+    })
     .toBe(true);
-  return last;
+  return page.evaluate((sel) => document.querySelector(sel)!.getBoundingClientRect().x, label);
+}
+
+const drawsOf = (page: Page) => page.evaluate(() => (window as unknown as HookWindow).__cungeon.draws());
+const drawsASecond = (page: Page) =>
+  page.evaluate(async () => {
+    const { draws } = (window as unknown as HookWindow).__cungeon;
+    const [from, was] = [performance.now(), draws()];
+    while (performance.now() - from < 1000) await new Promise(requestAnimationFrame);
+    return ((draws() - was) * 1000) / (performance.now() - from);
+  });
+
+const shlokAndChris = () => Promise.all([createPlayer("Shlok"), createPlayer("Chris")]);
+
+const loseAndRestoreGl = (page: Page) =>
+  page.locator("[data-cungeon] canvas").evaluate(async (el) => {
+    const canvas = el as HTMLCanvasElement;
+    const gl = canvas.getContext("webgl2")!.getExtension("WEBGL_lose_context")!;
+    const once = (event: string) => new Promise((then) => canvas.addEventListener(event, then, { once: true }));
+    const [lost, restored] = [once("webglcontextlost"), once("webglcontextrestored")];
+    gl.loseContext();
+    await lost;
+    setTimeout(() => gl.restoreContext());
+    await restored;
+  });
+
+async function twoCalmPhones(phones: Phones, players: Player[]) {
+  const both = await Promise.all(players.map((player) => phones.open({ player, push: "on", reducedMotion: true })));
+  for (const page of both) await intoCave(page);
+  return both;
 }
 
 const moveTo = (page: Page, x: number, y: number) =>
@@ -80,10 +110,8 @@ test.describe("cungeon drawler", () => {
   });
 
   test("two phones share the cave: a walk lands live on the other phone", async ({ phones }) => {
-    const [shlok, chris] = await Promise.all([createPlayer("Shlok"), createPlayer("Chris")]);
-    const [a, b] = await Promise.all([phones.open({ player: shlok, push: "on" }), phones.open({ player: chris, push: "on" })]);
-    await intoCave(a);
-    await intoCave(b);
+    const [shlok, chris] = await shlokAndChris();
+    const [a, b] = await twoCalmPhones(phones, [shlok, chris]);
     await expect(a.locator("[data-player]")).toHaveCount(2);
     await expect(b.locator("[data-player]")).toHaveCount(2);
 
@@ -142,31 +170,59 @@ test.describe("cungeon drawler", () => {
   });
 
   test("tapping rock beside the floor walks to the floor next to it, with no error", async ({ phones }) => {
+    const { seed, spot, rock, fire, lands } = ROCKY_CAMP;
+    await admin().mutation(anyApi.testing.cungeonCamp, { seed });
     const page = await phones.open({ player: await createPlayer("Shlok"), push: "on" });
     await intoCave(page);
-    const stage = page.locator("[data-cungeon]");
-    const at = { x: Number(await stage.getAttribute("data-x")), y: Number(await stage.getAttribute("data-y")) };
     const f = await floorOn(page);
-    const blockers = [...f.chests, f.fire, f.merchant];
-    let rock = null;
-    for (let r = 1; r < 8 && !rock; r++)
-      for (let dy = -r; dy <= r && !rock; dy++)
-        for (let dx = -r; dx <= r && !rock; dx++) {
-          const s = { x: at.x + dx, y: at.y + dy };
-          if (!isFloor(f, s.x, s.y) && isFloor(f, s.x, s.y + 1) && !(s.x === at.x && s.y + 1 === at.y)) rock = s;
-        }
-    expect(rock, "a rock tile next to the floor near camp").not.toBeNull();
-    const aim = aimFor(f, at, rock!, blockers, f.enemies)!;
-    await moveTo(page, rock!.x, rock!.y);
-    await expect(stage).toHaveAttribute("data-x", String(aim.x));
-    await expect(stage).toHaveAttribute("data-y", String(aim.y));
+    expect(f.fire, "the fire stands on one of the floor tiles beside the rock").toEqual(fire);
+    expect(isFloor(f, rock.x, rock.y)).toBe(false);
+    const stage = page.locator("[data-cungeon]");
+    await expect(stage).toHaveAttribute("data-x", String(spot.x));
+    await expect(stage).toHaveAttribute("data-y", String(spot.y));
+    await moveTo(page, rock.x, rock.y);
+    await expect(stage).toHaveAttribute("data-x", String(lands.x));
+    await expect(stage).toHaveAttribute("data-y", String(lands.y));
     await expect(page.getByText(/hiccuped|can't get there/)).toHaveCount(0);
   });
 
-  test("fits a phone turned sideways, menu included", async ({ phones }) => {
+  test("the cave draws half as often once nobody moves", async ({ phones }) => {
     const page = await phones.open({ player: await createPlayer("Shlok"), push: "on" });
     await intoCave(page);
+    await restingX(page, "[data-player]");
+    await expect.poll(() => drawsASecond(page), { timeout: BOOT_MS }).toBeLessThan(IDLE_DRAWS_A_SECOND);
+  });
+
+  test("with reduced motion, the cave is drawn only when something in it changes", async ({ phones }) => {
+    const calm = await phones.open({ player: await createPlayer("Shlok"), push: "on", reducedMotion: true });
+    await intoCave(calm);
+    await expect.poll(() => drawsASecond(calm), { timeout: BOOT_MS }).toBe(0);
+    const target = campSpots(await floorOn(calm))[6];
+    const before = await drawsOf(calm);
+    await moveTo(calm, target.x, target.y);
+    await expect(calm.locator("[data-cungeon]")).toHaveAttribute("data-x", String(target.x));
+    await expect.poll(() => drawsOf(calm)).toBeGreaterThan(before);
+
+    await expect.poll(() => drawsASecond(calm), { timeout: BOOT_MS }).toBe(0);
+    const beforeLoss = await drawsOf(calm);
+    await loseAndRestoreGl(calm);
+    await expect.poll(() => drawsOf(calm), { message: "the cave is drawn again once the phone gives it back" }).toBeGreaterThan(beforeLoss);
+  });
+
+  test("fits a phone turned sideways, menu included", async ({ phones }) => {
+    const page = await phones.open({ player: await createPlayer("Shlok"), push: "on", reducedMotion: true });
+    await intoCave(page);
     await rotate(page, "landscape");
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const sizeOf = (sel: string) => document.querySelector(sel)!.getBoundingClientRect();
+          const [stage, bar] = [sizeOf("[data-cungeon]"), sizeOf("[data-floating-bar]")];
+          return { width: stage.width, height: stage.height, barIsARail: bar.height > bar.width };
+        }),
+      )
+      .toEqual({ ...LANDSCAPE, barIsARail: true });
+    await holdsStill(page);
     await expectFitsScreen(page);
     await page.getByRole("button", { name: "Menu" }).click();
     await expect(page.getByRole("region", { name: "Your kit" })).toBeVisible();
@@ -175,14 +231,12 @@ test.describe("cungeon drawler", () => {
   });
 
   test("starting a co-op run from camp takes both phones to floor 1 with monsters to fight", async ({ phones }) => {
-    const [shlok, chris] = await Promise.all([createPlayer("Shlok"), createPlayer("Chris")]);
-    const [a, b] = await Promise.all([phones.open({ player: shlok, push: "on" }), phones.open({ player: chris, push: "on" })]);
-    await intoCave(a);
-    await intoCave(b);
+    const [a, b] = await twoCalmPhones(phones, await shlokAndChris());
     await expect(a.getByRole("heading", { name: "Camp", level: 1 })).toBeVisible();
     await expect(a.getByRole("region", { name: "Start a run" })).toContainText("2 here");
     await startRun(a, "Co-op");
     await expect(b.getByRole("heading", { name: "Floor 1/5", level: 1 })).toBeVisible();
+    await drawn(b);
     await expect(b.locator("[data-cungeon]")).toHaveAttribute("data-run", "on");
     await expect
       .poll(async () => (await b.evaluate(() => (window as unknown as HookWindow).__cungeon.enemies())).length)
@@ -195,13 +249,19 @@ test.describe("cungeon drawler", () => {
     const page = await phones.open({ player, push: "on" });
     await intoCave(page);
     await startRun(page, "Co-op");
-    await patch(player.userId, { gold: 200 });
-    await expect(page.locator("[data-cungeon]")).toHaveAttribute("data-gold", "200");
     const merchant = await page.evaluate(() => (window as unknown as HookWindow).__cungeon.merchant());
     await moveTo(page, merchant.x, merchant.y);
     const shop = page.getByRole("dialog", { name: "Merchant" });
     await expect(shop).toBeVisible();
-    await shop.locator('[data-ware="potion"]').getByRole("button").click();
+    const potion = shop.locator('[data-ware="potion"]');
+    await expect(potion).toContainText(/That's \d+ gold\. You have 0\./);
+    await expect(potion.getByRole("button")).toBeDisabled();
+    await patch(player.userId, { gold: 200, bag: ["bomb", "bomb", "bomb"] });
+    await expect(potion).toContainText("Your bag is full.");
+    await patch(player.userId, { gold: 200, bag: [] });
+    await expect(page.locator("[data-cungeon]")).toHaveAttribute("data-gold", "200");
+    await expect(potion).not.toContainText(/That's|full/);
+    await potion.getByRole("button").click();
     await expect(page.locator("[data-cungeon]")).not.toHaveAttribute("data-gold", "200");
     await page.keyboard.press("Escape");
     await expect(shop).toHaveCount(0);
@@ -226,10 +286,8 @@ test.describe("cungeon drawler", () => {
   });
 
   test("a teammate who goes down is picked up by walking over to them", async ({ phones }) => {
-    const [shlok, chris] = await Promise.all([createPlayer("Shlok"), createPlayer("Chris")]);
-    const [a, b] = await Promise.all([phones.open({ player: shlok, push: "on" }), phones.open({ player: chris, push: "on" })]);
-    await intoCave(a);
-    await intoCave(b);
+    const [shlok, chris] = await shlokAndChris();
+    const [a, b] = await twoCalmPhones(phones, [shlok, chris]);
     await startRun(a, "Co-op");
     const f = await floorOn(a);
     const spot = campSpots(f)[5];
@@ -275,17 +333,43 @@ test.describe("cungeon drawler", () => {
     await expect(page.getByRole("heading", { name: "Floor 2/5", level: 1 })).toBeVisible();
   });
 
+  test("only people in the cave now count as here", async ({ phones }) => {
+    const [a, b] = await twoCalmPhones(phones, await shlokAndChris());
+    const picker = a.getByRole("region", { name: "Start a run" });
+    await expect(picker).toContainText("2 here");
+    await b.goto("/games");
+    await expect(picker).toContainText("1 here");
+    await expect(a.locator("[data-player]")).toHaveCount(2);
+  });
+
+  test("when the cave can't be entered, the way back stays and Try again gets you in", async ({ phones }) => {
+    const page = await phones.open({ player: await createPlayer("Shlok"), push: "on" });
+    await refusesTheFirst(page, "cungeon:enter");
+    await page.goto("/cungeon");
+    await expect(page.getByRole("button", { name: "Back" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await page.getByRole("button", { name: "Try again" }).click();
+    await drawn(page);
+    await expect(page.getByRole("heading", { name: "Camp", level: 1 })).toBeVisible();
+  });
+
   test("ending a run shows who did what, and one tap starts the next", async ({ phones }) => {
     const page = await phones.open({ player: await createPlayer("Shlok"), push: "on" });
     await intoCave(page);
     await startRun(page, "Co-op");
     await page.getByRole("button", { name: "Menu" }).click();
+    const menu = page.getByRole("dialog", { name: "Cungeon Drawler" });
+    const scores = menu.getByRole("region", { name: "Co-op · floor 1 of 5" });
+    await expect(scores).toContainText("You");
+    await expect(scores).not.toContainText("Shlok");
+    await expect(menu.getByRole("button", { name: "Share this game" })).toBeVisible();
     await page.getByRole("button", { name: "End the run" }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "End the run" }).click();
     const results = page.getByRole("region", { name: "Run results" });
     await expect(results).toBeVisible();
     await expect(results.getByRole("heading")).toHaveText("The cave won on floor 1");
     await expect(results.locator("[data-result-player]")).toHaveCount(1);
+    await expect(results.locator("[data-result-player]")).toContainText("You");
     await results.getByRole("button", { name: "Versus" }).click();
     await expect(page.getByRole("heading", { name: "Floor 1/4", level: 1 })).toBeVisible();
   });

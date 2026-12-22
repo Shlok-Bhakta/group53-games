@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import { getAuthUserId } from "@convex-dev/auth/server";
-import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
+import { internalMutation, query, type MutationCtx } from "./_generated/server";
+import { mutation } from "./lib/refusals";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { finishBySeats } from "./matches";
@@ -119,10 +120,7 @@ async function tell(ctx: MutationCtx, match: Doc<"matches">, g: Game, by: Id<"us
     const ph = s.phase;
     const nameFor = (seat: number) => (seat === up ? "you" : names[seat]);
     const lines = g.events.map((e) => say(e, nameFor)).filter((x): x is string => !!x);
-    const recap = lines
-      .slice(-2)
-      .join(" ")
-      .replace(/^./, (c) => c.toUpperCase());
+    const recap = lines.slice(-2).join(" ");
     if (ph.k === "debt") put(up, 0, `You owe ${money(ph.amount)}`, "Sell, mortgage or trade to raise it, or go bankrupt.");
     else if (ph.k === "auction")
       put(
@@ -131,7 +129,7 @@ async function tell(ctx: MutationCtx, match: Doc<"matches">, g: Game, by: Id<"us
         `Auction: ${squareName(ph.pos)}`,
         ph.leader >= 0 ? `${names[ph.leader]} leads at ${money(ph.high)}. Raise it or drop out.` : "Bid or drop out.",
       );
-    else put(up, 0, "Your turn", recap || "Your roll.");
+    else put(up, 0, "Your move", recap || "Your roll.");
   }
   for (const [seat, p] of pushes) await notifyMatch(ctx, match.players[seat].userId, match, { title: p.title, body: p.body });
 }

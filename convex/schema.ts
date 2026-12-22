@@ -89,7 +89,8 @@ export default defineSchema({
   })
     .index("by_status", ["status"])
     .index("by_mode_status", ["mode", "status"])
-    .index("by_creator_status", ["createdBy", "status"]),
+    .index("by_creator_status", ["createdBy", "status"])
+    .index("by_rematch_of", ["rematchOf"]),
   secrets: defineTable({ matchId: v.id("matches"), userId: v.optional(v.id("users")), data: v.any() }).index("by_match_user", [
     "matchId",
     "userId",

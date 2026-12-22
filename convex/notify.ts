@@ -1,5 +1,5 @@
 import type { MutationCtx } from "./_generated/server";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { ONLINE_WINDOW_MS } from "./presenceConfig";
 import { canonicalGamePath, matchPath, pushGamePath } from "./modes";
@@ -55,6 +55,17 @@ export async function notifyMatch(
   push: { title: string; body: string; url?: string },
 ) {
   await notify(ctx, userId, { title: push.title, body: push.body, url: push.url ?? matchPath(match), tag: matchTag(match) });
+}
+
+export async function notifyLobby(
+  ctx: MutationCtx,
+  userId: Id<"users">,
+  match: Pick<Doc<"matches">, "_id" | "mode" | "rematchOf">,
+  push: { title: string; body: string; url?: string },
+) {
+  const seesItFromTheLastGame =
+    !!match.rematchOf && (await isLookingAt(ctx, userId, matchPath({ _id: match.rematchOf, mode: match.mode })));
+  if (!seesItFromTheLastGame) await notifyMatch(ctx, userId, match, push);
 }
 
 export async function isTestUser(ctx: MutationCtx, userId: Id<"users">) {

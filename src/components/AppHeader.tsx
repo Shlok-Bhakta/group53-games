@@ -41,6 +41,7 @@ export function NavBar({
   const goBack = useGoBack(back);
   return (
     <header
+      data-nav-bar
       className={cn(
         "-mx-2 mb-2 grid min-h-12 grid-cols-[44px_minmax(0,1fr)_44px] items-center gap-2 pt-[calc(var(--safe-top)+34px)]",
         className,

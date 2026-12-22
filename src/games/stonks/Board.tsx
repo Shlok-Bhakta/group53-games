@@ -8,6 +8,7 @@ import { api } from "../../../convex/_generated/api";
 import type { Point } from "../../../convex/stonks/board";
 import { display, INDEX, marketClock } from "../../../convex/stonks/market";
 import { NavBar } from "@/components/AppHeader";
+import { MenuButton } from "@/components/GameMenu";
 import { Group, Section } from "@/components/parts";
 import { ago, useNow } from "@/lib/time";
 import { cn } from "@/lib/utils";
@@ -19,7 +20,8 @@ import { News } from "./News";
 import { Positions, Waiting } from "./Positions";
 import { usePro, ProToggle } from "./pro";
 import { StockSearch } from "./Search";
-import { BoardSkeleton, S } from "./skeletons";
+import { StonksMenu } from "./StonksMenu";
+import { BOARD_NAV_BAR, BoardSkeleton, S } from "./skeletons";
 import { axisFor, dayDomain, dirOf, earningsSoon, HOUR, StockChart, withLive } from "./StockChart";
 import { Ticker } from "./Ticker";
 import { Money, useFillNotice } from "./Trade";
@@ -40,6 +42,7 @@ export function StonksBoard() {
   useHereNow();
   useFillNotice(me);
   const [searching, setSearching] = useState(false);
+  const [menu, setMenu] = useState(false);
   const [pro] = usePro();
   const now = useNow(15_000);
   const clock = marketClock(now);
@@ -51,7 +54,18 @@ export function StonksBoard() {
 
   return (
     <div className="flex flex-col gap-6">
-      <NavBar title="Stonks" back="/games" action={<ProToggle />} />
+      <NavBar
+        title="Stonks"
+        back="/games"
+        className={BOARD_NAV_BAR}
+        action={
+          <span className="flex items-center gap-1">
+            <ProToggle />
+            <MenuButton onClick={() => setMenu(true)} />
+          </span>
+        }
+      />
+      <StonksMenu open={menu} onOpenChange={setMenu} crew={crew} />
       <StockSearch onActive={setSearching} />
       {searching ? null : (
         <>

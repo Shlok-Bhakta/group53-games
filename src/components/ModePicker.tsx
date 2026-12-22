@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import { motion } from "motion/react";
 import { HourglassMediumIcon, LightningIcon, UsersThreeIcon } from "@phosphor-icons/react";
 import { MODES, MODE_KEYS, modePath, type ModeKey } from "../../convex/modes";
+import { WholeWords } from "@/components/parts";
 import { cn } from "@/lib/utils";
 
 const KINDS = {
@@ -14,7 +15,7 @@ const KIND_ORDER = ["async", "realtime"] as const;
 const seatLabel = (mode: ModeKey) => {
   const m = MODES[mode];
   if (m.minPlayers < m.players) return `${m.minPlayers}–${m.players}`;
-  return m.players === 2 ? "1v1" : `${m.players}-Player`;
+  return m.players === 2 ? "1v1" : `${m.players}`;
 };
 
 type Props = {
@@ -40,13 +41,12 @@ export function ModePicker({ game, art, badge, rating }: Props) {
             animate={{ opacity: 1, y: 0 }}
             transition={{ type: "spring", bounce: 0, duration: 0.45, delay: i * 0.05 }}
           >
-            <ModeCard mode={mode} art={art(mode)} badge={badge?.(mode) ?? null} rating={rating?.(mode) ?? null} named />
+            <ModeCard mode={mode} art={art(mode)} badge={badge?.(mode) ?? null} rating={rating?.(mode) ?? null} showKind />
           </motion.section>
         ))}
       </div>
     );
   }
-  const titled = groups.some(({ modes }) => new Set(modes.map(seatLabel)).size < modes.length);
   return (
     <div className="flex flex-col gap-6">
       {groups.map(({ kind, modes }, gi) => {
@@ -64,7 +64,7 @@ export function ModePicker({ game, art, badge, rating }: Props) {
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ type: "spring", bounce: 0, duration: 0.45, delay: (gi * 2 + i) * 0.05 }}
                 >
-                  <ModeCard mode={mode} art={art(mode)} badge={badge?.(mode) ?? null} rating={rating?.(mode) ?? null} titled={titled} />
+                  <ModeCard mode={mode} art={art(mode)} badge={badge?.(mode) ?? null} rating={rating?.(mode) ?? null} />
                 </motion.div>
               ))}
             </div>
@@ -80,78 +80,44 @@ function ModeCard({
   art,
   badge,
   rating,
-  named,
-  titled,
+  showKind,
 }: {
   mode: ModeKey;
   art: ReactNode;
   badge: string | null;
   rating: { rating: number; games: number } | null;
-  named?: boolean;
-  titled?: boolean;
+  showKind?: boolean;
 }) {
   const m = MODES[mode];
   return (
     <Link
       to={modePath(mode)}
       data-slot="card"
-      className="relative flex min-h-44 flex-col gap-2 overflow-hidden rounded-lg bg-card p-3.5 transition-[transform,background-color] duration-100 ease-out active:scale-[0.97] active:bg-muted"
-      aria-label={titled ? m.name : `${KINDS[m.kind].title} ${seatLabel(mode)}`}
+      className="relative flex h-full min-h-44 flex-col gap-2 overflow-hidden rounded-lg bg-card p-3.5 transition-[transform,background-color] duration-100 ease-out active:scale-[0.97] active:bg-muted"
+      aria-label={m.name}
       data-mode={mode}
     >
       {art}
-      {titled ? (
-        <span className="mt-auto flex flex-col gap-0.5">
-          <span className="truncate font-display text-heading">{m.name}</span>
-          <span className="flex items-center justify-between gap-2">
-            <span className="flex items-center gap-1 text-footnote text-muted-foreground">
-              <UsersThreeIcon size={14} weight="fill" aria-hidden="true" />
-              {seatLabel(mode)}
-            </span>
-            {rating && (
-              <span
-                className={cn("font-display text-body tabular-nums", rating.games === 0 && "text-muted-foreground")}
-                aria-label={`Your rating ${rating.rating}`}
-              >
-                {rating.rating}
-              </span>
-            )}
-          </span>
+      <span className="mt-auto flex flex-col gap-0.5">
+        <span className="font-display text-heading">
+          <WholeWords text={m.name} />
         </span>
-      ) : named ? (
-        <span className="mt-auto flex flex-col gap-0.5">
-          <span className="flex items-center gap-1.5 font-display text-heading [&_svg]:size-[18px] [&_svg]:text-primary">
-            {KINDS[m.kind].icon}
-            {KINDS[m.kind].title}
+        <span className="flex items-center justify-between gap-2">
+          <span className="flex items-center gap-1 text-footnote text-muted-foreground">
+            {showKind && <span className="[&_svg]:size-3.5 [&_svg]:text-primary">{KINDS[m.kind].icon}</span>}
+            <UsersThreeIcon size={14} weight="fill" aria-hidden="true" />
+            {seatLabel(mode)}
           </span>
-          <span className="flex items-center justify-between gap-2">
-            <span className="flex items-center gap-1 text-footnote text-muted-foreground">
-              <UsersThreeIcon size={14} weight="fill" aria-hidden="true" />
-              {seatLabel(mode)}
-            </span>
-            {rating && (
-              <span
-                className={cn("font-display text-body tabular-nums", rating.games === 0 && "text-muted-foreground")}
-                aria-label={`Your rating ${rating.rating}`}
-              >
-                {rating.rating}
-              </span>
-            )}
-          </span>
-        </span>
-      ) : (
-        <span className="mt-auto flex flex-wrap items-end justify-between gap-x-2">
-          <span className="whitespace-nowrap font-display text-heading">{seatLabel(mode)}</span>
           {rating && (
             <span
-              className={cn("pb-0.5 font-display text-body tabular-nums", rating.games === 0 && "text-muted-foreground")}
+              className={cn("font-display text-body tabular-nums", rating.games === 0 && "text-muted-foreground")}
               aria-label={`Your rating ${rating.rating}`}
             >
               {rating.rating}
             </span>
           )}
         </span>
-      )}
+      </span>
       {badge && (
         <motion.span
           initial={{ scale: 0.8, opacity: 0 }}

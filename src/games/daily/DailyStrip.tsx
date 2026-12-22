@@ -5,8 +5,9 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { CaretRightIcon, CrownSimpleIcon } from "@phosphor-icons/react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
-import { DAILY_GAMES, dailyPath, findDailyGame } from "../../../convex/daily/games";
-import { Section } from "@/components/parts";
+import { dailyPath, findDailyGame } from "../../../convex/daily/games";
+import { ListRow } from "@/components/ListRow";
+import { Group, SectionTitle } from "@/components/parts";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
@@ -27,18 +28,27 @@ export function DailyStrip({ meId }: { meId: Id<"users"> | undefined }) {
     if (newest) strip.current?.scrollTo({ left: 0, behavior: reduced ? "auto" : "smooth" });
   }, [newest, reduced]);
   return (
-    <Section title="Dailies" bare action={<PasteButton size="sm" variant="secondary" className="-mb-1" />}>
+    <section aria-label="Dailies">
+      <SectionTitle action={<PasteButton size="sm" variant="secondary" className="-mb-1" />}>
+        <Link
+          to="/daily"
+          className="relative flex items-center gap-1 rounded-sm outline-none after:absolute after:-inset-x-2 after:-inset-y-2.5 focus-visible:ring-3 focus-visible:ring-ring/50 active:opacity-70"
+        >
+          Dailies
+          <CaretRightIcon weight="bold" className="size-4 text-muted-foreground" />
+        </Link>
+      </SectionTitle>
       {rounds === undefined ? (
         <Skeleton className="h-[116px] rounded-lg" />
       ) : rounds.length === 0 ? (
-        <Link
-          to="/daily"
-          data-slot="card"
-          className="flex min-h-16 items-center gap-3 rounded-lg bg-card px-4 transition-transform duration-100 ease-out active:scale-[0.97]"
-        >
-          <span className="min-w-0 flex-1 truncate text-callout text-muted-foreground">{DAILY_GAMES.map((g) => g.name).join(", ")}</span>
-          <CaretRightIcon weight="bold" className="shrink-0 text-muted-foreground" />
-        </Link>
+        <Group>
+          <ListRow
+            to="/daily"
+            size="lg"
+            title="Today's games"
+            trailing={<CaretRightIcon weight="bold" className="size-[18px] text-muted-foreground" />}
+          />
+        </Group>
       ) : (
         <div
           ref={strip}
@@ -108,6 +118,6 @@ export function DailyStrip({ meId }: { meId: Id<"users"> | undefined }) {
           })}
         </div>
       )}
-    </Section>
+    </section>
   );
 }

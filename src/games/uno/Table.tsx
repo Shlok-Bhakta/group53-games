@@ -6,6 +6,7 @@ import { isOutOfHand, type UnoState } from "../../../convex/uno/engine";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { Button } from "@/components/ui/button";
 import { seatColor } from "@/games/seats";
+import { plural } from "@/lib/text";
 import { cn } from "@/lib/utils";
 import { UnoCard } from "./Card";
 import type { Aim } from "./useCardDrag";
@@ -192,7 +193,7 @@ function Seat({ match, state, i, at, onTap }: { match: MatchView; state: UnoStat
       data-count={count}
       data-up={up || undefined}
       onClick={onTap}
-      aria-label={`${pl.name}: ${out ? "out" : `${count} cards`}`}
+      aria-label={`${pl.name}: ${out ? "out" : plural(count, "card")}`}
       className={cn("absolute flex w-[76px] flex-col items-center gap-0.5 rounded-md", out && "opacity-45")}
       style={{ left: at.x, top: at.y, translate: "-50% -50%" }}
     >
@@ -242,7 +243,7 @@ function Seat({ match, state, i, at, onTap }: { match: MatchView; state: UnoStat
               transition={{ type: "spring", bounce: 0.5, duration: 0.4 }}
               className={cn(
                 "absolute -top-2 -left-4 rounded-full px-1.5 font-display text-caption shadow-md",
-                state.forgot === i ? "bg-destructive text-destructive-foreground" : "bg-primary text-primary-foreground",
+                state.forgot === i ? "bg-destructive text-card" : "bg-primary text-primary-foreground",
               )}
             >
               {state.forgot === i ? "No UNO!" : "UNO"}
@@ -366,7 +367,7 @@ function Piles({
                 animate={{ scale: 1, opacity: 1 }}
                 exit={{ scale: 0.6, opacity: 0 }}
                 transition={{ type: "spring", bounce: 0.5 }}
-                className="rounded-full bg-destructive px-3 py-1 font-display text-callout whitespace-nowrap text-destructive-foreground shadow-md"
+                className="rounded-full bg-destructive px-3 py-1 font-display text-callout whitespace-nowrap text-card shadow-md"
                 data-pending={p.kind === "draw" ? p.amount : "roulette"}
               >
                 <motion.span
@@ -426,7 +427,7 @@ function Flights({ flights }: { flights: Flight[] }) {
 }
 
 const TONE: Record<"hit" | "good" | "info", string> = {
-  hit: "bg-destructive text-destructive-foreground",
+  hit: "bg-destructive text-card",
   good: "bg-primary text-primary-foreground",
   info: "bg-card text-foreground",
 };

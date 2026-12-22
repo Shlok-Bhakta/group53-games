@@ -78,7 +78,7 @@ for (const scheme of ["dark", "light"] as const) {
     const next = pageOf(0);
     await admin().mutation(anyApi.testing.setRack, { id, userId: m.players[0].userId, letters: "RAINBOW" });
     await next.reload();
-    await expect(next.getByText("Your turn")).toBeVisible();
+    await expect(next.getByText("Your move")).toBeVisible();
     await shot("game", next);
     for (const [l, x, y] of [["B", 8, 6]] as const) {
       await next

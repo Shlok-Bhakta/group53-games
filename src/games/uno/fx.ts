@@ -106,7 +106,7 @@ class FxStore {
   }
 }
 
-const cap = (t: string) => t[0].toUpperCase() + t.slice(1);
+export const cap = (t: string) => t[0].toUpperCase() + t.slice(1);
 
 export function useFx({
   view,

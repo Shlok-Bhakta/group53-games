@@ -1,5 +1,6 @@
 import { v } from "convex/values";
-import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { mutation } from "./lib/refusals";
 import type { Doc, Id } from "./_generated/dataModel";
 import { finishBySeats } from "./matches";
 import { MODES, settingsOf, type ModeKey } from "./modes";
@@ -215,19 +216,22 @@ async function tell(
   }
 }
 
+const MOVED_ON = "The hand moved on. Have another look.";
+
 export const move = mutation({
   args: {
     id: v.id("matches"),
     hand: v.number(),
     street: v.number(),
+    moveCount: v.optional(v.number()),
     kind: v.union(v.literal("fold"), v.literal("check"), v.literal("call"), v.literal("raise"), v.literal("draw")),
     to: v.optional(v.number()),
     discard: v.optional(v.array(v.number())),
   },
-  handler: async (ctx, { id, hand, street, kind, to, discard }) => {
+  handler: async (ctx, { id, hand, street, moveCount, kind, to, discard }) => {
     const { userId, match, seat } = await onTurn(ctx, id, { game: "poker" });
     const state = match.state as PokerState;
-    if (state.hand !== hand || state.street !== street) throw new Error("The hand moved on. Have another look.");
+    if (state.hand !== hand || state.street !== street || (moveCount ?? match.moveCount) !== match.moveCount) throw new Error(MOVED_ON);
     const action: Action = kind === "raise" ? { kind, to: to ?? 0 } : kind === "draw" ? { kind, discard: discard ?? [] } : { kind };
     await apply(ctx, match, (t) => act(t, seat, action), userId);
   },
@@ -238,15 +242,18 @@ export const plan = mutation({
     id: v.id("matches"),
     hand: v.number(),
     street: v.number(),
+    seen: v.optional(v.number()),
     kind: v.optional(v.union(v.literal("checkfold"), v.literal("check"), v.literal("call"))),
     amount: v.optional(v.number()),
   },
-  handler: async (ctx, { id, hand, street, kind, amount }) => {
+  handler: async (ctx, { id, hand, street, seen, kind, amount }) => {
     const { userId, match, seat } = await seated(ctx, id, { game: "poker", active: false });
+    const state = match.state as PokerState;
+    if (match.status === "active" && (state.hand !== hand || state.street !== street)) return;
+    const actedSince = match.status === "active" && seen !== undefined && state.log.slice(seen).some((e) => e.seat === seat);
+    if (actedSince) throw new Error(MOVED_ON);
     await clearDraft(ctx, id, userId);
     if (!kind || match.status !== "active") return;
-    const state = match.state as PokerState;
-    if (state.hand !== hand || state.street !== street) return;
     const pre: Pre = { kind, amount: amount ?? 0, hand: state.hand, street: state.street };
     if (state.turn === seat) {
       const now = plannedMove(state, seat, pre);

@@ -8,7 +8,7 @@ import { OnlineDot, useHere } from "@/presence";
 import { seatColor } from "@/games/seats";
 import type { Player } from "@/games/types";
 import { cn } from "@/lib/utils";
-import { chips } from "../format";
+import { chipCount, chips } from "../format";
 import { PACE, cardsHeld, type Show } from "../show";
 import { DECK_W, FLIGHT, Flying, Roll, SPRING, toward } from "./motion";
 
@@ -47,7 +47,7 @@ export function Seat({
       data-up={up}
       data-out={out || folded}
       role="group"
-      aria-label={`${player.name}, ${chips(show.stacks[seat])} chips${label ? `, ${label}` : ""}`}
+      aria-label={`${player.name}, ${chipCount(show.stacks[seat])}${label ? `, ${label}` : ""}`}
       className={cn(
         "relative flex min-w-0 max-w-[92px] flex-1 flex-col items-center transition-[translate] duration-300",
         up && "-translate-y-1",

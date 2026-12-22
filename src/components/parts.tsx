@@ -1,12 +1,12 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 import { useMutation, useQuery } from "convex/react";
 import { motion } from "motion/react";
-import { SwordIcon } from "@phosphor-icons/react";
+import { ArrowsClockwiseIcon, SwordIcon } from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import type { MatchView } from "../../convex/matches";
-import { GAMES, MODES, flexibleSeats, matchPath, seedSummary, type ModeKey } from "../../convex/modes";
+import { GAMES, MODES, flexibleSeats, matchPath, modesOf, seedSummary, type ModeKey } from "../../convex/modes";
 import { AvatarStack, PlayerAvatar } from "@/components/PlayerAvatar";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
@@ -19,8 +19,17 @@ import { ListRow } from "@/components/ListRow";
 const modeLabel = (mode: string) => MODES[mode as ModeKey]?.name ?? mode;
 export const fullModeLabel = (mode: string) => {
   const m = MODES[mode as ModeKey];
-  return m ? `${GAMES[m.game].name} ${m.name}` : mode;
+  if (!m) return mode;
+  return modesOf(m.game).length === 1 ? GAMES[m.game].name : `${GAMES[m.game].name} ${m.name}`;
 };
+
+export const WholeWords = ({ text }: { text: string }) =>
+  text.split(" ").map((word, i) => (
+    <Fragment key={i}>
+      {i > 0 && " "}
+      <span className="whitespace-nowrap">{word}</span>
+    </Fragment>
+  ));
 
 export function SectionTitle({ children, action, className }: { children: ReactNode; action?: ReactNode; className?: string }) {
   return (
@@ -93,7 +102,9 @@ function detail(match: MatchView) {
 }
 
 export function MatchRow({ match, meId, status, vs }: { match: MatchView; meId?: Id<"users">; status: ReactNode; vs?: boolean }) {
-  const others = vs ? match.players : match.players.filter((p) => p.userId !== meId);
+  const seated = vs ? match.players : match.players.filter((p) => p.userId !== meId);
+  const asked = match.status === "waiting" ? match.invitedPeople.filter((p) => !p.joined && p.userId !== meId) : [];
+  const others = seated.length > 0 ? seated : asked;
   const label = others.map((p) => p.name).join(vs && others.length === 2 ? " vs " : ", ");
   return (
     <ListRow
@@ -128,7 +139,7 @@ export function ResultChip({ match, meId }: { match: MatchView; meId?: Id<"users
   const mine = !!meId && match.players.some((p) => p.userId === meId);
   if (mine && !r.draw && r.winners.includes(meId!)) return <Chip tone="win">Won</Chip>;
   if (mine) {
-    const place = r.standings?.findIndex((g) => g.includes(meId!)) ?? -1;
+    const place = match.players.length > 2 ? (r.standings?.findIndex((g) => g.includes(meId!)) ?? -1) : -1;
     return <Chip tone="quiet">{r.draw ? "Draw" : place > 0 ? ordinal(place + 1) : "Lost"}</Chip>;
   }
   const winners = match.players.filter((p) => r.winners.includes(p.userId)).map((p) => p.name);
@@ -149,6 +160,7 @@ export function InviteCard({ match }: { match: MatchView }) {
   const host = match.players.find((p) => p.userId === match.createdBy) ?? match.players[0];
   const m = MODES[match.mode as ModeKey];
   const alsoAsked = match.invitedPeople.length - 1;
+  const rematch = !!match.rematchOf;
   return (
     <motion.section
       layout
@@ -158,12 +170,14 @@ export function InviteCard({ match }: { match: MatchView }) {
       transition={{ type: "spring", bounce: 0, duration: 0.3 }}
       data-slot="card"
       className="flex flex-col gap-3 rounded-lg bg-card p-3.5 ring-2 ring-primary/60"
-      aria-label={`Challenge from ${host.name}`}
+      aria-label={`${rematch ? "Rematch" : "Challenge"} from ${host.name}`}
     >
       <div className="flex items-center gap-3">
         <PlayerAvatar name={host.name} image={host.image} frame={host.frame} frameColor={host.frameColor} size={44} />
         <p className="min-w-0 flex-1">
-          <span className="block truncate font-semibold">{host.name} challenged you</span>
+          <span className="line-clamp-2 font-semibold text-pretty">
+            {rematch ? `${host.name} wants a rematch` : `${host.name} challenged you`}
+          </span>
           <span className="block truncate text-footnote text-muted-foreground">
             {fullModeLabel(match.mode)}
             {m.players > 2 && alsoAsked > 0 ? `, with ${alsoAsked} other${alsoAsked > 1 ? "s" : ""}` : ""}
@@ -176,7 +190,7 @@ export function InviteCard({ match }: { match: MatchView }) {
         </AsyncButton>
         <AsyncButton
           size="lg"
-          icon={<SwordIcon weight="bold" />}
+          icon={rematch ? <ArrowsClockwiseIcon weight="bold" /> : <SwordIcon weight="bold" />}
           onClick={() => join({ id: match._id }).then(() => navigate(matchPath(match)))}
         >
           Accept

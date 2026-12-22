@@ -7,7 +7,7 @@ const SHARE = ["01002", "02120", "22202", "22222"];
 export function WordleBanner() {
   return (
     <div className="flex h-[150px] items-center justify-center">
-      <Tiles word="WORDLE" states={["green", "yellow", "gray", "green", "hit", "green"]} size="lg" flip label="PvP Wordle" />
+      <Tiles word="WORDLE" states={["green", "yellow", "gray", "green", "hit", "green"]} size="md" flip label="PvP Wordle" />
     </div>
   );
 }

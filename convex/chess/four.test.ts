@@ -278,7 +278,10 @@ describe("four-player chess", () => {
     await g.red.as.mutation(api.matches.rematch, { id: g.id });
     await g.blue.as.mutation(api.matches.rematch, { id: g.id });
     await g.green.as.mutation(api.matches.rematch, { id: g.id });
-    expect((await match(t, g.id))!.rematch).toMatchObject({ status: "pending", yes: [g.red.userId, g.blue.userId, g.green.userId] });
+    expect((await g.red.as.query(api.matches.get, { id: g.id }))!.rematch).toMatchObject({
+      status: "pending",
+      yes: [g.red.userId, g.blue.userId, g.green.userId],
+    });
     const next = (await g.yellow.as.mutation(api.matches.rematch, { id: g.id }))!;
     const m = (await match(t, next))!;
     expect(m.status).toBe("active");
@@ -286,6 +289,65 @@ describe("four-player chess", () => {
     expect([colorOf(g.blue), colorOf(g.yellow), colorOf(g.green), colorOf(g.red)], "blue moves up to red, red goes round to green").toEqual(
       ["red", "blue", "yellow", "green"],
     );
+  });
+
+  test("turning a rematch down opens the seat to the crew", async () => {
+    const t = setup();
+    const g = await fourGame(t);
+    const fifth = await signedIn(t, "Alex");
+    for (const p of [g.green, g.blue, g.red]) await p.as.mutation(api.matches.resign, { id: g.id });
+    for (const p of [g.red, g.blue, g.green]) await p.as.mutation(api.matches.rematch, { id: g.id });
+    const offer = async () => (await g.red.as.query(api.matches.get, { id: g.id }))!.rematch!;
+    await g.yellow.as.mutation(api.matches.decline, { id: (await offer()).matchId });
+    const next = await offer();
+    expect(next).toMatchObject({ status: "pending", waitingOn: [] });
+    vi.advanceTimersByTime(20 * 3600_000);
+    await t.mutation(internal.matches.sweep, {});
+    expect((await offer()).status, "the free seat gets a day").toBe("pending");
+    await fifth.as.mutation(api.matches.join, { id: next.matchId });
+    const m = (await match(t, next.matchId))!;
+    expect(m.status).toBe("active");
+    expect(
+      m.players.map((p) => p.userId),
+      "the newcomer sits last",
+    ).toEqual([g.blue.userId, g.green.userId, g.red.userId, fifth.userId]);
+  });
+
+  test("a rematch's free seat is offered, but never stands in for the queue", async () => {
+    const t = setup();
+    const g = await fourGame(t);
+    const fifth = await signedIn(t, "Alex");
+    for (const p of [g.green, g.blue, g.red]) await p.as.mutation(api.matches.resign, { id: g.id });
+    await g.red.as.mutation(api.matches.rematch, { id: g.id });
+    const next = (await g.red.as.query(api.matches.get, { id: g.id }))!.rematch!.matchId;
+    await g.blue.as.mutation(api.matches.decline, { id: next });
+    expect((await fifth.as.query(api.matches.lobby, { mode: "chess:four" }))!.open.map((m) => m._id)).toEqual([next]);
+    const fresh = await g.red.as.mutation(api.matches.queue, { mode: "chess:four" });
+    expect(fresh, "whoever asked can still find a game").not.toBe(next);
+    expect(await fifth.as.mutation(api.matches.queue, { mode: "chess:four" }), "and so can anyone else").toBe(fresh);
+  });
+
+  test("a rematch waits as long as someone hasn't answered, then a free seat waits a day like any lobby", async () => {
+    const t = setup();
+    const g = await fourGame(t);
+    for (const p of [g.green, g.blue, g.red]) await p.as.mutation(api.matches.resign, { id: g.id });
+    await g.red.as.mutation(api.matches.rematch, { id: g.id });
+    const offer = async () => (await g.red.as.query(api.matches.get, { id: g.id }))!.rematch!;
+    const next = (await offer()).matchId;
+    const daysPass = async (days: number) => {
+      vi.advanceTimersByTime(days * 24 * 3600_000 + 1);
+      await t.mutation(internal.matches.sweep, {});
+    };
+    for (const p of [g.blue, g.green]) {
+      await p.as.mutation(api.matches.decline, { id: next });
+      await daysPass(9);
+      expect((await offer()).status).toBe("pending");
+    }
+    await g.yellow.as.mutation(api.matches.decline, { id: next });
+    await t.mutation(internal.matches.sweep, {});
+    expect((await offer()).status).toBe("pending");
+    await daysPass(1);
+    expect((await offer()).status).toBe("declined");
   });
 });
 

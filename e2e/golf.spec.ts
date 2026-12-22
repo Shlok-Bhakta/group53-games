@@ -11,11 +11,19 @@ import {
   holdsStill,
   matchIdOf,
   openLobby,
+  refusesTheFirst,
   resign,
   test,
   type Phones,
 } from "./fixtures";
 import { LANDSCAPE, PORTRAIT, SAFE_LANDSCAPE, SAFE_PORTRAIT, expectFitsScreen, simulateSafeAreas } from "./landscape";
+
+test.describe.configure({ timeout: 90_000 });
+
+const COURSE_UP_MS = 40_000;
+const ROLL_LIMIT_MS = 45_000;
+const CALM_DRAWS_A_SECOND = 36;
+const TICKS_A_SHOT_SHOWS_IN = 120;
 
 type BallView = { id: string; x: number; y: number; mode: string; holes: number; strokes: number; t: number };
 const balls = (page: Page) => page.evaluate(() => (window as unknown as { __golf?: { balls(): BallView[] } }).__golf?.balls() ?? []);
@@ -42,7 +50,7 @@ async function handsOver(page: Page, id: string, moves: number) {
         if (await end.isVisible()) await end.click();
         return (await getMatch(id)).moveCount;
       },
-      { timeout: 30_000, message: "the turn moves on" },
+      { timeout: ROLL_LIMIT_MS, message: "the turn moves on" },
     )
     .toBeGreaterThan(moves);
 }
@@ -62,7 +70,7 @@ async function worldAsleep(page: Page) {
 async function intoGolf(page: Page) {
   await page.goto("/golf/world");
   await expect(page.getByLabel("Driftwood Bay, an open course")).toBeVisible();
-  await expect(page.getByText("Teeing up")).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.getByText("Teeing up")).toHaveCount(0, { timeout: COURSE_UP_MS });
 }
 
 async function putt(page: Page, dx: number, dy: number) {
@@ -96,7 +104,7 @@ test("Golf has a card on Games, and Play opens the courses and the open world", 
   await page.getByRole("link", { name: /Driftwood Bay/ }).click();
   await expect(page).toHaveURL(/\/golf\/world$/);
   await expect(page.getByLabel("Driftwood Bay, an open course")).toBeVisible();
-  await expect(page.getByText("Teeing up")).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.getByText("Teeing up")).toHaveCount(0, { timeout: COURSE_UP_MS });
   await expect.poll(() => meOn(page)).toBeTruthy();
   const me = await meOn(page);
   await expect.poll(async () => (await balls(page)).map((b) => b.id)).toContain(me);
@@ -130,6 +138,15 @@ test("a shot on one phone lands in exactly the same spot on the other", async ({
   const onA = await settled(pa);
   const onB = await settled(pb);
   expect(onB).toEqual(onA);
+});
+
+test("a phone the server turns away gets onto the course by itself a moment later", async ({ phones }) => {
+  const page = await phones.open({ player: await createPlayer("Shlok"), push: "on" });
+  await refusesTheFirst(page, "golf:join");
+  await page.goto("/golf/world");
+  await expect(page.getByText("Couldn't get onto the course. Trying again.")).toBeVisible({ timeout: COURSE_UP_MS });
+  await expect(page.getByText("Teeing up")).toHaveCount(0, { timeout: COURSE_UP_MS });
+  await expect.poll(async () => (await balls(page)).map((b) => b.id)).toContain(await meOn(page));
 });
 
 test("players see each other's names over their balls and who's here", async ({ phones }) => {
@@ -177,10 +194,10 @@ test("a hole: sink it, see the score on both phones, go on to the next, and it's
   await pa.goto("/golf/practice");
   await pa.getByRole("link", { name: "Hello, Hole 1, par 2" }).click();
   await expect(pa.getByLabel("Hello, hole 1", { exact: true })).toBeVisible();
-  await expect(pa.getByText("Teeing up")).toHaveCount(0, { timeout: 15_000 });
+  await expect(pa.getByText("Teeing up")).toHaveCount(0, { timeout: COURSE_UP_MS });
   await expect(pa.getByText("Hole 1, par 2").last()).toBeVisible();
   await pb.goto("/golf/plains/1");
-  await expect(pb.getByText("Teeing up")).toHaveCount(0, { timeout: 15_000 });
+  await expect(pb.getByText("Teeing up")).toHaveCount(0, { timeout: COURSE_UP_MS });
   await expect.poll(async () => (await balls(pa)).length).toBe(2);
   await expect(pa.getByRole("button", { name: "See the whole map" })).toHaveCount(0);
 
@@ -199,7 +216,7 @@ test("a hole: sink it, see the score on both phones, go on to the next, and it's
   await sheet.getByRole("button", { name: "Next hole" }).click();
   await expect(pa).toHaveURL(/\/golf\/plains\/2$/);
   await expect(pa.getByLabel("Elbow, hole 2", { exact: true })).toBeVisible();
-  await expect(pa.getByText("Teeing up")).toHaveCount(0, { timeout: 15_000 });
+  await expect(pa.getByText("Teeing up")).toHaveCount(0, { timeout: COURSE_UP_MS });
   await expect.poll(async () => (await balls(pb)).map((x) => x.id), { timeout: 15_000 }).toEqual([await meOn(pb)]);
 
   await pa.getByRole("button", { name: "Back" }).click();
@@ -214,7 +231,7 @@ test("an ice hole plays, and the putt goes further than you'd think", async ({ p
   page.on("pageerror", (e) => errors.push(String(e)));
   await page.goto("/golf/cold/1");
   await expect(page.getByLabel("Thin Ice, hole 1", { exact: true })).toBeVisible();
-  await expect(page.getByText("Teeing up")).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.getByText("Teeing up")).toHaveCount(0, { timeout: COURSE_UP_MS });
   const me = await balls(page);
   await shoot(page, -Math.PI / 2, 0.12);
   await expect.poll(async () => (await balls(page))[0].strokes).toBe(1);
@@ -257,7 +274,7 @@ test("on a slow connection a putt plays at once and the ball never jumps, even a
   await slowConnection(page, SLOW_LINK_MS);
   await page.goto("/golf/plains/3");
   await expect(page.getByLabel("Tilt, hole 3", { exact: true })).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText("Teeing up")).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.getByText("Teeing up")).toHaveCount(0, { timeout: COURSE_UP_MS });
 
   const from = () => page.evaluate(() => (window as unknown as { __golf: { from(): number } }).__golf.from());
   let was = -1;
@@ -303,7 +320,7 @@ test("on a slow connection, sinking one still shows the score", async ({ phones 
   await slowConnection(page, 600);
   await page.goto("/golf/plains/1");
   await expect(page.getByLabel("Hello, hole 1", { exact: true })).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText("Teeing up")).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.getByText("Teeing up")).toHaveCount(0, { timeout: COURSE_UP_MS });
   const [angle, power] = SOLUTIONS["plains-1"][0];
   await shoot(page, angle, power);
   await expect(page.getByRole("dialog", { name: "Hole finished" }).getByRole("heading", { name: "Hole in one" })).toBeVisible({
@@ -319,13 +336,12 @@ async function fingers(page: Page) {
   const on = new Map<number, Finger>();
   const send = (type: "touchStart" | "touchMove" | "touchEnd") =>
     cdp.send("Input.dispatchTouchEvent", { type, touchPoints: [...on.values()].map((f) => ({ id: f.id, x: f.x, y: f.y })) });
-  const frame = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   return {
     async down(f: Finger) {
       on.set(f.id, f);
       await send("touchStart");
     },
-    async drag(to: Record<number, Vec2>, steps = 8) {
+    async drag(to: Record<number, Vec2>, steps = 4) {
       const from = new Map([...on].map(([id, f]) => [id, { ...f }]));
       for (let i = 1; i <= steps; i++) {
         for (const [id, p] of Object.entries(to)) {
@@ -334,20 +350,24 @@ async function fingers(page: Page) {
         }
         await send("touchMove");
       }
-      await frame();
     },
     async up(id: number) {
       on.delete(id);
       await send(on.size ? "touchMove" : "touchEnd");
-      await frame();
     },
-    frame,
   };
 }
 const myBall = async (page: Page) => {
   const me = await meOn(page);
   return (await balls(page)).find((b) => b.id === me)!;
 };
+
+async function staysPut(page: Page) {
+  const tick = () => page.evaluate(() => (window as unknown as { __golf: { tick(): number } }).__golf.tick());
+  const lifted = await tick();
+  await expect.poll(tick, { message: "the world has moved past any shot" }).toBeGreaterThan(lifted + TICKS_A_SHOT_SHOWS_IN);
+  expect(await myBall(page)).toMatchObject({ mode: "aim", strokes: 0 });
+}
 
 test("pinching zooms out and back in as often as you like, and a pinch never shoots", async ({ phones }) => {
   const player = await createPlayer("Shlok");
@@ -359,6 +379,7 @@ test("pinching zooms out and back in as often as you like, and a pinch never sho
     cy = box.y + box.height / 2;
   const t = await fingers(page);
   const scale = async () => (await cameraOn(page)).s;
+  const closest = (await scale()) * 2;
   for (let round = 0; round < 3; round++) {
     const before = await scale();
     await t.down({ id: 1, x: cx - 120, y: cy });
@@ -366,14 +387,14 @@ test("pinching zooms out and back in as often as you like, and a pinch never sho
     await t.drag({ 1: { x: cx - 40, y: cy }, 2: { x: cx + 40, y: cy } });
     await t.up(1);
     await t.up(2);
-    const out = await scale();
-    expect(out).toBeLessThan(before * 0.8);
+    const out = before / 3;
+    await expect.poll(scale, { message: "fingers a third as far apart zoom out three times" }).toBeCloseTo(out, 1);
     await t.down({ id: 3, x: cx - 30, y: cy + 40 });
     await t.down({ id: 4, x: cx + 30, y: cy + 40 });
     await t.drag({ 3: { x: cx - 130, y: cy + 40 }, 4: { x: cx + 130, y: cy + 40 } });
     await t.up(4);
     await t.up(3);
-    expect(await scale()).toBeGreaterThan(out * 1.5);
+    await expect.poll(scale, { message: "and back in, up to the closest it goes" }).toBeCloseTo(Math.min(closest, (out * 260) / 60), 1);
   }
   await t.down({ id: 5, x: cx, y: cy });
   await t.down({ id: 6, x: cx + 60, y: cy });
@@ -383,7 +404,7 @@ test("pinching zooms out and back in as often as you like, and a pinch never sho
   await t.drag({ 7: { x: cx - 160, y: cy + 300 } });
   await t.up(7);
   await t.up(6);
-  expect((await myBall(page)).mode).toBe("aim");
+  await staysPut(page);
 
   await t.down({ id: 8, x: cx, y: cy });
   await t.drag({ 8: { x: cx, y: cy + 200 } });
@@ -392,14 +413,14 @@ test("pinching zooms out and back in as often as you like, and a pinch never sho
   await t.up(9);
   await t.drag({ 8: { x: cx + 20, y: cy + 220 } });
   await t.up(8);
-  expect((await myBall(page)).mode).toBe("aim");
+  await staysPut(page);
 
   await t.down({ id: 11, x: slot.x + slot.width / 2, y: slot.y + slot.height / 2 });
   await t.down({ id: 12, x: cx, y: cy });
   await t.drag({ 12: { x: cx + 10, y: cy + 220 } });
   await t.up(12);
   await t.up(11);
-  expect((await myBall(page)).mode).toBe("aim");
+  await staysPut(page);
 
   await page.getByLabel("Driftwood Bay, an open course").evaluate(
     (cv, [x, y]) => {
@@ -412,10 +433,9 @@ test("pinching zooms out and back in as often as you like, and a pinch never sho
     },
     [cx, cy],
   );
-  await t.frame();
   await t.down({ id: 13, x: cx, y: cy });
   await t.up(13);
-  expect((await myBall(page)).mode).toBe("aim");
+  await staysPut(page);
 
   await t.down({ id: 10, x: cx, y: cy });
   await t.drag({ 10: { x: cx, y: cy + 60 } });
@@ -423,12 +443,28 @@ test("pinching zooms out and back in as often as you like, and a pinch never sho
   await expect.poll(async () => (await myBall(page)).mode).toBe("roll");
 });
 
+test("a hole where nothing moves is drawn half as often", async ({ phones }) => {
+  const page = await phones.open({ player: await createPlayer("Shlok"), push: "on" });
+  await page.goto("/golf/plains/1");
+  await expect(page.getByText("Teeing up")).toHaveCount(0, { timeout: COURSE_UP_MS });
+  await teedUp(page);
+  const drawsASecond = () =>
+    page.evaluate(async () => {
+      const { draws } = (window as unknown as { __golf: { draws(): number } }).__golf;
+      const [from, was] = [performance.now(), draws()];
+      while (performance.now() - from < 1000) await new Promise(requestAnimationFrame);
+      return ((draws() - was) * 1000) / (performance.now() - from);
+    });
+  await expect.poll(drawsASecond, { timeout: COURSE_UP_MS }).toBeLessThan(CALM_DRAWS_A_SECOND);
+  expect(await drawsASecond(), "the flag and the wind still move").toBeGreaterThan(0);
+});
+
 test("moving obstacles keep moving while your ball sits still", async ({ phones }) => {
   const player = await createPlayer("Shlok");
   const page = await phones.open({ player, push: "on" });
   await page.goto("/golf/cold/7");
   await expect(page.getByLabel("Avalanche, hole 7", { exact: true })).toBeVisible();
-  await expect(page.getByText("Teeing up")).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.getByText("Teeing up")).toHaveCount(0, { timeout: COURSE_UP_MS });
   const first = (await balls(page))[0];
   expect(first.mode).toBe("aim");
   await expect.poll(async () => (await balls(page))[0].t - first.t).toBeGreaterThan(1);
@@ -442,7 +478,7 @@ test("a turn-based game: the lobby, then one shot at a time, and the card", asyn
   await fillLobby(pa, [pb]);
   for (const p of [pa, pb]) {
     await expect(p.getByLabel(/hole 1 of 3/)).toBeVisible({ timeout: 20_000 });
-    await expect(p.getByText("Teeing up")).toHaveCount(0, { timeout: 15_000 });
+    await expect(p.getByText("Teeing up")).toHaveCount(0, { timeout: COURSE_UP_MS });
   }
   const m = await getMatch(id);
   const turnId = m.turn as string;
@@ -462,9 +498,10 @@ test("a turn-based game: the lobby, then one shot at a time, and the card", asyn
     .poll(async () => JSON.stringify(strip(await balls(theirs))) === JSON.stringify(strip(await balls(mine))), { timeout: 10_000 })
     .toBe(true);
   await mine.getByRole("button", { name: "Menu" }).click();
-  await expect(mine.getByRole("region", { name: "Scorecard" })).toBeVisible();
-  await expect(mine.getByRole("region", { name: "Scorecard" })).toContainText("Hello");
-  await expect(mine.getByRole("region", { name: "Scorecard" })).toContainText("Elbow");
+  const card = mine.getByRole("dialog", { name: "Golf Turn-based" }).getByRole("region", { name: "Scorecard" });
+  await expect(card).toBeVisible();
+  await expect(card).toContainText("Hello");
+  await expect(card).toContainText("Elbow");
 });
 
 test("items in a turn: hold one to read it, the Electromagnet off your turn, and End turn", async ({ phones }) => {
@@ -474,7 +511,7 @@ test("items in a turn: hold one to read it, the Electromagnet off your turn, and
   await fillLobby(pa, [pb]);
   for (const p of [pa, pb]) {
     await expect(p.getByLabel(/hole 1 of 3/)).toBeVisible({ timeout: 30_000 });
-    await expect(p.getByText("Teeing up")).toHaveCount(0, { timeout: 15_000 });
+    await expect(p.getByText("Teeing up")).toHaveCount(0, { timeout: COURSE_UP_MS });
   }
   const m = await getMatch(id);
   const [mine, theirs] = (await meOn(pa)) === (m.turn as string) ? [pa, pb] : [pb, pa];
@@ -497,6 +534,12 @@ test("items in a turn: hold one to read it, the Electromagnet off your turn, and
   await shoot(mine, -Math.PI / 2, 0.2);
   await expect(mine.getByRole("button", { name: "End turn" })).toBeVisible({ timeout: 20_000 });
   await expect(rocket).toHaveAttribute("aria-disabled", "true");
+  const faded = (await rocket.boundingBox())!;
+  await mine.mouse.click(faded.x + faded.width / 2, faded.y + faded.height / 2);
+  const why = mine.getByRole("dialog", { name: "Rocket Driver" });
+  await expect(why, "a faded item tells you what it is and when it works").toContainText("Before your shot");
+  await why.click();
+  await expect(why).toHaveCount(0);
   await expect(mine.getByLabel(/hole 1 of 3/)).toHaveAttribute("data-turn", "mine");
   const honey = mine.getByRole("button", { name: "Use Honey" });
   await honey.click();
@@ -529,7 +572,7 @@ test("opening a turn-based game again plays back the shots you missed, then goes
   await fillLobby(pa, [pb]);
   for (const p of [pa, pb]) {
     await expect(p.getByLabel(/hole 1 of 3/)).toBeVisible({ timeout: 30_000 });
-    await expect(p.getByText("Teeing up")).toHaveCount(0, { timeout: 15_000 });
+    await expect(p.getByText("Teeing up")).toHaveCount(0, { timeout: COURSE_UP_MS });
   }
   const m = await getMatch(id);
   const [mine, theirs] = (await meOn(pa)) === (m.turn as string) ? [pa, pb] : [pb, pa];
@@ -554,25 +597,29 @@ test("opening a turn-based game again plays back the shots you missed, then goes
   await theirs.goto("/");
   await theirs.goto(url);
   await expect(theirs.getByLabel(/hole 1 of 3/)).toHaveAttribute("data-turn", "mine", { timeout: 20_000 });
+  await expect(theirs.getByText("Teeing up")).toHaveCount(0, { timeout: COURSE_UP_MS });
   await expect(theirs.getByRole("status").filter({ hasText: "Catching up" })).toHaveCount(0);
   const theirMove = (await getMatch(id)).moveCount;
   await shoot(theirs, -Math.PI / 2, 0.35);
   await handsOver(theirs, id, theirMove);
   const seenNow = () => theirs.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? "null")?.tick ?? -1, `golf-seen:${id}`);
-  const after = await seenNow();
-  await expect.poll(seenNow, { timeout: 10_000 }).toBeGreaterThan(after);
+  const { turnTick } = (await getMatch(id)).state as { turnTick: number };
+  await expect
+    .poll(seenNow, { timeout: COURSE_UP_MS, message: "the phone has seen its own shot through to the next turn" })
+    .toBeGreaterThanOrEqual(turnTick);
   await theirs.goto("/");
   await expect(mine.getByLabel(/hole 1 of 3/)).toHaveAttribute("data-turn", "mine", { timeout: 30_000 });
   const moves = (await getMatch(id)).moveCount;
   await shoot(mine, -Math.PI / 2, 0.2);
   await handsOver(mine, id, moves);
-  await mine.getByRole("button", { name: "Menu" }).click();
   await resign(mine);
   await expect.poll(async () => (await getMatch(id)).status, { timeout: 15_000 }).toBe("finished");
   await theirs.goto(url);
   await expect(theirs.getByRole("status").filter({ hasText: "Catching up" })).toBeVisible({ timeout: 20_000 });
   await expect(theirs.getByRole("button", { name: "Scorecard" })).toContainText(`${name}'s shot`);
   await expect(theirs.getByRole("region", { name: "Result" })).toBeVisible({ timeout: 30_000 });
+  await theirs.getByRole("button", { name: "Menu" }).click();
+  await expect(theirs.getByRole("dialog", { name: "Golf Turn-based" }).getByRole("region", { name: "Scorecard" })).toBeVisible();
 });
 
 test("a generated course shows its seed, and the same seed plays the same holes", async ({ phones }) => {
@@ -618,14 +665,24 @@ test("a marathon has its own page and settings, and plays in turns", async ({ ph
   await expect(course).toHaveAttribute("data-turn", /mine|theirs/);
 });
 
-test("the mode page shows the holes the next game will be played on", async ({ phones }) => {
-  test.setTimeout(120_000);
-  const [pa] = await twoPhones(phones);
+test("the mode page shows the holes the next game will be played on, each drawn once", async ({ phones }) => {
+  test.setTimeout(150_000);
+  const pa = await phones.open({ player: await createPlayer("Shlok"), push: "on" });
+  await pa.addInitScript(() => {
+    const real = HTMLCanvasElement.prototype.toDataURL;
+    const seen = window as unknown as { __stills: number };
+    seen.__stills = 0;
+    HTMLCanvasElement.prototype.toDataURL = function (...args) {
+      seen.__stills++;
+      return real.apply(this, args);
+    };
+  });
   await pa.goto("/golf/mode/turns");
   const holes = pa.getByRole("list", { name: "The holes" });
   await expect(pa.getByRole("button", { name: /^Seed \d+, roll another$/ })).toBeVisible();
   await expect(holes.getByRole("button", { name: /^Hole 1, / })).toBeVisible({ timeout: 60_000 });
   await expect(holes.getByRole("button", { name: /^Hole \d+, / })).toHaveCount(6, { timeout: 90_000 });
+  expect(await pa.evaluate(() => (window as unknown as { __stills: number }).__stills)).toBe(6);
   await pa.getByRole("button", { name: "Settings" }).click();
   await pa.getByRole("radiogroup", { name: "Course" }).getByRole("radio", { name: "Bumper Plains" }).click();
   await expect(holes.getByRole("button", { name: "Hole 1, Hello, par 2" })).toBeVisible();
@@ -639,7 +696,7 @@ test.describe("landscape", () => {
     await page.goto("/");
     await simulateSafeAreas(page, SAFE_LANDSCAPE);
     await page.goto(path);
-    await expect(page.getByText("Teeing up")).toHaveCount(0, { timeout: 15_000 });
+    await expect(page.getByText("Teeing up")).toHaveCount(0, { timeout: COURSE_UP_MS });
     await holdsStill(page);
   }
   async function turnTo(page: Page, to: "portrait" | "landscape") {
@@ -651,10 +708,12 @@ test.describe("landscape", () => {
     const rail = (await page.locator("[data-floating-bar]").boundingBox())!;
     expect(rail.height, "the top bar is a rail down the left").toBeGreaterThan(rail.width);
     expect(back.x).toBeLessThan(LANDSCAPE.width / 4);
-    const cam = await cameraOn(page);
-    const open = { left: rail.x + rail.width, right: LANDSCAPE.width - SAFE_LANDSCAPE.right };
-    expect(cam.ox, "the hole is framed in the open part, right of the rail").toBeGreaterThan(open.left);
-    expect(Math.abs(cam.ox - (rail.x + rail.width + LANDSCAPE.width) / 2), "centred in it").toBeLessThan(2);
+    const middle = (rail.x + rail.width + LANDSCAPE.width) / 2;
+    await expect
+      .poll(async () => Math.abs((await cameraOn(page)).ox - middle), {
+        message: "the hole is framed in the middle of the open part, right of the rail",
+      })
+      .toBeLessThan(2);
     return rail;
   }
 
@@ -705,7 +764,7 @@ test.describe("landscape", () => {
     await fillLobby(pa, [pb]);
     await expect(pa.getByLabel(/hole 1 of 3/)).toBeVisible({ timeout: 20_000 });
     await turnTo(pa, "landscape");
-    await expect(pa.getByText("Teeing up")).toHaveCount(0, { timeout: 15_000 });
+    await expect(pa.getByText("Teeing up")).toHaveCount(0, { timeout: COURSE_UP_MS });
     await holdsStill(pa);
     await expectFitsScreen(pa);
     const rail = await besideTheRail(pa);

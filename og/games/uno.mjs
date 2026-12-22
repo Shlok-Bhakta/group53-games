@@ -70,7 +70,6 @@ export const uno = {
     states: ["hit", "yellow", "green"],
     tileSize: 150,
     blurb: "Match the color, stack the draws, and get out first.",
-    cta: "Uno",
   },
   modeTitles: { "uno:classic": "Uno", "uno:nomercy": "No Mercy Uno" },
   text(m, { names, mode, title }) {

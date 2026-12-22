@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { anyApi } from "convex/server";
 import { admin, createPlayer, expect, getMatch, holdsStill, matchIdOf, resign, test, type Phones, type Player } from "./fixtures";
 
@@ -19,6 +19,17 @@ async function fourGame(phones: Phones, mode: "chess:four" | "chess:realtime4") 
   await Promise.all(pages.map((p) => p.goto(`/chess/${id}`)));
   const [red, blue, yellow, green] = pages;
   return { id, players, pages, red, blue, yellow, green };
+}
+
+function coveredName(seat: Locator) {
+  return seat.evaluate((el) => {
+    const face = el.querySelector(":scope > span")!;
+    const reach = (at: Element) =>
+      Math.max(0, ...(getComputedStyle(at).boxShadow.match(/[\d.]+px(?= *(?:,|$|inset))/g) ?? []).map(parseFloat));
+    const name = el.querySelector("[data-seat-name]")!.getBoundingClientRect();
+    const marks = [face, ...face.querySelectorAll(".online-dot")];
+    return Math.min(...marks.map((m) => name.top - m.getBoundingClientRect().bottom - reach(m)));
+  });
 }
 
 async function byColor(id: string, players: Player[], pages: Page[]) {
@@ -60,12 +71,12 @@ test.describe("4-player chess", () => {
     await expect(page).toHaveURL(/\/chess$/);
     const async = page.getByRole("region", { name: "Async" });
     const realtime = page.getByRole("region", { name: "Real-time" });
-    await expect(async.getByRole("link")).toHaveText([/1v1/, /4-Player/]);
-    await expect(realtime.getByRole("link")).toHaveText([/1v1/, /4-Player/]);
-    await expect(async.getByRole("link", { name: "Async 1v1" }).getByLabel("Your rating 1200"), "each card shows my Elo").toBeVisible();
+    await expect(async.getByRole("link")).toHaveText([/Classic/, /4-Player/]);
+    await expect(realtime.getByRole("link")).toHaveText([/Real-time/, /Real-time 4-Player/]);
+    await expect(async.getByRole("link", { name: "Classic" }).getByLabel("Your rating 1200"), "each card shows my Elo").toBeVisible();
 
-    await async.getByRole("link", { name: "Async 4-Player" }).click();
-    await expect(page.getByRole("heading", { name: "4-Player", level: 1 })).toBeVisible();
+    await async.getByRole("link", { name: "4-Player" }).click();
+    await expect(page.getByRole("heading", { name: "Chess 4-Player", level: 1 })).toBeVisible();
     await expect(page.getByRole("button", { name: "Find a game" })).toBeVisible();
     await expect(page.getByRole("button", { name: "How to play" }), "new to the mode, so the rules start open").toHaveAttribute(
       "aria-expanded",
@@ -78,7 +89,7 @@ test.describe("4-player chess", () => {
     await expect.poll(async () => (await rules.boundingBox())!.height, { message: "closing shrinks all the way down" }).toBeLessThan(60);
     await page.getByRole("button", { name: "Back" }).click();
     await realtime.getByRole("link", { name: "Real-time 4-Player" }).click();
-    await expect(page.getByRole("heading", { name: "Real-time 4-Player", level: 1 })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Chess Real-time 4-Player", level: 1 })).toBeVisible();
   });
 
   test("challenge three friends; a push link, the home inbox, and a notification tap each put them in the game", async ({ phones }) => {
@@ -120,6 +131,7 @@ test.describe("4-player chess", () => {
   test("a move waits for Confirm and lands live, a resignation greys an army, the move line steps back, and the last one standing wins", async ({
     phones,
   }) => {
+    test.setTimeout(60_000);
     const g = await fourGame(phones, "chess:four");
     for (const p of g.pages) await expect(p.getByRole("grid", { name: "4-player chess board" })).toBeVisible();
 
@@ -127,6 +139,10 @@ test.describe("4-player chess", () => {
     await expect(g.blue.getByText(/^(\S+ is on it|Waiting for \D+)$/)).toBeVisible();
     const ring = await g.blue.locator('[data-seat="red"] > span').first().boundingBox();
     expect(ring!.height, "the ring around whoever's up is a circle hugging their avatar").toBeCloseTo(ring!.width, 0);
+    await holdsStill(g.yellow);
+    for (const p of [g.red, g.yellow])
+      for (const seat of await p.locator("[data-seat]:has([data-seat-name])").all())
+        expect(await coveredName(seat), "the turn ring and the online dot stay clear of the name").toBeGreaterThanOrEqual(0);
     await holdsStill(g.red);
     const boardYOnPage = () => g.red.getByRole("grid").evaluate((el) => el.getBoundingClientRect().y + window.scrollY);
     const before = await boardYOnPage();
@@ -156,21 +172,38 @@ test.describe("4-player chess", () => {
     await expect(g.yellow.getByRole("button", { name: /^Confirm/ })).toBeVisible();
     expect((await getMatch(g.id)).state.moves).toHaveLength(2);
 
+    const greenBoard = () => g.green.getByRole("grid").evaluate((el) => el.getBoundingClientRect().y + window.scrollY);
+    await holdsStill(g.green);
+    const greenBefore = await greenBoard();
+    await expect(g.green.getByRole("group", { name: "Actions" }), "nothing to press under the board out of turn").toHaveCount(0);
     await resign(g.green);
     await expect(g.red.locator('[data-seat="green"]')).toContainText("Resigned");
     await expect(g.red.locator('[data-piece="deadK"]'), "green resigned out of turn: its army turns grey everywhere").toHaveCount(1);
     await expect(g.yellow.getByRole("button", { name: /^Confirm/ }), "a resignation cancels any unconfirmed move").toHaveCount(0);
     await expect.poll(() => pieceOn(g.yellow, "yellowP", "f13")).toBe(true);
     expect((await getMatch(g.id)).state.moves).toHaveLength(2);
-    await expect(g.green.getByText("You're out")).toBeVisible();
+    await expect(g.green.getByText("You're out. Stick around to see who wins.")).toBeVisible();
+    await holdsStill(g.green);
+    expect(await greenBoard(), "going out doesn't shift the board").toBeCloseTo(greenBefore, 0);
+    await g.green.getByRole("button", { name: "Menu", exact: true }).click();
+    const menu = g.green.getByRole("dialog");
+    const scores = menu.getByRole("list", { name: "Scores" }).getByRole("listitem");
+    await expect(scores).toHaveCount(4);
+    await expect(scores.filter({ hasText: "You" })).toContainText("Resigned");
+    await expect(scores.filter({ hasText: g.players[2].name }), "yellow is up").toHaveAttribute("aria-current", "true");
+    await expect(menu.getByRole("button", { name: "Resign" }), "you can only resign once").toHaveCount(0);
+    await menu.getByRole("button", { name: "Close" }).click();
+    await expect(menu).toHaveCount(0);
 
     await g.red.getByRole("button", { name: "Previous move" }).click();
+    await expect(g.red.getByRole("button", { name: "Back to now" })).toBeVisible();
     await expect(g.red.getByLabel("Moves").locator("[aria-current=step]")).toContainText("e4");
     await expect.poll(() => pieceOn(g.red, "blueP", "b5")).toBe(true);
     await expect(g.red.locator('[data-piece="deadK"]'), "stepping back shows green's army in colour before it resigned").toHaveCount(0);
     await g.red.getByRole("button", { name: "Next move" }).click();
     await expect(g.red.locator('[data-piece="deadK"]')).toHaveCount(1);
     await expect(g.red.getByRole("button", { name: "Next move" })).toBeDisabled();
+    await expect(g.red.getByRole("button", { name: "Back to now" })).toHaveCount(0);
 
     for (const p of [g.yellow, g.blue]) await resign(p);
     await expect(g.red.getByRole("heading", { name: "You won" })).toBeVisible();
@@ -180,19 +213,26 @@ test.describe("4-player chess", () => {
     await expect(g.red.getByText("Last one standing")).toBeVisible();
   });
 
-  test("a rematch needs all four, and lands everyone in the new game", async ({ phones }) => {
+  test("a rematch needs all four, whoever passed can still take the free seat, and everyone lands in the new game", async ({ phones }) => {
     const g = await fourGame(phones, "chess:four");
-    for (const p of [g.green, g.yellow, g.blue]) {
-      await expect(p.getByRole("grid", { name: "4-player chess board" })).toBeVisible();
-      await resign(p);
-    }
+    await Promise.all(
+      [g.green, g.yellow, g.blue].map(async (p) => {
+        await expect(p.getByRole("grid", { name: "4-player chess board" })).toBeVisible();
+        await resign(p);
+      }),
+    );
     await expect(g.red.getByRole("heading", { name: "You won" })).toBeVisible();
 
     await g.red.getByRole("button", { name: "Rematch" }).click();
-    await expect(g.red.getByText(/Waiting for .* and /)).toBeVisible();
+    await expect(g.red.getByText(/Rematch sent to .* and /)).toBeVisible();
     for (const p of [g.blue, g.yellow]) await p.getByRole("button", { name: "Accept rematch" }).click();
     await expect(g.green.getByText("(3/4 in)")).toBeVisible();
-    await g.green.getByRole("button", { name: "Accept rematch" }).click();
+    await g.green.getByRole("button", { name: "No thanks" }).click();
+    for (const p of [g.red, g.blue]) {
+      await expect(p.getByText("You're in. Waiting for 1 more")).toBeVisible();
+      await expect(p.getByText(`${g.players[3].name} passed on a rematch.`)).toBeVisible();
+    }
+    await g.green.getByRole("button", { name: "Rematch", exact: true }).click();
     for (const p of g.pages) await expect.poll(() => matchIdOf(p)).not.toBe(g.id);
     const next = matchIdOf(g.red);
     for (const p of g.pages) {
@@ -245,6 +285,10 @@ test.describe("4-player chess", () => {
       await expect(p.locator('[data-piece^="dead"]'), "green's army freezes in grey on every board").toHaveCount(16, { timeout: 6000 });
     await expect(g.red.locator('[data-seat="green"]')).toContainText("King fell");
     await expect(g.green.getByText("Your king fell")).toBeVisible();
+    await g.red.getByRole("button", { name: "Menu", exact: true }).click();
+    const players = g.red.getByRole("dialog").getByRole("region", { name: "Players" }).getByRole("listitem");
+    await expect(players).toHaveCount(4);
+    await expect(players.filter({ hasText: g.players[3].name }), "the menu says who's out").toContainText("King fell");
   });
 
   test("a notification tapped while the app was closed is picked up when it opens", async ({ phones }) => {

@@ -1,4 +1,4 @@
-import { createPlayer, expect, holdsStill, openLobby, ready, test } from "./fixtures";
+import { createPlayer, expect, fillLobby, holdsStill, openLobby, ready, test } from "./fixtures";
 import { LANDSCAPE, SAFE_LANDSCAPE, SAFE_PORTRAIT, barGap, expectFitsScreen, rotate, simulateSafeAreas } from "./landscape";
 
 test.describe("landscape", () => {
@@ -49,7 +49,7 @@ test.describe("landscape", () => {
     await ready(page);
     await page.getByRole("button", { name: /Certified word guesser/ }).click();
     const sheet = page.getByRole("dialog");
-    await expect(sheet.getByRole("link", { name: "Stonks profile" })).toBeVisible();
+    await expect(sheet.getByText("On now").or(sheet.getByText("Hasn't opened the app yet"))).toBeVisible();
     await holdsStill(page);
     await expectFitsScreen(page);
     await page.keyboard.press("Escape");
@@ -62,6 +62,33 @@ test.describe("landscape", () => {
     await holdsStill(page);
     await expectFitsScreen(page);
   });
+
+  for (const [game, mode] of [
+    ["poker", "holdem"],
+    ["uno", "classic"],
+    ["catan", "classic"],
+    ["monopoly", "classic"],
+  ])
+    test(`resigning ${game} closes the menu on the result, which fits beside the board`, async ({ phones }) => {
+      test.setTimeout(60_000);
+      const [me, chris] = await Promise.all(
+        ["Shlok", "Chris"].map(async (name) => phones.open({ player: await createPlayer(name), push: "on" })),
+      );
+      await openLobby(me, game, mode);
+      await fillLobby(me, [chris]);
+      await expect(me.locator("[data-wide]")).toBeVisible({ timeout: 20_000 });
+      await simulateSafeAreas(me, SAFE_LANDSCAPE);
+      await rotate(me, "landscape");
+      await me.getByRole("button", { name: "Menu", exact: true }).click();
+      const menu = me.getByRole("dialog").filter({ has: me.getByRole("button", { name: "Share this game" }) });
+      await menu.getByRole("button", { name: "Resign" }).click();
+      await me.getByRole("alertdialog").getByRole("button", { name: "Resign" }).click();
+      await expect(me.getByRole("region", { name: "Result" })).toBeVisible({ timeout: 20_000 });
+      await expect(menu).toHaveCount(0);
+      await expect(me.getByRole("button", { name: "Rematch" })).toBeVisible();
+      await holdsStill(me);
+      await expectFitsScreen(me);
+    });
 });
 
 test.describe("the tab bar stays on the bottom edge", () => {

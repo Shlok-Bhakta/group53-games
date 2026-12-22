@@ -6,15 +6,16 @@ import { motion } from "motion/react";
 import type { api } from "../../../convex/_generated/api";
 import type { Point } from "../../../convex/stonks/board";
 import { display } from "../../../convex/stonks/market";
-import { Group, Section } from "@/components/parts";
+import { Section } from "@/components/parts";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
+import { plural } from "@/lib/text";
 import { ago } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { Change, Flash } from "./bits";
 import { playerColors } from "./colors";
 import { CrewChart, valueAt, type Series } from "./Chart";
 import { price } from "./format";
-import { S } from "./skeletons";
+import { CREW_CHART, S } from "./skeletons";
 import { Ticker } from "./Ticker";
 import { DID, type Crew, type Trades } from "./Trade";
 import { playerPath, stockPath, warmPlayer } from "./warm";
@@ -49,78 +50,76 @@ export function CrewBoard({ crew, history, now }: { crew: Crew; history: History
     for (const c of crew) warmPlayer(convex, c.userId);
   }, [convex, crew]);
   return (
-    <Section title="Crew" bare>
+    <Section title="Crew">
       {series.length > 0 && (
-        <div className="pb-3">
+        <div className={CREW_CHART}>
           <CrewChart
             series={series}
             base={10_000}
-            label={`Everyone's net worth over the game. ${crew.map((c) => `${c.name} ${price(c.worth)}`).join(", ")}`}
+            label={`Everyone's net worth over the game. ${crew.map((c) => `${c.me ? "You" : c.name} ${price(c.worth)}`).join(", ")}`}
             timeLabel={(t) => scrubTime.format(t)}
             onScrub={setAt}
             money={(n) => price(n)}
           />
         </div>
       )}
-      <Group>
-        {crew.map((c, i) => {
-          const line = at !== null ? series.find((s) => s.id === c.userId) : undefined;
-          const worth = line ? valueAt(line.points, at!) : c.worth;
-          const key = colors.get(c.userId)!;
-          return (
-            <motion.div key={c.userId} layout="position" transition={{ type: "spring", bounce: 0, duration: 0.5 }}>
-              <Link
-                to={playerPath(c.userId)}
-                onPointerDown={() => warmPlayer(convex, c.userId)}
-                aria-label={`${c.name}'s profile`}
-                className={cn(
-                  `flex ${S.crew} items-center gap-3 px-4 transition-transform duration-100 active:scale-[0.97]`,
-                  c.me && "bg-accent/40",
-                )}
-              >
-                <span className="w-4 shrink-0 text-right text-footnote font-semibold text-muted-foreground tabular-nums">{i + 1}</span>
-                <PlayerAvatar
-                  name={c.name}
-                  image={c.image}
-                  frame={c.frame}
-                  frameColor={c.frameColor}
-                  glow={c.glow}
-                  badge={c.badge}
-                  size={36}
-                />
-                <span className="min-w-0 flex-1">
-                  <span className="flex items-center gap-1.5">
-                    {series.length > 0 && (
-                      <svg width={14} height={4} className="shrink-0" aria-hidden>
-                        <line
-                          x1={1}
-                          x2={13}
-                          y1={2}
-                          y2={2}
-                          stroke={key.color}
-                          strokeWidth={3}
-                          strokeLinecap="round"
-                          strokeDasharray={key.dash ? "3 3" : undefined}
-                        />
-                      </svg>
-                    )}
-                    <span className="truncate text-callout font-semibold">{c.name}</span>
-                  </span>
-                  <span className="block text-footnote text-muted-foreground">
-                    {c.positions === 0 ? "All cash" : `${c.positions} ${c.positions === 1 ? "position" : "positions"}`}
-                  </span>
+      {crew.map((c, i) => {
+        const line = at !== null ? series.find((s) => s.id === c.userId) : undefined;
+        const worth = line ? valueAt(line.points, at!) : c.worth;
+        const key = colors.get(c.userId)!;
+        return (
+          <motion.div key={c.userId} layout="position" transition={{ type: "spring", bounce: 0, duration: 0.5 }}>
+            <Link
+              to={playerPath(c.userId)}
+              onPointerDown={() => warmPlayer(convex, c.userId)}
+              aria-label={c.me ? "Your profile" : `${c.name}'s profile`}
+              className={cn(
+                `flex ${S.crew} items-center gap-3 px-4 transition-transform duration-100 active:scale-[0.97]`,
+                c.me && "bg-primary/8",
+              )}
+            >
+              <span className="w-4 shrink-0 text-right text-footnote font-semibold text-muted-foreground tabular-nums">{i + 1}</span>
+              <PlayerAvatar
+                name={c.name}
+                image={c.image}
+                frame={c.frame}
+                frameColor={c.frameColor}
+                glow={c.glow}
+                badge={c.badge}
+                size={36}
+              />
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-1.5">
+                  {series.length > 0 && (
+                    <svg width={14} height={4} className="shrink-0" aria-hidden>
+                      <line
+                        x1={1}
+                        x2={13}
+                        y1={2}
+                        y2={2}
+                        stroke={key.color}
+                        strokeWidth={3}
+                        strokeLinecap="round"
+                        strokeDasharray={key.dash ? "3 3" : undefined}
+                      />
+                    </svg>
+                  )}
+                  <span className="truncate text-callout font-semibold">{c.me ? "You" : c.name}</span>
                 </span>
-                <span className="flex shrink-0 flex-col items-end gap-0.5">
-                  <Flash value={worth} className="text-callout font-semibold">
-                    <Ticker value={worth} text={price(worth)} instant={at !== null} />
-                  </Flash>
-                  <Change change={worth - 10_000} base={10_000} small instant={at !== null} />
+                <span className="block text-footnote text-muted-foreground">
+                  {c.positions === 0 ? "All cash" : plural(c.positions, "position")}
                 </span>
-              </Link>
-            </motion.div>
-          );
-        })}
-      </Group>
+              </span>
+              <span className="flex shrink-0 flex-col items-end gap-0.5">
+                <Flash value={worth} className="text-callout font-semibold">
+                  <Ticker value={worth} text={price(worth)} instant={at !== null} />
+                </Flash>
+                <Change change={worth - 10_000} base={10_000} small instant={at !== null} />
+              </span>
+            </Link>
+          </motion.div>
+        );
+      })}
     </Section>
   );
 }
@@ -133,14 +132,14 @@ export function CrewTrades({ trades, now, title = "Crew trades" }: { trades: Tra
         <div key={t.id} className={`flex ${S.crew} items-center gap-3 px-4`}>
           <Link
             to={playerPath(t.userId)}
-            aria-label={`${t.name}'s profile`}
+            aria-label={t.me ? "Your profile" : `${t.name}'s profile`}
             className="grid size-11 shrink-0 place-items-center transition-transform duration-100 active:scale-[0.97]"
           >
             <PlayerAvatar name={t.name} image={t.image} size={32} />
           </Link>
           <Link to={stockPath(t.symbol)} className="min-w-0 flex-1 transition-transform duration-100 active:scale-[0.97]">
             <span className="block truncate text-callout font-semibold">
-              {t.name} {DID[t.side]} {display(t.symbol)}
+              {t.me ? "You" : t.name} {DID[t.side]} {display(t.symbol)}
             </span>
             <span className="block truncate text-footnote text-muted-foreground">
               {price(t.amount)} at {price(t.price, t.currency)} · {ago(now - t.at, { seconds: true })}

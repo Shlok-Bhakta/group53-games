@@ -1,7 +1,8 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { requireUser } from "./lib/seats";
 import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { query } from "./_generated/server";
+import { mutation } from "./lib/refusals";
 import type { Doc } from "./_generated/dataModel";
 import { BADGES, DEFAULT_PROFILE, EFFECTS, FRAMES, TAGLINE_MAX, isHexColor } from "./profileOptions";
 

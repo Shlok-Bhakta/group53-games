@@ -111,8 +111,13 @@ test("stonks crew screens", async ({ browser }) => {
     const box = (await chart.boundingBox())!;
     await page.mouse.move(box.x + box.width * 0.45, box.y + box.height / 2);
     await shot("crew-scrub");
+    await page.getByRole("button", { name: "Menu" }).click();
+    await expect(page.getByRole("dialog", { name: "Stonks" })).toBeVisible();
+    await shot("menu");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
     await page.mouse.move(box.x, box.y + box.height + 400);
-    await page.getByRole("link", { name: "Your profile" }).click();
+    await page.getByRole("region", { name: "Your money" }).getByRole("link", { name: "Your profile" }).click();
     await expect(page.getByRole("heading", { name: "You", level: 1 })).toBeVisible();
     await shot("profile-me");
     await page.mouse.wheel(0, 460);

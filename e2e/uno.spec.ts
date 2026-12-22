@@ -10,6 +10,7 @@ import {
   openLobby,
   ready,
   readyForShot,
+  resign,
   test,
   type Phones,
 } from "./fixtures";
@@ -43,10 +44,12 @@ const seated = new Map<string, { page: Page; seat: number }[]>();
 const sorted = (cards: string[]) => [...cards].sort().join(" ");
 
 async function deal(id: string, bySeat: Record<number, string[]>, top: string, turn: number, deck?: string[], patch?: object) {
-  const n = (await getMatch(id)).players.length;
-  const hands = Array.from({ length: n }, (_, i) => bySeat[i] ?? ["g9", "g8", "g7"]);
-  await admin().mutation(anyApi.testing.unoDeal, { id, hands, top, turn, deck, patch });
+  const { players, state } = await getMatch(id);
+  const hands = players.map((_: unknown, i: number) => bySeat[i] ?? ["g9", "g8", "g7"]);
+  const seq = state.seq + 1;
+  await admin().mutation(anyApi.testing.unoDeal, { id, hands, top, turn, deck, patch: { seq, ...patch } });
   for (const { page, seat } of seated.get(id) ?? []) {
+    await expect(table(page), "the table shows this deal").toHaveAttribute("data-seq", String(seq));
     await expect
       .poll(async () =>
         sorted(
@@ -62,37 +65,169 @@ async function deal(id: string, bySeat: Record<number, string[]>, top: string, t
 const hand = (page: Page) => page.getByRole("group", { name: "Your hand" });
 const card = (page: Page, c: string) => hand(page).locator(`[data-card="${c}"]`).first();
 const table = (page: Page) => page.locator("[data-top]");
-async function play(page: Page, c: string, at?: { x: number; y: number }) {
+const playButton = (page: Page) => page.getByRole("button", { name: "Play", exact: true });
+const colorRow = (page: Page) => page.getByRole("group", { name: "Pick a color" });
+const colorSheet = (page: Page) => page.getByRole("dialog", { name: "Pick a color" });
+
+async function pick(page: Page, c: string, at?: { x: number; y: number }) {
+  await expect(card(page, c)).toHaveAttribute("data-playable", "true");
   await card(page, c).click(at && { position: at });
   await expect(card(page, c)).toHaveAttribute("aria-pressed", "true");
-  await page.getByRole("button", { name: "Play", exact: true }).click();
+}
+async function play(page: Page, c: string, at?: { x: number; y: number }) {
+  await pick(page, c, at);
+  await playButton(page).click();
+}
+async function playWild(page: Page, c: string, color: string) {
+  await pick(page, c);
+  await colorRow(page).getByRole("button", { name: color }).click();
+}
+
+type Spot = { x: number; y: number };
+type Grip = { from: Spot; table: Spot };
+const gripOn = (page: Page, c: string): Promise<Grip | null> =>
+  page.evaluate(async (c) => {
+    const hand = document.querySelector('[role="group"][aria-label="Your hand"]');
+    const table = document.querySelector("[data-top]");
+    if (!hand || !table || document.querySelector("[aria-busy=true]")) return null;
+    const cards = () => [...hand.querySelectorAll("button[data-card]")];
+    const layout = () =>
+      [table, ...cards()]
+        .map((el) => el.getBoundingClientRect())
+        .map((r) => [r.x, r.y, r.width, r.height].map((n) => n.toFixed(1)).join())
+        .join(" ");
+    const before = layout();
+    for (let frame = 0; frame < 6; frame++) {
+      await new Promise(requestAnimationFrame);
+      if (layout() !== before) return null;
+    }
+    const card = cards().find((el) => el.getAttribute("data-card") === c);
+    if (!card) return null;
+    const box = card.getBoundingClientRect();
+    const across = [0.5, 0.35, 0.65, 0.2, 0.8];
+    const from = across
+      .flatMap((fy) => across.map((fx) => ({ x: box.x + box.width * fx, y: box.y + box.height * fy })))
+      .find((at) => document.elementFromPoint(at.x, at.y)?.closest("button[data-card]") === card);
+    const onto = table.getBoundingClientRect();
+    return from ? { from, table: { x: onto.x + onto.width / 2, y: onto.y + onto.height / 2 } } : null;
+  }, c);
+
+async function gripped(page: Page, c: string) {
+  const grips: Grip[] = [];
+  const settled = async () => {
+    const grip = await gripOn(page, c);
+    if (grip) grips.push(grip);
+    return grip !== null;
+  };
+  await expect.poll(settled, `${c} lies still with a spot to hold it by`).toBe(true);
+  return grips[0];
 }
 
 async function drag(page: Page, c: string, to: "table" | "hand", aim?: "ok" | "no", held?: () => Promise<void>) {
-  await card(page, c).click({ trial: true });
-  const from = (await card(page, c).boundingBox())!;
-  const box = (await (to === "table" ? table(page) : hand(page)).boundingBox())!;
-  const start = { x: from.x + from.width / 2, y: from.y + from.height / 2 };
-  const end = to === "table" ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : { x: start.x + 30, y: start.y };
-  await page.mouse.move(start.x, start.y);
+  const { from, table } = await gripped(page, c);
+  const end = to === "table" ? table : { x: from.x + 40, y: from.y };
+  const slide = async (first: number, last: number) => {
+    for (let i = first; i <= last; i++) await page.mouse.move(from.x + ((end.x - from.x) * i) / 8, from.y + ((end.y - from.y) * i) / 8);
+  };
+  const dragging = page.locator("[data-dragging]");
+  await page.mouse.move(from.x, from.y);
   await page.mouse.down();
-  for (let i = 1; i <= 8; i++) await page.mouse.move(start.x + ((end.x - start.x) * i) / 8, start.y + ((end.y - start.y) * i) / 8);
+  await slide(1, 4);
+  await expect(dragging, "the card under the finger is the one we meant").toHaveAttribute("data-dragging", c);
+  await slide(5, 8);
   if (aim) await expect(page.locator("[data-pile]")).toHaveAttribute("data-aim", aim);
   await held?.();
   await page.mouse.up();
+  await expect(dragging).toHaveCount(0);
 }
 
-test("the colour sheet closes when the game moves on under it", async ({ phones }) => {
-  const { id, pages, seatOf } = await startGame(phones);
-  const [pa] = pages;
+test("a wild takes two taps, and both ways to pick its color close when someone jumps in", async ({ phones }) => {
+  test.setTimeout(120_000);
+  const { id, pages, seatOf } = await startGame(phones, { "Jump-in": "On" });
+  const [pa, pb] = pages;
   const [sa, sb] = [seatOf(0), seatOf(1)];
-  await deal(id, { [sa]: ["wW", "r6"], [sb]: ["b9", "g1", "g2"] }, "r9", sa, Array(40).fill("y3"));
+  await deal(id, { [sa]: ["wW", "r6"], [sb]: ["r9", "r9", "r9", "g1", "g2"] }, "r9", sa, Array(40).fill("y3"));
+  const { seq } = await stateOf(id);
+
+  await pick(pa, "wW");
+  await expect(colorRow(pa).getByRole("button")).toHaveText(["Red", "Yellow", "Green", "Blue"]);
+  await expect(playButton(pa)).toHaveCount(0);
+  await pick(pa, "r6");
+  await expect(colorRow(pa)).toHaveCount(0);
+  await expect(playButton(pa)).toBeVisible();
+  await pick(pa, "wW");
+  await expect(colorRow(pa)).toBeVisible();
   await card(pa, "wW").click();
-  await pa.getByRole("button", { name: "Play", exact: true }).click();
-  const sheet = pa.getByRole("dialog", { name: "Pick a color" });
-  await expect(sheet).toBeVisible();
-  await deal(id, { [sa]: ["wW", "r6"], [sb]: ["b9", "g1", "g2"] }, "r9", sb, Array(40).fill("y3"), { seq: (await stateOf(id)).seq + 1 });
+  await expect(card(pa, "wW")).toHaveAttribute("aria-pressed", "false");
+  await expect(colorRow(pa)).toHaveCount(0);
+  await expect(pa.getByRole("button", { name: "Draw", exact: true })).toBeVisible();
+
+  await pick(pa, "wW");
+  await expect(colorRow(pa)).toBeVisible();
+  await play(pb, "r9");
+  await expect(table(pa)).toHaveAttribute("data-seq", String(seq + 1));
+  await expect(card(pa, "wW")).toHaveAttribute("aria-pressed", "false");
+  await expect(colorRow(pa)).toHaveCount(0);
+
+  await drag(pa, "wW", "table", "ok");
+  await expect(colorSheet(pa)).toBeVisible();
+  await play(pb, "r9");
+  await expect(table(pa)).toHaveAttribute("data-seq", String(seq + 2));
+  await expect(colorSheet(pa)).toHaveCount(0);
+  await expect(card(pa, "wW")).toHaveAttribute("data-playable", "true");
+  await drag(pa, "wW", "table", "ok", async () => {
+    await play(pb, "r9");
+    await expect(table(pa)).toHaveAttribute("data-seq", String(seq + 3));
+    await expect(pa.locator("[data-pile]")).toHaveAttribute("data-aim", "no");
+  });
+  await expect(card(pa, "wW")).toBeVisible();
+  await expect(colorSheet(pa)).toHaveCount(0);
+  expect((await stateOf(id)).counts[sa]).toBe(2);
+
+  await playWild(pa, "wW", "Blue");
+  await expect(table(pb)).toHaveAttribute("data-color", "b");
+  await expect(table(pb)).toHaveAttribute("data-top", "wW");
+});
+
+test("the menu has the scores, the log and Resign, and a seat says one card, not cards", async ({ phones }) => {
+  test.setTimeout(120_000);
+  const { id, pages, seatOf } = await startGame(phones, { "Play to": "250 pts" }, ["Shlok", "Chris", "Sam"]);
+  const [pa] = pages;
+  const [sa, sb, sc] = [seatOf(0), seatOf(1), seatOf(2)];
+  const watcher = await phones.open({ player: await createPlayer("Wes"), push: "on" });
+  await watcher.goto(`/uno/${id}`);
+  await expect(watcher.getByText("You're watching.", { exact: true })).toBeVisible();
+
+  const scores = [0, 0, 0];
+  scores[sa] = 40;
+  scores[sb] = 120;
+  await deal(id, { [sa]: ["r5", "b2", "y7"], [sb]: ["b9"], [sc]: ["g1", "g2"] }, "r9", sa, undefined, { scores });
+  await pa.getByRole("button", { name: "Chris: 1 card", exact: true }).click();
+  const sheet = pa.getByRole("dialog", { name: "Chris" });
+  await expect(sheet.getByText("1 card", { exact: true })).toBeVisible();
+  await expect(sheet.getByRole("button", { name: "Resign" })).toHaveCount(0);
+  await sheet.getByRole("button", { name: "Close" }).click();
   await expect(sheet).toHaveCount(0);
+  await play(pa, "r5");
+  await expect(table(pa)).toHaveAttribute("data-top", "r5");
+
+  await expect(pa.getByRole("button", { name: "Resign" })).toHaveCount(0);
+  await pa.getByRole("button", { name: "Menu" }).click();
+  const menu = pa.getByRole("dialog", { name: "Uno Classic" });
+  const rows = menu.getByRole("region", { name: "Hand 1" }).getByRole("list", { name: "Scores" }).getByRole("listitem");
+  await expect(rows).toHaveText([/Chris.*1 card.*120\/250/, /You.*2 cards.*40\/250/, /Sam.*2 cards.*0\/250/]);
+  await expect(menu.getByRole("list", { name: "What happened" }).getByRole("listitem").first()).toHaveText(/You played Red 5/);
+  await shot(pa, "menu");
+  await pa.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+
+  await resign(pa);
+  await expect(pa.getByText("You're out. Stick around to see who wins.")).toBeVisible();
+  expect((await getMatch(id)).status).toBe("active");
+  await pa.getByRole("button", { name: "Menu" }).click();
+  await expect(rows.last()).toHaveText(/You.*Resigned.*40\/250/);
+  await expect(menu.getByRole("button", { name: "Share this game" })).toBeVisible();
+  await expect(menu.getByRole("button", { name: "Resign" })).toHaveCount(0);
 });
 
 test("Uno has a card on Games and both modes have their house rules", async ({ phones }) => {
@@ -128,14 +263,12 @@ test("two phones: plays land live, a wild picks its color, a forgotten UNO gets 
   await deal(id, { [sa]: ["r5", "wW", "b2", "y7"], [sb]: ["b9", "g1", "g2"] }, "r9", sa, Array(40).fill("y3"));
   await expect(card(pa, "r5")).toHaveAttribute("data-playable", "true");
   await expect(card(pa, "b2")).not.toHaveAttribute("data-playable");
-  await card(pa, "r5").click();
-  await expect(card(pa, "r5")).toHaveAttribute("aria-pressed", "true");
+  await pick(pa, "r5");
   await card(pa, "b2").click();
   await expect(pa.getByText("That doesn't match.")).toBeVisible();
   await expect(card(pa, "r5")).toHaveAttribute("aria-pressed", "false");
-  await expect(pa.getByRole("button", { name: "Play", exact: true })).toHaveCount(0);
-  await card(pa, "r5").click();
-  await expect(card(pa, "r5")).toHaveAttribute("aria-pressed", "true");
+  await expect(playButton(pa)).toHaveCount(0);
+  await pick(pa, "r5");
   await shot(pa, "picked");
   await card(pa, "r5").click();
   await expect(card(pa, "r5")).toHaveAttribute("aria-pressed", "false");
@@ -152,10 +285,9 @@ test("two phones: plays land live, a wild picks its color, a forgotten UNO gets 
   await expect.poll(async () => (await stateOf(id)).turn).toBe(sa);
   await expect(pa.locator(`[data-seat="${sb}"]`)).toHaveAttribute("data-count", "4");
 
-  await play(pa, "wW");
-  await expect(pa.getByRole("dialog", { name: "Pick a color" })).toBeVisible();
+  await pick(pa, "wW");
   await shot(pa, "color");
-  await pa.getByRole("dialog").getByRole("button", { name: "Blue" }).click();
+  await colorRow(pa).getByRole("button", { name: "Blue" }).click();
   await expect(table(pb)).toHaveAttribute("data-color", "b");
 
   await deal(id, { [sa]: ["b4", "b5"], [sb]: ["g1", "g2", "b9"] }, "b3", sa, Array(40).fill("y3"));
@@ -206,8 +338,7 @@ test("a card dragged onto the table plays it, without tapping Play", async ({ ph
 
   await expect(card(pa, "wW")).toHaveAttribute("data-playable", "true");
   await drag(pa, "wW", "table", "ok");
-  await expect(pa.getByRole("dialog", { name: "Pick a color" })).toBeVisible();
-  await pa.getByRole("dialog").getByRole("button", { name: "Green" }).click();
+  await colorSheet(pa).getByRole("button", { name: "Green" }).click();
   await expect(table(pb)).toHaveAttribute("data-color", "g");
   await expect(table(pb)).toHaveAttribute("data-top", "wW");
 });
@@ -225,15 +356,13 @@ test("stacking and a Wild Draw 4 challenge on two phones", async ({ phones }) =>
   await play(pb, "bD2");
   await expect(pa.locator("[data-pending]")).toHaveAttribute("data-pending", "4");
   await shot(pa, "stacked");
-  await play(pa, "wW4");
-  await pa.getByRole("dialog").getByRole("button", { name: "Green" }).click();
+  await playWild(pa, "wW4", "Green");
   await expect(pb.locator("[data-pending]")).toHaveAttribute("data-pending", "8");
   await pb.getByRole("button", { name: "Take 8" }).click();
   await expect(pa.locator(`[data-seat="${sb}"]`)).toHaveAttribute("data-count", "10");
 
   await deal(id, { [sa]: ["wW4", "r1", "g5"], [sb]: ["g1", "g2"] }, "r9", sa, Array(40).fill("y3"));
-  await play(pa, "wW4");
-  await pa.getByRole("dialog").getByRole("button", { name: "Blue" }).click();
+  await playWild(pa, "wW4", "Blue");
   await pb.getByRole("button", { name: "Challenge" }).click();
   await expect(hand(pa)).toHaveAttribute("data-cards", "6");
   await expect(pa.locator("[data-last=challenge]")).toHaveText(/bluffing/);
@@ -311,9 +440,42 @@ test("on its side: the table on the left, the hand and players on the right, all
   await expect(pa.getByRole("group", { name: "Spin for" })).toBeVisible();
   await holdsStill(pa);
   await expectFitsScreen(pa);
+
+  await deal(id, { [seatOf(0)]: hand9 }, "wW4", seatOf(0), undefined, {
+    color: "r",
+    pending: { kind: "draw", amount: 4, level: 4, by: seatOf(1), challenge: true },
+  });
+  await expect(pa.getByRole("button", { name: "Take 4" })).toBeVisible();
+  await expect(pa.getByRole("button", { name: "Challenge" })).toBeVisible();
+  await holdsStill(pa);
+  await expectFitsScreen(pa);
+  await shot(pa, "landscape-challenge");
+
+  await deal(id, { [seatOf(0)]: ["wW", "r5"] }, "r9", seatOf(0));
+  await pick(pa, "wW");
+  await expect(colorRow(pa)).toBeVisible();
+  await expect(pa.getByRole("button", { name: "UNO!" })).toBeVisible();
+  await holdsStill(pa);
+  await expectFitsScreen(pa);
+  await shot(pa, "landscape-color");
   await rotate(pa, "portrait");
+  await expect(colorRow(pa)).toBeVisible();
   await holdsStill(pa);
   await expectFitsScreen(pa, SAFE_PORTRAIT);
+  await shot(pa, "color-row");
+
+  await deal(id, { [seatOf(0)]: ["wW", "r5"] }, "r9", seatOf(0), undefined, { forgot: seatOf(1) });
+  await rotate(pa, "landscape");
+  await expect(pa.getByRole("button", { name: "UNO!" })).toBeVisible();
+  await expect(pa.getByRole("button", { name: "Catch Chris", exact: true })).toBeVisible();
+  await expect(pa.getByRole("button", { name: "Draw", exact: true })).toBeVisible();
+  await holdsStill(pa);
+  await expectFitsScreen(pa);
+  await shot(pa, "landscape-catch");
+  await pick(pa, "r5");
+  await expect(playButton(pa)).toBeVisible();
+  await holdsStill(pa);
+  await expectFitsScreen(pa);
 });
 
 test("a big hand folds into two rows that stay on screen, and the log lives in the menu", async ({ phones }) => {
@@ -344,7 +506,17 @@ test("a big hand folds into two rows that stay on screen, and the log lives in t
   await play(pa, "r1", { x: 12, y: 12 });
   await expect(table(pa)).toHaveAttribute("data-top", "r1");
   await pa.getByRole("button", { name: "Menu" }).click();
-  await expect(pa.getByRole("region", { name: "What happened" })).toContainText("You played");
+  const menu = pa.getByRole("dialog", { name: "Uno Classic" });
+  await expect(menu.getByRole("region", { name: "What happened" })).toContainText("You played");
+  const rows = menu.getByRole("list", { name: "Scores" }).getByRole("listitem");
+  await expect(rows).toHaveText([/Chris.*cards left.*3/, /You.*cards left.*15/]);
+  await pa.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+
+  await deal(id, { [seatOf(0)]: [] }, "r9", seatOf(1), undefined, { out: [{ seat: seatOf(0), hand: 1, reason: "mercy" }] });
+  await expect(pa.getByText("The mercy rule got you. Stick around to see who wins.")).toBeVisible();
+  await pa.getByRole("button", { name: "Menu" }).click();
+  await expect(rows).toHaveText([/Chris.*cards left.*3/, /You.*Mercy rule.*Out/]);
 });
 
 test("uno-screens", async ({ phones }) => {

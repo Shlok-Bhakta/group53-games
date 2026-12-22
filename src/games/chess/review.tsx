@@ -353,12 +353,14 @@ export function ReviewDock({
   match,
   sans,
   history,
+  askedForRematch,
   onClose,
 }: {
   chess: ChessReview | null;
   match: MatchView;
   sans: string[];
   history: History;
+  askedForRematch: boolean;
   onClose: () => void;
 }) {
   const request = useMutation(api.chess.requestReview);
@@ -418,8 +420,14 @@ export function ReviewDock({
         aria-label="Review moves"
         className="grid grid-cols-[1fr_60px_60px_60px] gap-2.5 phone-landscape:grid-cols-[1fr_48px_48px_48px]"
       >
-        <Button variant="card" size="dock" icon={<ArrowLeftIcon weight="bold" />} onClick={onClose}>
-          Result
+        <Button
+          variant={askedForRematch ? "default" : "card"}
+          size="dock"
+          icon={<ArrowLeftIcon weight="bold" />}
+          onClick={onClose}
+          className={cn(askedForRematch && "phone-landscape:px-0 phone-landscape:text-caption")}
+        >
+          {askedForRematch ? "Rematch?" : "Result"}
         </Button>
         <Button
           variant="card"
@@ -547,7 +555,7 @@ function ExternalRow({ href, icon, detail, children }: { href: string; icon: Rea
 
 export function ReviewButton({ onOpen }: { onOpen: () => void }) {
   return (
-    <Button variant="card" size="xl" icon={<ChartLineIcon weight="bold" />} onClick={onOpen} className="w-full">
+    <Button variant="card" size="xl" icon={<ChartLineIcon weight="bold" />} onClick={onOpen} className="w-full phone-landscape:h-12">
       Game review
     </Button>
   );

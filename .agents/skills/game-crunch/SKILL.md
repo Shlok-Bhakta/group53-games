@@ -22,7 +22,7 @@ In `convex/crunch/modes.ts`, read by `rulesOf` in `convex/crunch.ts`: `sprints` 
 - `convex/crunch/bot.ts`: `plan` and `playSprint` (a whole sprint as a list of actions, by `Style`), `STYLES` (`builder`, `raider`, `casual`, `intern`) and `spend`. Used by the deadline (the intern), the sims and the test helper.
 - `convex/crunch/text.ts`: `short` (1.23K, 4.5M: the one number format, shared with the screen), `clock` (minutes as `6h 12m`), `opLine`, `placeOf`, `sprintPush`.
 - `convex/crunch/preview.ts`: the link preview, public numbers only.
-- `src/games/crunch/`: `CrunchGame.tsx` (the screen), `useDesk.ts` (local prediction and the send queue), `OpsSheet.tsx`, `parts.tsx` (`Count`, `KeyCap`, `DayBar`, `Tile`, `Mins`, icons), `brief.ts` (the short wording for perks, ops and boosts), `art.tsx`, `rules.ts`, `summary.ts`.
+- `src/games/crunch/`: `CrunchGame.tsx` (the screen, and the shared menu's scores, "Sprints so far" as a `MenuLog` and Resign through `InMenu`; `WhileOpen` sits in the scores slot, so opening the menu stops the clock), `useDesk.ts` (local prediction and the send queue), `OpsSheet.tsx`, `parts.tsx` (`Count`, `KeyCap`, `DayBar`, `Tile`, `Mins`, icons), `brief.ts` (the short wording for perks, ops and boosts), `art.tsx`, `rules.ts`, `summary.ts`.
 - `og/games/crunch.mjs` (colours under `CRUNCH` in `og/palette.mjs`).
 
 ## Rules and invariants
@@ -95,5 +95,5 @@ Sounds: pick on a tap, chips on a buy, play on a perk, place/recall on lining up
 ## Tests
 
 - `npx vitest run convex/crunch`.
-- `npm run test:e2e -- crunch`: the card and mode page, two phones through two sprints with an op landing, a whole game to the result, landscape, screenshots.
+- `npm run test:e2e -- crunch`: the retired card and page, two phones through two sprints with an op landing, resigning from the menu, a whole game to the result, landscape, screenshots.
 - `node e2e/og-preview.mjs` renders `e2e/.state/og-crunch-match.png`.

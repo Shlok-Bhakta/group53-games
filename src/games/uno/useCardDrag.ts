@@ -10,15 +10,17 @@ const SLOP = 8;
 
 export function useCardDrag({
   enabled,
+  seq,
   target,
   onDrop,
 }: {
   enabled: boolean;
+  seq: number;
   target: RefObject<HTMLElement | null>;
-  onDrop: (card: Card, copy: number, at: P) => void;
+  onDrop: (card: Card, copy: number, at: P, seq: number) => void;
 }) {
   const ghost = useRef<HTMLDivElement>(null);
-  const [held, setHeld] = useState<Pick | null>(null);
+  const [held, setHeld] = useState<(Pick & { seq: number }) | null>(null);
   const [over, setOver] = useState(false);
   const swallow = useRef(false);
   const active = useRef(false);
@@ -53,7 +55,7 @@ export function useCardDrag({
       if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < SLOP) return;
       if (!moved) {
         moved = true;
-        setHeld({ card, copy });
+        setHeld({ card, copy, seq });
         sfx("pick");
         requestAnimationFrame(() => place(ev.clientX, ev.clientY));
       }
@@ -71,7 +73,7 @@ export function useCardDrag({
       setHeld(null);
       setOver(false);
       if (ev.type === "pointercancel") return;
-      if (inside(ev.clientX, ev.clientY)) latest.current(card, copy, { x: ev.clientX, y: ev.clientY });
+      if (inside(ev.clientX, ev.clientY)) latest.current(card, copy, { x: ev.clientX, y: ev.clientY }, seq);
       else sfx("place");
     };
     window.addEventListener("pointermove", move);

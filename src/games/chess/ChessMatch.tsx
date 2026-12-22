@@ -12,19 +12,25 @@ import type { MatchView } from "../../../convex/matches";
 import { MODES, type ModeKey } from "../../../convex/modes";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { AsyncButton } from "@/components/AsyncButton";
+import { ConfirmButton } from "@/components/ConfirmButton";
+import { MenuResign } from "@/components/GameMenu";
+import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/parts";
-import { ResignButton, Result } from "@/components/match";
-import { ActionRail, DockNote } from "@/components/game/GameFrame";
+import { Result } from "@/components/match";
+import { ActionRail, DockNote, InMenu } from "@/components/game/GameFrame";
+import { Scores } from "@/components/game/MenuParts";
 import { SeatDot } from "@/components/game/SeatDot";
 import { TurnText } from "@/components/game/TurnText";
 import { useHere } from "@/presence";
 import { seatColor } from "@/games/seats";
 import type { Player } from "@/games/types";
+import { plural } from "@/lib/text";
 import { cn } from "@/lib/utils";
 import { ClassicGame } from "./ClassicGame";
 import { FourGame } from "./FourGame";
 import { RealtimeGame } from "./RealtimeGame";
 import type { Dock } from "./dock";
+import { BackToNowPill, useLookingBack } from "./history";
 import { COLOR_NAMES } from "./text";
 import { pieceSrc } from "./geometry";
 import { CapturedPieces } from "./captured";
@@ -34,29 +40,38 @@ export function ChessGame({ match, meId }: { match: MatchView; meId: Id<"users">
   const mode = MODES[match.mode as ModeKey];
   const four = mode.players > 2;
   const mine = match.players.find((p) => p.userId === meId);
-  const opponent = match.players.find((p) => p.userId !== meId) ?? null;
+  const near = mine ?? match.players.find((p) => p.color === "w") ?? match.players[0];
+  const far = match.players.find((p) => p !== near)!;
 
   const seats = four ? <FourSeats match={match} meId={meId} /> : null;
-  const top = !four ? <PlayerBar player={opponent ?? match.players[0]} match={match} meId={meId} /> : null;
-  const bottom = !four ? (
-    <PlayerBar player={mine ?? match.players[1]} match={match} meId={meId} />
-  ) : (
-    <FourStatus match={match} meId={meId} />
-  );
+  const top = !four ? <PlayerBar player={far} match={match} meId={meId} /> : null;
+  const bottom = !four ? <PlayerBar player={near} match={match} meId={meId} near /> : <FourStatus match={match} meId={meId} />;
   const dock: Dock = (confirm) =>
     match.status === "finished" ? (
       <Result match={match} meId={meId} />
     ) : mine ? (
-      <Controls match={match} meId={meId!} confirm={confirm} />
+      <Controls match={match} me={mine} confirm={confirm} />
     ) : (
-      <p className="py-3 text-center text-callout text-muted-foreground">You're watching.</p>
+      <DockNote>You're watching.</DockNote>
     );
-  return match.mode === "chess:classic" ? (
-    <ClassicGame match={match} meId={meId} above={top} below={bottom} dock={dock} />
-  ) : match.mode === "chess:four" ? (
-    <FourGame match={match} meId={meId} overlay={seats} below={bottom} dock={dock} />
-  ) : (
-    <RealtimeGame match={match} meId={meId} above={top} below={bottom} overlay={seats} dock={dock()} />
+  return (
+    <>
+      {match.mode === "chess:classic" ? (
+        <ClassicGame match={match} meId={meId} above={top} below={bottom} dock={dock} />
+      ) : match.mode === "chess:four" ? (
+        <FourGame match={match} meId={meId} overlay={seats} below={bottom} dock={dock} />
+      ) : (
+        <RealtimeGame match={match} meId={meId} above={top} below={bottom} overlay={seats} dock={dock()} />
+      )}
+      <InMenu part="scores">
+        <ChessScores match={match} meId={meId} />
+      </InMenu>
+      {mine && match.status === "active" && (
+        <InMenu part="footer">
+          <Resign match={match} me={mine} />
+        </InMenu>
+      )}
+    </>
   );
 }
 
@@ -65,11 +80,23 @@ function sideToMove(match: MatchView) {
   return new Chess((match.state as ClassicState).fen).turn();
 }
 
-function PlayerBar({ player, match, meId }: { player: Player; match: MatchView; meId: Id<"users"> | undefined }) {
+function PlayerBar({
+  player,
+  match,
+  meId,
+  near = false,
+}: {
+  player: Player;
+  match: MatchView;
+  meId: Id<"users"> | undefined;
+  near?: boolean;
+}) {
   const { online, here } = useHere(player.userId);
   const isMe = player.userId === meId;
-  const toMove = match.status === "active" && sideToMove(match) === player.color;
-  const winner = match.result && !match.result.draw && match.result.winners.includes(player.userId);
+  const lookingBack = useLookingBack() !== null;
+  const wayBack = near && lookingBack;
+  const toMove = !lookingBack && match.status === "active" && sideToMove(match) === player.color;
+  const winner = !wayBack && match.result && !match.result.draw && match.result.winners.includes(player.userId);
   const ready =
     match.mode === "chess:realtime" &&
     (match.state as RealtimeState)?.startAt === null &&
@@ -114,12 +141,13 @@ function PlayerBar({ player, match, meId }: { player: Player; match: MatchView; 
         ))}
       {ready && <Chip tone="quiet">Ready</Chip>}
       {accuracy !== null && (
-        <span className="flex flex-col items-end leading-none" data-accuracy={accuracy}>
+        <span className={cn("flex flex-col items-end leading-none", wayBack && "phone-landscape:hidden")} data-accuracy={accuracy}>
           <span className="font-display text-body tabular-nums">{accuracy}%</span>
           <span className="text-caption text-muted-foreground">accuracy</span>
         </span>
       )}
       {winner && <Chip tone="win">Winner</Chip>}
+      {wayBack && <BackToNowPill />}
     </div>
   );
 }
@@ -133,13 +161,15 @@ const CORNER: Record<(typeof SIDES)[number], CSSProperties> = {
   right: { right: 0, bottom: 0 },
 };
 
-function useRtOut(match: MatchView) {
+function useOut(match: MatchView): (color: string | undefined) => string | undefined {
   const rt = useQuery(api.chess.rtState, match.mode === "chess:realtime4" ? { id: match._id } : "skip");
-  return ((rt?.snapshot as RtState | null)?.out ?? []).map((o) => o.color);
+  const fallen = (rt?.snapshot as RtState | null)?.out ?? [];
+  const gone = match.mode === "chess:four" ? (match.state as FourState).out : fallen.map(({ color }) => ({ color, reason: "king" }));
+  return (color) => gone.find((o) => o.color === color)?.reason;
 }
 
 function FourSeats({ match, meId }: { match: MatchView; meId: Id<"users"> | undefined }) {
-  const rtOut = useRtOut(match);
+  const outOf = useOut(match);
   const classic = match.mode === "chess:four" ? (match.state as FourState) : null;
   const rt = match.mode === "chess:realtime4" ? (match.state as RealtimeState) : null;
   const myColor = match.players.find((p) => p.userId === meId)?.color ?? "red";
@@ -149,7 +179,6 @@ function FourSeats({ match, meId }: { match: MatchView; meId: Id<"users"> | unde
     <div className="pointer-events-none absolute inset-0" aria-label="Players">
       {match.players.map((p) => {
         const side = SIDES[(SEAT_ORDER.indexOf(p.color!) - base + 4) % 4];
-        const out = classic ? classic.out.find((o) => o.color === p.color) : rtOut.includes(p.color!) ? { reason: "king" } : undefined;
         const toMove = match.status === "active" && classic?.turn === p.color;
         const ready = rt && rt.startAt === null && rt.ready.includes(p.userId);
         const winner = match.result?.winners.includes(p.userId);
@@ -159,7 +188,7 @@ function FourSeats({ match, meId }: { match: MatchView; meId: Id<"users"> | unde
             player={p}
             isMe={p.userId === meId}
             style={CORNER[side]}
-            out={out?.reason}
+            out={outOf(p.color)}
             toMove={toMove}
             ready={!!ready}
             winner={!!winner}
@@ -202,12 +231,14 @@ function Seat({
       style={style}
     >
       <span
-        className={cn("relative flex rounded-full transition-shadow duration-300", out && "opacity-50 grayscale")}
-        style={{ boxShadow: toMove ? `0 0 0 2.5px var(--background), 0 0 0 5px ${color}` : undefined }}
+        className={cn("relative mb-[3px] flex rounded-full transition-shadow duration-300", out && "opacity-50 grayscale")}
+        style={{ boxShadow: toMove ? `0 0 0 2px var(--background), 0 0 0 4px ${color}` : undefined }}
       >
-        <PlayerAvatar player={p} size={34} online={online} dotRing="background" />
+        <PlayerAvatar player={p} size={32} online={online} dotRing="background" />
       </span>
-      <span className="w-full truncate px-0.5 text-caption font-semibold">{isMe ? "You" : p.name}</span>
+      <span data-seat-name className="w-full truncate px-0.5 text-caption font-semibold">
+        {isMe ? "You" : p.name}
+      </span>
       <span className="flex items-center gap-1 text-footnote font-semibold tabular-nums leading-none">
         {winner ? (
           <CrownSimpleIcon size={14} weight="fill" className="text-[var(--tile-yellow)]" aria-label="Winner" />
@@ -246,6 +277,12 @@ function FourCaptured({ captured }: { captured: Capture4[] }) {
 function FourStatus({ match, meId }: { match: MatchView; meId: Id<"users"> | undefined }) {
   const classic = match.mode === "chess:four" ? (match.state as FourState) : null;
   const up = classic && match.status === "active" ? match.players.find((p) => p.color === classic.turn) : undefined;
+  if (useLookingBack())
+    return (
+      <div className="flex min-h-12 items-center justify-center">
+        <BackToNowPill />
+      </div>
+    );
   if (!up) return match.mode === "chess:four" ? <div className="min-h-12" /> : null;
   return (
     <p className="flex min-h-12 items-center justify-center gap-2 font-display text-heading">
@@ -258,58 +295,98 @@ function FourStatus({ match, meId }: { match: MatchView; meId: Id<"users"> | und
 const outText = (reason: string) =>
   ({ checkmate: "Mated", stalemate: "Stalemated", resign: "Resigned", timeout: "Timed out", king: "King fell" })[reason] ?? "Out";
 
-function Controls({ match, meId, confirm }: { match: MatchView; meId: Id<"users">; confirm?: ReactNode }) {
-  const offerDraw = useMutation(api.matches.offerDraw);
-  const declineDraw = useMutation(api.matches.declineDraw);
-  const rtOut = useRtOut(match);
-  const four = match.players.length > 2;
-  const myColor = match.players.find((p) => p.userId === meId)?.color;
-  const alreadyOut =
-    match.mode === "chess:four" ? (match.state as FourState).out.some((o) => o.color === myColor) : rtOut.includes(myColor ?? "");
-  const theyOffered = match.drawOffer && match.drawOffer !== meId;
-  const iOffered = match.drawOffer === meId;
-  if (four && alreadyOut) return <DockNote>You're out. Stick around to see who wins.</DockNote>;
-  const resignButton = (
-    <ResignButton
+function ChessScores({ match, meId }: { match: MatchView; meId: Id<"users"> | undefined }) {
+  const outOf = useOut(match);
+  const classic = match.mode === "chess:four" ? (match.state as FourState) : null;
+  const toMove = classic ? classic.turn : sideToMove(match);
+  const lines = match.players.map((p, seat) => {
+    const out = outOf(p.color);
+    const up = match.status === "active" && toMove === p.color;
+    const points = classic?.points[p.color as keyof FourState["points"]];
+    return {
+      seat,
+      out: !!out,
+      up,
+      points: points ?? 0,
+      score: points,
+      label: points === undefined ? undefined : plural(points, "point"),
+      detail: out ? outText(out) : up ? (p.userId === meId ? "Your move" : "To move") : COLOR_NAMES[p.color!],
+    };
+  });
+  return (
+    <Scores
       match={match}
-      variant="card"
-      size="dock"
+      meId={meId}
+      title={classic ? "Scores" : "Players"}
+      lines={lines.sort((a, b) => b.points - a.points || Number(a.out) - Number(b.out))}
+    />
+  );
+}
+
+function Resign({ match, me }: { match: MatchView; me: Player }) {
+  const out = useOut(match)(me.color);
+  if (out) return null;
+  return (
+    <MenuResign
+      match={match}
       detail={
-        four
+        match.players.length > 2
           ? "Your army turns grey and the others play on. You keep your place for how long you lasted."
           : "Your opponent gets the win and the rating points."
       }
     />
   );
-  if (four) return confirm ?? <ActionRail>{resignButton}</ActionRail>;
+}
+
+function Controls({ match, me, confirm }: { match: MatchView; me: Player; confirm?: ReactNode }) {
+  const out = useOut(match)(me.color);
+  if (out) return <DockNote>You're out. Stick around to see who wins.</DockNote>;
+  if (match.players.length > 2) return confirm ?? <div className="h-[60px]" />;
+  const offered = match.drawOffer && match.drawOffer !== me.userId;
   return (
     <div className="flex flex-col gap-2.5">
-      {theyOffered && (
-        <div className="flex items-center gap-2 rounded-lg bg-card p-2 pl-4 ring-2 ring-primary/60">
-          <HandshakeIcon size={22} weight="fill" className="shrink-0 text-primary" />
-          <span className="flex-1 font-semibold">Draw offered</span>
-          <AsyncButton size="sm" variant="secondary" onClick={() => declineDraw({ id: match._id })}>
-            No
-          </AsyncButton>
-          <AsyncButton size="sm" onClick={() => offerDraw({ id: match._id })}>
-            Accept
-          </AsyncButton>
-        </div>
-      )}
-      {confirm ?? (
-        <ActionRail className="gap-2.5">
-          <AsyncButton
-            variant="card"
-            size="dock"
-            disabled={iOffered}
-            icon={<HandshakeIcon weight="bold" />}
-            onClick={() => offerDraw({ id: match._id })}
-          >
-            {iOffered ? "Draw offered" : "Offer draw"}
-          </AsyncButton>
-          {resignButton}
-        </ActionRail>
-      )}
+      {offered && <DrawOffered match={match} />}
+      {confirm ?? (!offered && <OfferDraw match={match} me={me} />)}
     </div>
+  );
+}
+
+function DrawOffered({ match }: { match: MatchView }) {
+  const accept = useMutation(api.matches.offerDraw);
+  const decline = useMutation(api.matches.declineDraw);
+  return (
+    <div className="flex h-[60px] items-center gap-2 rounded-lg bg-card p-2 pl-4 ring-2 ring-primary/60">
+      <HandshakeIcon size={22} weight="fill" className="shrink-0 text-primary phone-landscape:hidden" />
+      <span className="min-w-0 flex-1 font-semibold phone-landscape:text-footnote">Draw offered</span>
+      <AsyncButton size="sm" variant="secondary" onClick={() => decline({ id: match._id })}>
+        No
+      </AsyncButton>
+      <AsyncButton size="sm" onClick={() => accept({ id: match._id, accept: true })}>
+        Accept
+      </AsyncButton>
+    </div>
+  );
+}
+
+function OfferDraw({ match, me }: { match: MatchView; me: Player }) {
+  const offer = useMutation(api.matches.offerDraw);
+  const waiting = match.drawOffer === me.userId;
+  const opponent = match.players.find((p) => p.userId !== me.userId)!;
+  return (
+    <ActionRail>
+      <ConfirmButton
+        tone="default"
+        trigger={
+          <Button variant="card" size="dock" disabled={waiting} icon={<HandshakeIcon weight="bold" />}>
+            {waiting ? "Draw offered" : "Offer draw"}
+          </Button>
+        }
+        title="Offer a draw?"
+        detail={`If ${opponent.name} accepts, the game ends in a draw.`}
+        keep="Keep playing"
+        confirm="Offer draw"
+        onConfirm={() => offer({ id: match._id })}
+      />
+    </ActionRail>
   );
 }

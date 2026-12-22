@@ -76,7 +76,7 @@ async function locked<T>(fn: () => T): Promise<T> {
   try {
     return fn();
   } finally {
-    rmdirSync(LOCK, { recursive: true });
+    rmdirSync(LOCK);
   }
 }
 

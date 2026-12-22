@@ -11,7 +11,7 @@ import { OnlineDot, ThinkingDots, useHere } from "@/presence";
 import { seatColor } from "@/games/seats";
 import type { Player } from "@/games/types";
 import { cn } from "@/lib/utils";
-import { chips } from "../format";
+import { chipCount, chips } from "../format";
 import { PACE, cardsHeld, type Show } from "../show";
 import { usePhoneLandscape } from "@/components/game/landscape";
 import { Flying, Roll, SPRING } from "./motion";
@@ -55,7 +55,7 @@ export function MyTile({
       data-up={up}
       data-out={out || folded}
       role="group"
-      aria-label={`You, ${chips(show.stacks[seat])} chips${label ? `, ${label}` : ""}`}
+      aria-label={`You, ${chipCount(show.stacks[seat])}${label ? `, ${label}` : ""}`}
       className="relative mt-2.5 phone-landscape:mt-0"
       style={{ "--seat": color } as CSSProperties}
     >
@@ -77,7 +77,7 @@ export function MyTile({
           {won && won.net > 0 && <Float net={won.net} color={color} hand={s.hand} />}
         </span>
         <span className="flex min-w-0 flex-col leading-tight">
-          <NameLine player={player} name={player.name} />
+          <NameLine player={player} name="You" />
           <span className="font-display text-callout">
             <Roll value={show.stacks[seat]} />
           </span>

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { REALTIME_COUNTDOWN_MS, REMINDER_MS } from "./modes";
+import { REALTIME_COUNTDOWN_MS, REALTIME_LOBBY_MS, REMINDER_MS } from "./modes";
 import { TICK_MS } from "./chess/realtime";
 import { setup, signedIn } from "./test.setup";
 import { MAX_LAG_TICKS, type ClassicState, type RealtimeState } from "./chess";
@@ -184,41 +184,249 @@ describe("rematches", () => {
     await g.white.as.mutation(api.matches.resign, { id: g.id });
     return g;
   }
+  type Player = Awaited<ReturnType<typeof signedIn>>;
+  const sentTo = async (t: T, p: Player, before = 0) => (await pushes(t)).slice(before).filter((x) => x.userId === p.userId);
+  const offer = async (p: Player, id: Id<"matches">) => (await p.as.query(api.matches.get, { id }))!.rematch!;
+  async function pokerTable(t: T) {
+    const [a, b, c] = [await signedIn(t, "Shlok"), await signedIn(t, "Chris"), await signedIn(t, "Boiler")];
+    const id = await a.as.mutation(api.matches.challenge, { mode: "poker:holdem", opponents: [b.userId, c.userId] });
+    for (const p of [b, c]) await p.as.mutation(api.matches.join, { id });
+    await a.as.mutation(api.matches.startGame, { id });
+    for (const p of [b, c]) await p.as.mutation(api.matches.resign, { id });
+    expect((await match(t, id))!.status).toBe("finished");
+    return { id, a, b, c };
+  }
 
-  test("asking waits in place, and accepting starts a new game with colors swapped and no pushes", async () => {
+  test("it's a challenge: they're pushed, it waits on their Home, and hours later accepting starts it with colors swapped", async () => {
     const t = setup();
     const { id, white, black } = await finished(t);
     const before = (await pushes(t)).length;
     expect(await white.as.mutation(api.matches.rematch, { id })).toBeNull();
-    expect((await match(t, id))!.rematch).toMatchObject({ by: white.userId, status: "pending" });
-    const next = await black.as.mutation(api.matches.rematch, { id });
-    expect(next).toBeTruthy();
-    const m = (await match(t, next!))!;
+    const next = (await offer(white, id)).matchId;
+    expect(await sentTo(t, black, before)).toEqual([
+      expect.objectContaining({ title: expect.stringMatching(/ wants a rematch$/), url: `/chess/${next}?accept=1` }),
+    ]);
+    expect(await sentTo(t, white, before)).toEqual([]);
+    vi.advanceTimersByTime(9 * 3600_000);
+    await t.mutation(internal.matches.sweep, {});
+    expect((await black.as.query(api.matches.inbox))!.invites.map((m) => m._id)).toEqual([next]);
+    expect((await black.as.query(api.matches.attention)).invites).toBe(1);
+
+    const asked = (await pushes(t)).length;
+    await black.as.mutation(api.matches.join, { id: next });
+    const m = (await match(t, next))!;
     expect(m).toMatchObject({ status: "active", rematchOf: id });
     expect(m.players.find((p) => p.color === "w")!.userId).toBe(black.userId);
-    expect((await match(t, id))!.rematch).toMatchObject({ status: "accepted", matchId: next });
-    expect((await pushes(t)).length).toBe(before);
+    expect(await sentTo(t, white, asked), "whoever asked hears it's on").toEqual([
+      expect.objectContaining({ title: expect.stringMatching(/ joined$/), url: `/chess/${next}` }),
+    ]);
+    expect(await sentTo(t, black, asked), "and it opens like any game").toEqual([
+      expect.objectContaining({ title: "You're white", url: `/chess/${next}` }),
+    ]);
+    expect(await offer(white, id)).toMatchObject({ status: "accepted", matchId: next });
     expect(await white.as.mutation(api.matches.rematch, { id }), "asking again returns the game that already started").toBe(next);
   });
 
-  test("no thanks, or the asker cancelling, declines it", async () => {
+  test("with both still on the result it happens there, with no pushes", async () => {
     const t = setup();
     const { id, white, black } = await finished(t);
+    for (const p of [white, black]) await p.as.mutation(api.presence.heartbeat, { path: `/chess/${id}`, online: true });
+    const before = (await pushes(t)).length;
     await white.as.mutation(api.matches.rematch, { id });
-    await black.as.mutation(api.matches.answerRematch, { id });
-    expect((await match(t, id))!.rematch?.status).toBe("declined");
-    expect(await black.as.mutation(api.matches.rematch, { id }), "after a decline, asking again is a fresh offer, not a game").toBeNull();
-    await black.as.mutation(api.matches.answerRematch, { id });
-    expect((await match(t, id))!.rematch?.status).toBe("declined");
+    expect(await offer(black, id)).toMatchObject({ status: "pending", by: white.userId, waitingOn: [black.userId] });
+    const next = await black.as.mutation(api.matches.rematch, { id });
+    expect((await match(t, next!))!.status).toBe("active");
+    expect((await pushes(t)).length).toBe(before);
   });
 
-  test("an offer lapses after two minutes", async () => {
+  test("both asking makes one game", async () => {
     const t = setup();
     const { id, white, black } = await finished(t);
     await white.as.mutation(api.matches.rematch, { id });
-    vi.advanceTimersByTime(3 * 60 * 1000);
-    expect(await black.as.mutation(api.matches.rematch, { id })).toBeNull();
-    expect((await match(t, id))!.rematch).toMatchObject({ by: black.userId, status: "pending" });
+    expect(await white.as.mutation(api.matches.rematch, { id }), "a double tap asks once").toBeNull();
+    const next = await black.as.mutation(api.matches.rematch, { id });
+    const all = await t.run((ctx) => ctx.db.query("matches").collect());
+    expect(all.filter((m) => m.rematchOf === id).map((m) => m._id)).toEqual([next]);
+  });
+
+  test("turning it down tells whoever asked, on the game they played, and either can ask again", async () => {
+    const t = setup();
+    const { id, white, black } = await finished(t);
+    await white.as.mutation(api.matches.rematch, { id });
+    const before = (await pushes(t)).length;
+    await black.as.mutation(api.matches.decline, { id: (await offer(black, id)).matchId });
+    expect(await offer(white, id)).toMatchObject({ status: "declined", yes: [white.userId], waitingOn: [] });
+    expect(await sentTo(t, white, before)).toEqual([
+      expect.objectContaining({ title: expect.stringMatching(/ declined$/), url: `/chess/${id}` }),
+    ]);
+    expect(await black.as.mutation(api.matches.rematch, { id }), "a fresh offer, not a game").toBeNull();
+    expect(await offer(white, id)).toMatchObject({ status: "pending", by: black.userId });
+  });
+
+  test("taking it back isn't the other player turning it down", async () => {
+    const t = setup();
+    const { id, white, black } = await finished(t);
+    await white.as.mutation(api.matches.rematch, { id });
+    await white.as.mutation(api.matches.cancel, { id: (await offer(white, id)).matchId });
+    expect(await offer(white, id)).toMatchObject({ status: "declined", waitingOn: [black.userId] });
+    expect((await black.as.query(api.matches.inbox))!.invites).toEqual([]);
+  });
+
+  test("an offer never runs out, and a rematch can be rematched, as often as they like", async () => {
+    const t = setup();
+    const { id, white, black } = await finished(t);
+    let last = id;
+    for (let round = 1; round <= 3; round++) {
+      await white.as.mutation(api.matches.rematch, { id: last });
+      const next = (await offer(black, last)).matchId;
+      vi.advanceTimersByTime(12 * 24 * 3600_000);
+      await t.mutation(internal.matches.sweep, {});
+      await black.as.mutation(api.matches.join, { id: next });
+      const m = (await match(t, next))!;
+      expect(m, `round ${round}`).toMatchObject({ status: "active", rematchOf: last });
+      expect(m.players.find((p) => p.color === "w")!.userId, "colors swap every time").toBe(round % 2 ? black.userId : white.userId);
+      await black.as.mutation(api.matches.resign, { id: next });
+      last = next;
+    }
+    expect((await white.as.query(api.matches.get, { id }))!.rematch, "each game leads to the one after it").toMatchObject({
+      status: "accepted",
+    });
+  });
+
+  test("a phone on the last build, which answers no when it leaves the result, leaves the offer be", async () => {
+    const t = setup();
+    const { id, white, black } = await finished(t);
+    await white.as.mutation(api.matches.rematch, { id });
+    for (const p of [white, black]) await p.as.mutation(api.matches.answerRematch, { id });
+    expect((await offer(white, id)).status).toBe("pending");
+    expect(await black.as.mutation(api.matches.rematch, { id }), "and its Accept still starts the game").toBe(
+      (await offer(white, id)).matchId,
+    );
+  });
+
+  test("a rematch waiting doesn't stand in for a new challenge", async () => {
+    const t = setup();
+    const { id, white, black } = await finished(t);
+    await white.as.mutation(api.matches.rematch, { id });
+    const fresh = await white.as.mutation(api.matches.challenge, { mode: "chess:classic", opponent: black.userId });
+    expect(fresh).not.toBe((await offer(white, id)).matchId);
+  });
+
+  test("the sweep keeps rematches of two games with the same person apart", async () => {
+    const t = setup();
+    const { id, white, black } = await finished(t);
+    const other = await white.as.mutation(api.matches.challenge, { mode: "chess:classic", opponent: black.userId });
+    await black.as.mutation(api.matches.join, { id: other });
+    await black.as.mutation(api.matches.resign, { id: other });
+    for (const game of [id, other]) await white.as.mutation(api.matches.rematch, { id: game });
+    await t.mutation(internal.matches.sweep, {});
+    expect((await black.as.query(api.matches.inbox))!.invites.map((m) => m.rematchOf).sort()).toEqual([id, other].sort());
+  });
+
+  test("a real-time rematch nobody opened can be asked for again", async () => {
+    const t = setup();
+    const { a, b } = await twoPlayers(t);
+    const id = await a.as.mutation(api.matches.challenge, { mode: "chess:realtime", opponent: b.userId });
+    await b.as.mutation(api.matches.join, { id });
+    await a.as.mutation(api.matches.resign, { id });
+    await a.as.mutation(api.matches.rematch, { id });
+    const next = await b.as.mutation(api.matches.rematch, { id });
+    vi.advanceTimersByTime(4 * 60_000);
+    await t.mutation(internal.matches.sweep, {});
+    expect((await match(t, next!))!.status).toBe("cancelled");
+    expect(await a.as.mutation(api.matches.rematch, { id }), "a new offer").toBeNull();
+    expect(await offer(b, id)).toMatchObject({ status: "pending", by: a.userId });
+  });
+
+  test("a real-time rematch closes like any real-time lobby", async () => {
+    const t = setup();
+    const { a, b } = await twoPlayers(t);
+    const id = await a.as.mutation(api.matches.challenge, { mode: "chess:realtime", opponent: b.userId });
+    await b.as.mutation(api.matches.join, { id });
+    await a.as.mutation(api.matches.resign, { id });
+    await a.as.mutation(api.matches.rematch, { id });
+    await t.mutation(internal.matches.sweep, {});
+    expect((await offer(a, id)).status).toBe("pending");
+    vi.advanceTimersByTime(REALTIME_LOBBY_MS + 1);
+    await t.mutation(internal.matches.sweep, {});
+    expect(await offer(a, id)).toMatchObject({ status: "declined", waitingOn: [b.userId] });
+  });
+
+  test("a bigger table's rematch is for whoever played, so it never stands in for the open lobby", async () => {
+    const t = setup();
+    const { id, a, b, c } = await pokerTable(t);
+    const d = await signedIn(t, "Alex");
+    await a.as.mutation(api.matches.rematch, { id });
+    const next = (await offer(a, id)).matchId;
+    await b.as.mutation(api.matches.rematch, { id });
+    const open = await d.as.mutation(api.matches.queue, { mode: "poker:holdem" });
+    expect(open, "someone who didn't play opens their own").not.toBe(next);
+    expect((await d.as.query(api.matches.lobby, { mode: "poker:holdem" }))!.open).toEqual([]);
+    expect(await a.as.mutation(api.matches.queue, { mode: "poker:holdem" }), "whoever asked can still find a game").toBe(open);
+
+    await b.as.mutation(api.matches.leave, { id: next });
+    expect((await c.as.query(api.matches.lobby, { mode: "poker:holdem" }))!.open.map((m) => m._id)).toEqual([open]);
+    expect((await d.as.query(api.matches.lobby, { mode: "poker:holdem" }))!.open, "nor once someone leaves it").toEqual([]);
+    expect(await offer(a, id)).toMatchObject({ status: "pending", yes: [a.userId], waitingOn: [c.userId] });
+  });
+
+  test("calling it off tells whoever was in, even on the result", async () => {
+    const t = setup();
+    const { id, a, b } = await pokerTable(t);
+    await a.as.mutation(api.matches.rematch, { id });
+    const next = (await offer(a, id)).matchId;
+    await b.as.mutation(api.matches.rematch, { id });
+    await b.as.mutation(api.presence.heartbeat, { path: `/poker/${id}`, online: true });
+    const before = (await pushes(t)).length;
+    await a.as.mutation(api.matches.cancel, { id: next });
+    expect(await sentTo(t, b, before)).toEqual([expect.objectContaining({ title: "Shlok called it off", url: `/poker/${next}` })]);
+  });
+
+  test("whoever turned a bigger table down can change their mind while it waits", async () => {
+    const t = setup();
+    const { id, a, b, c } = await pokerTable(t);
+    await a.as.mutation(api.matches.rematch, { id });
+    const next = (await offer(a, id)).matchId;
+    await b.as.mutation(api.matches.decline, { id: next });
+    expect(await b.as.mutation(api.matches.rematch, { id }), "still waiting on Boiler").toBeNull();
+    expect(await offer(a, id)).toMatchObject({ yes: [a.userId, b.userId], waitingOn: [c.userId] });
+    await c.as.mutation(api.matches.join, { id: next });
+    const m = (await match(t, next))!;
+    expect(m.status).toBe("active");
+    expect(m.players).toHaveLength(3);
+  });
+
+  test("a bigger table starts once everyone's answered, without whoever sits out", async () => {
+    const t = setup();
+    const { id, a, b, c } = await pokerTable(t);
+    await a.as.mutation(api.matches.rematch, { id });
+    const next = (await offer(a, id)).matchId;
+    await b.as.mutation(api.matches.rematch, { id });
+    expect(await offer(c, id)).toMatchObject({ status: "pending", yes: [a.userId, b.userId], waitingOn: [c.userId] });
+    await c.as.mutation(api.matches.decline, { id: next });
+    const m = (await match(t, next))!;
+    expect(m.status).toBe("active");
+    const last = (await match(t, id))!.players.map((p) => p.userId);
+    const movedAlong = [...last.slice(1), last[0]].filter((p) => p !== c.userId);
+    expect(m.players.map((p) => p.userId)).toEqual(movedAlong);
+  });
+
+  test("a bigger table is called off once too few are left, and whoever's in can start it early", async () => {
+    const t = setup();
+    const { id, a, b, c } = await pokerTable(t);
+    await a.as.mutation(api.matches.rematch, { id });
+    const first = (await offer(a, id)).matchId;
+    await b.as.mutation(api.matches.decline, { id: first });
+    expect((await offer(a, id)).status, "Boiler might still play").toBe("pending");
+    await c.as.mutation(api.matches.decline, { id: first });
+    expect(await offer(a, id)).toMatchObject({ status: "declined", yes: [a.userId], waitingOn: [] });
+
+    await a.as.mutation(api.matches.rematch, { id });
+    await b.as.mutation(api.matches.rematch, { id });
+    const next = (await offer(a, id)).matchId;
+    await a.as.mutation(api.matches.startGame, { id: next });
+    expect((await match(t, next))!.players).toHaveLength(2);
+    expect(await c.as.mutation(api.matches.rematch, { id }), "Boiler gets the game that started").toBe(next);
   });
 
   test("only the two players can rematch, and only a finished game", async () => {
@@ -228,6 +436,10 @@ describe("rematches", () => {
     await g.white.as.mutation(api.matches.resign, { id: g.id });
     const c = await signedIn(t, "Boiler");
     await expect(c.as.mutation(api.matches.rematch, { id: g.id })).rejects.toThrow("just played");
+    await g.white.as.mutation(api.matches.rematch, { id: g.id });
+    const next = (await offer(g.white, g.id)).matchId;
+    await expect(c.as.mutation(api.matches.decline, { id: next })).rejects.toThrow("nothing to decline");
+    await expect(c.as.mutation(api.matches.join, { id: next })).rejects.toThrow("invite-only");
   });
 });
 

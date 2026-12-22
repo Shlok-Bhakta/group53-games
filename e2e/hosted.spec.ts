@@ -43,6 +43,7 @@ test("a hosted game: its card, the iframe, its files and its saves, and back aga
   await page.goto("/games");
   await page.getByRole("link", { name: "Play Journey Across Mereddia" }).scrollIntoViewIfNeeded();
   await expect(page.getByRole("img", { name: "Journey Across Mereddia" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Share Journey Across Mereddia" })).toBeVisible();
   expect(asked).toEqual([]);
   await page.getByRole("link", { name: "Play Journey Across Mereddia" }).click();
   await expect(page).toHaveURL(/\/mereddia$/);

@@ -64,7 +64,7 @@ export function Dock({
   );
   return (
     <div className="flex flex-col gap-2.5 phone-landscape:flex-1">
-      <Players match={match} state={state} floats={floats} onPlayer={onPlayer} />
+      <Players match={match} state={state} mySeat={mySeat} floats={floats} onPlayer={onPlayer} />
       {over ? (
         <Result match={match} meId={meId} />
       ) : (
@@ -79,7 +79,7 @@ export function Dock({
             ) : !me ? (
               <DockNote>You're watching.</DockNote>
             ) : me.out ? (
-              <DockNote>You're bankrupt. Stick around to see who wins.</DockNote>
+              <DockNote>You're out. Stick around to see who wins.</DockNote>
             ) : (
               <Actions match={match} state={state} seat={mySeat} onHoldings={onHoldings} />
             )}
@@ -94,11 +94,13 @@ export function Dock({
 function Players({
   match,
   state,
+  mySeat,
   floats,
   onPlayer,
 }: {
   match: MatchView;
   state: MonoState;
+  mySeat: number;
   floats: Float[];
   onPlayer: (seat: number) => void;
 }) {
@@ -118,7 +120,7 @@ function Players({
               seat === up ? "bg-primary/15" : "bg-muted/60",
               p.out && "opacity-45",
             )}
-            aria-label={`${player.name}: ${p.out ? "bankrupt" : money(p.cash)}`}
+            aria-label={`${seat === mySeat ? "You" : player.name}: ${p.out ? "bankrupt" : money(p.cash)}`}
             data-seat={seat}
           >
             <PlayerAvatar player={player} size={30} seat={seatColor(player, p.out)} />

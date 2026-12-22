@@ -1,15 +1,15 @@
 import { BOARD, BUYABLE } from "../../../convex/landlord/board";
-import { worth, type MonoState } from "../../../convex/landlord/engine";
+import { actor, alive, worth, type MonoState } from "../../../convex/landlord/engine";
 import { money } from "../../../convex/landlord/text";
 import { settingsOf, type ModeKey } from "../../../convex/modes";
 import type { MatchView } from "../../../convex/matches";
-import { GameMenu } from "@/components/GameMenu";
+import { GameMenu, MenuResign } from "@/components/GameMenu";
+import { MenuLog, Scores } from "@/components/game/MenuParts";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
-import { ResignButton } from "@/components/match";
-import { SectionTitle } from "@/components/parts";
 import { Button } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/sheet";
 import { seatColor } from "@/games/seats";
+import { plural } from "@/lib/text";
 import { cn } from "@/lib/utils";
 import { landlordRules } from "./rules";
 
@@ -34,63 +34,49 @@ export function LandlordMenu({
       open={open}
       onOpenChange={onOpenChange}
       match={match}
-      title="Players"
       rules={landlordRules(match.mode as ModeKey, settingsOf(match.mode, match.settings))}
-      footer={
-        playing && (
-          <ResignButton
-            match={match}
-            className="h-14 w-full rounded-lg"
-            detail="You go bankrupt to the bank: your properties are auctioned off and the others play on. You place last."
-          />
-        )
+      footer={playing && <MenuResign match={match} detail={resignDetail(match, state, mySeat)} />}
+      scores={
+        <Scores
+          title="Net worth"
+          match={match}
+          meId={match.players[mySeat]?.userId}
+          lines={state.players
+            .map((p, seat) => ({ p, seat, w: worth(state, seat) }))
+            .sort((a, b) => Number(a.p.out) - Number(b.p.out) || b.w - a.w)
+            .map(({ p, seat, w }) => ({
+              seat,
+              out: p.out,
+              up: !p.out && match.status === "active" && actor(state) === seat,
+              score: p.out ? "Bankrupt" : money(w),
+              detail: !p.out && (
+                <>
+                  {money(p.cash)} cash
+                  {p.jail >= 0 && " · in jail"}
+                  <Owned state={state} seat={seat} />
+                </>
+              ),
+            }))}
+        />
       }
     >
-      <ol className="flex flex-col gap-1.5" aria-label="Standings">
-        {state.players
-          .map((p, seat) => ({ p, seat, w: worth(state, seat) }))
-          .sort((a, b) => Number(a.p.out) - Number(b.p.out) || b.w - a.w)
-          .map(({ p, seat, w }) => (
-            <li key={seat} className={cn("flex items-center gap-3 rounded-lg bg-muted/50 px-3 py-2", p.out && "opacity-50")}>
-              <PlayerAvatar player={match.players[seat]} size={36} seat={seatColor(match.players[seat], p.out)} />
-              <div className="min-w-0 flex-1">
-                <div className="truncate font-semibold">
-                  {seat === mySeat ? "You" : match.players[seat].name}
-                  {p.jail >= 0 && !p.out && <span className="font-normal text-muted-foreground"> · in jail</span>}
-                </div>
-                <Owned state={state} seat={seat} />
-              </div>
-              <div className="text-right">
-                <div className="font-display text-callout tabular-nums">{p.out ? "Bankrupt" : money(p.cash)}</div>
-                {!p.out && <div className="text-footnote text-muted-foreground tabular-nums">worth {money(w)}</div>}
-              </div>
-            </li>
-          ))}
-      </ol>
-      {feed.length > 0 && (
-        <section aria-label="What happened" className="pt-6">
-          <SectionTitle className="pb-2">What happened</SectionTitle>
-          <ol className="flex flex-col gap-1.5 text-callout">
-            {[...feed]
-              .reverse()
-              .slice(0, 40)
-              .map((f) => (
-                <li key={f.key} className="rounded-md bg-muted/50 px-3 py-2">
-                  {f.text}
-                </li>
-              ))}
-          </ol>
-        </section>
-      )}
+      <MenuLog lines={[...feed].reverse()} />
     </GameMenu>
   );
+}
+
+function resignDetail(match: MatchView, state: MonoState, seat: number) {
+  const others = alive(state).filter((i) => i !== seat);
+  if (others.length < 2) return `The game ends and ${match.players[others[0]]?.name ?? "nobody"} wins.`;
+  if (state.rules.short && state.out.length > 0) return "That's the second bankruptcy, so the game ends and whoever's richest wins.";
+  return "You go bankrupt: what you own goes to whoever you owe, or back to the bank. The others play on, and you place below them.";
 }
 
 function Owned({ state, seat }: { state: MonoState; seat: number }) {
   const props = BUYABLE.filter((i) => state.props[i]!.owner === seat);
   if (!props.length) return null;
   return (
-    <div className="flex flex-wrap gap-0.5 pt-1" aria-label={`${props.length} properties`}>
+    <div className="flex basis-full flex-wrap gap-0.5 pt-1" aria-label={plural(props.length, "property", "properties")}>
       {props.map((i) => {
         const sq = BOARD[i];
         return (
@@ -130,13 +116,13 @@ export function PlayerSheet({
     <Sheet open={seat !== null} onClose={onClose} title={player ? (seat === mySeat ? "You" : player.name) : ""} closable>
       {p && player && seat !== null && (
         <>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 pt-1">
             <PlayerAvatar player={player} size={56} seat={seatColor(player, p.out)} />
             <div>
               <div className="font-display text-title tabular-nums">{p.out ? "Bankrupt" : money(p.cash)}</div>
               <div className="text-footnote text-muted-foreground">
                 worth {money(worth(state, seat))}
-                {p.free.length > 0 && ` · ${p.free.length} get-out-of-jail card${p.free.length > 1 ? "s" : ""}`}
+                {p.free.length > 0 && ` · ${plural(p.free.length, "get-out-of-jail card")}`}
                 {p.jail >= 0 && " · in jail"}
               </div>
             </div>

@@ -15,7 +15,7 @@ import { Change, Pairs, useHereNow } from "./bits";
 import { cardColor, gainColor, playerColors } from "./colors";
 import { PriceChart } from "./Chart";
 import { worthLine } from "./Crew";
-import { price } from "./format";
+import { frac, price } from "./format";
 import { PositionRow, Waiting } from "./Positions";
 import { PlayerSkeleton, S } from "./skeletons";
 import { Ticker } from "./Ticker";
@@ -56,15 +56,13 @@ export function PlayerPage() {
   return (
     <div className="flex flex-col gap-6">
       <NavBar title={p.me ? "You" : p.card.name} subtitle={`#${p.place} of ${p.of}`} back="/stonks" />
-      <section aria-label={`${p.card.name}'s money`} className="relative flex gap-4">
-        {tint && (
-          <div
-            aria-hidden
-            className="pointer-events-none absolute -top-8 -bottom-8 -left-24 -z-10 w-[320px]"
-            style={{ background: `radial-gradient(closest-side, color-mix(in oklch, ${tint} 28%, transparent), transparent)` }}
-          />
-        )}
-        <PlayerCard player={p.card} className="w-[132px] shrink-0" />
+      <section aria-label={`${p.card.name}'s money`} className="flex gap-4">
+        <div
+          className="w-[132px] shrink-0 rounded-lg"
+          style={tint ? { boxShadow: `0 0 16px color-mix(in oklch, ${tint} 45%, transparent)` } : undefined}
+        >
+          <PlayerCard player={p.card} className="w-full" />
+        </div>
         <div className="flex min-w-0 flex-1 flex-col justify-center gap-1">
           <span className="text-callout font-semibold text-muted-foreground">Net worth</span>
           <span className="font-display text-title">
@@ -224,9 +222,7 @@ function GainPie({ p }: { p: Profile }) {
             <>
               <span className="max-w-[110px] truncate font-display text-body">{chosen.label}</span>
               <span className="text-callout font-semibold tabular-nums">{Math.round(chosen.share * 100)}%</span>
-              {chosen.pct !== null && (
-                <span className="text-footnote text-muted-foreground tabular-nums">{`${chosen.pct < 0 ? "−" : "+"}${(Math.abs(chosen.pct) * 100).toFixed(2)}%`}</span>
-              )}
+              {chosen.pct !== null && <span className="text-footnote text-muted-foreground tabular-nums">{frac(chosen.pct, true)}</span>}
             </>
           ) : (
             <>

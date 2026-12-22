@@ -24,11 +24,15 @@ async function tapMove(page: Page, from: string, to: string) {
   await page.locator(`[data-square=${to}]`).click();
 }
 
-async function classicMove(page: Page, from: string, to: string) {
+async function classicTurn(page: Page) {
   await expect(
     onScreen(page).locator("span:not(a *)", { hasText: /^Your move$/ }),
     "the chip under the board, not one on a game in a list sliding out behind it",
   ).toBeVisible();
+}
+
+async function classicMove(page: Page, from: string, to: string) {
+  await classicTurn(page);
   await tapMove(page, from, to);
   await page.getByRole("button", { name: /^Confirm/ }).click();
 }
@@ -50,6 +54,15 @@ function piecesOn(page: Page, piece: string, square: string) {
 const pieceOn = async (page: Page, piece: string, square: string) => (await piecesOn(page, piece, square)).length > 0;
 const restsOn = async (page: Page, piece: string, square: string) => (await piecesOn(page, piece, square)).some((s) => s !== "moving");
 const readyOn = async (page: Page, piece: string, square: string) => (await piecesOn(page, piece, square)).includes("ready");
+
+function currentMoveCut(page: Page) {
+  return page.getByLabel("Moves", { exact: true }).evaluate((list) => {
+    const line = list.getBoundingClientRect();
+    const move = list.querySelector("[aria-current=step] > span")!.getBoundingClientRect();
+    const FADED_EDGE = 16;
+    return Math.round(Math.max(0, line.left + FADED_EDGE - move.left, move.right - (line.right - FADED_EDGE)));
+  });
+}
 
 async function startClassic(phones: Phones) {
   const [shlok, chris] = await Promise.all([createPlayer("Shlok"), createPlayer("Chris")]);
@@ -85,6 +98,7 @@ test.describe("chess", () => {
   });
 
   test("classic: find a game, play moves live on both phones, resign, and see the leaderboard", async ({ phones }) => {
+    test.setTimeout(60_000);
     const g = await startClassic(phones);
 
     await g.white.locator("[data-square=e2]").click();
@@ -235,6 +249,58 @@ test.describe("chess", () => {
     await expect(g.black.getByLabel("Moves")).toContainText("Bc4");
   });
 
+  test("looking at an old move shows a way back in place of Your move, and nothing on the board shifts", async ({ phones }) => {
+    const g = await startClassic(phones);
+    await classicMove(g.white, "e2", "e4");
+    await classicMove(g.black, "e7", "e5");
+    const p = g.white;
+    const chip = p.locator("span:not(a *)", { hasText: /^Your move$/ });
+    await expect(chip).toBeVisible();
+    await holdsStill(p);
+    const boxes = async () => [
+      await p.getByRole("grid", { name: "Classic chess board" }).boundingBox(),
+      await p.getByLabel("Moves").boundingBox(),
+      await p.getByRole("button", { name: "Offer draw" }).boundingBox(),
+    ];
+    const before = await boxes();
+    const pill = p.getByRole("button", { name: "Back to now" });
+    await expect(pill).toHaveCount(0);
+
+    await p.getByRole("button", { name: "Previous move" }).click();
+    await expect(pill).toBeVisible();
+    await expect(chip, "it isn't your move on a board from the past").toHaveCount(0);
+    await holdsStill(p);
+    expect(await boxes()).toEqual(before);
+
+    await pill.click();
+    await expect(pill).toHaveCount(0);
+    await expect(chip).toBeVisible();
+    await expect.poll(() => pieceOn(p, "bP", "e5")).toBe(true);
+  });
+
+  test("a draw is offered only after a second tap, and accepting it ends the game", async ({ phones }) => {
+    const g = await startClassic(phones);
+    await holdsStill(g.black);
+    const boardYOnPage = () => g.black.getByRole("grid").evaluate((el) => el.getBoundingClientRect().y + window.scrollY);
+    const before = await boardYOnPage();
+    await g.white.getByRole("button", { name: "Offer draw" }).click();
+    const ask = g.white.getByRole("alertdialog", { name: "Offer a draw?" });
+    await expect(ask).toBeVisible();
+    await ask.getByRole("button", { name: "Keep playing" }).click();
+    await expect(ask).toHaveCount(0);
+    expect((await getMatch(g.id)).drawOffer, "backing out sends nothing").toBeUndefined();
+
+    await g.white.getByRole("button", { name: "Offer draw" }).click();
+    await ask.getByRole("button", { name: "Offer draw" }).click();
+    await expect(g.white.getByRole("button", { name: "Draw offered" })).toBeDisabled();
+    await expect(g.black.getByText("Draw offered")).toBeVisible();
+    await holdsStill(g.black);
+    expect(await boardYOnPage(), "the offer takes the dock button's place, so the board stays put").toBeCloseTo(before, 0);
+    await g.black.getByRole("button", { name: "Accept" }).click();
+    for (const p of [g.white, g.black]) await expect(p.getByRole("heading", { name: "Draw" })).toBeVisible();
+    expect((await getMatch(g.id)).result).toMatchObject({ draw: true, reason: "agreement" });
+  });
+
   test("classic: checkmate ends the game for both players", async ({ phones }) => {
     const g = await startClassic(phones);
     await classicMove(g.white, "f2", "f3");
@@ -286,6 +352,9 @@ test.describe("chess", () => {
       timeout: 60_000,
     });
     await expect(black.locator("[data-accuracy]")).toHaveCount(2);
+    await expect
+      .poll(() => currentMoveCut(white), { message: "the marks widen the move line, and the current move stays in view" })
+      .toBe(0);
     const blunder = white.getByLabel("Moves").locator("[data-verdict=blunder]");
     await expect(blunder, "hanging the queen is a blunder").toHaveCount(1);
     await expect(white.getByLabel("Moves").getByRole("button", { name: "Qh5??" })).toBeVisible();
@@ -328,7 +397,7 @@ test.describe("chess", () => {
     await expect(review.locator("[data-review-line]")).toContainText("Start position");
     await expect(white.locator("[data-best-move]")).toHaveCount(0);
 
-    await review.getByRole("button", { name: "Result" }).click();
+    await review.getByRole("button", { name: "Rematch?" }).click();
     await expect(white.getByRole("heading", { name: "You lost" })).toBeAttached();
     await expect(white.getByText("Chris wants a rematch"), "looking at the review doesn't turn the rematch down").toBeVisible();
 
@@ -341,10 +410,20 @@ test.describe("chess", () => {
     expect(pgn).toContain('[Annotator "Stockfish 18 lite, depth 16"]');
     expect(pgn).toMatch(/3\. Qh5 \$4 \{\[%eval -\d+\.\d\d\] Blunder\. \S+ was best\.\} Qxh5 \{\[%eval -\d+\.\d\d\]\}/);
 
-    await white.getByRole("button", { name: "Game review" }).click();
     await white.setViewportSize(LANDSCAPE);
     await simulateSafeAreas(white, SAFE_LANDSCAPE);
     await rotate(white, "landscape");
+    await ready(white);
+    await expectFitsScreen(white);
+    await expect(white.getByRole("button", { name: "PGN", exact: true }), "sideways, PGN is only in the menu").toBeHidden();
+    await expect(white.getByLabel("Moves"), "the result leaves room for the moves").toBeInViewport({ ratio: 0.99 });
+    await expect(white.locator("[data-panel-fade]"), "what's scrolled off fades out instead of being sliced").toBeInViewport({
+      ratio: 0.99,
+    });
+    await expect(white.getByRole("button", { name: /^(Accept r|R)ematch$/ })).toBeInViewport({ ratio: 0.99 });
+    await expect(white.getByRole("button", { name: "Game review" })).toBeInViewport({ ratio: 0.99 });
+
+    await white.getByRole("button", { name: "Game review" }).click();
     await ready(white);
     await expect(white.getByRole("region", { name: "Game review" })).toBeVisible();
     await expectFitsScreen(white);
@@ -366,6 +445,7 @@ test.describe("chess", () => {
       await classicMove(page, from, to);
       await expect.poll(async () => (await getMatch(g.id)).state.moves.at(-1)?.lan.slice(2, 4)).toBe(to);
     }
+    await classicTurn(g.white);
     await tapMove(g.white, "b7", "a8");
     await g.white.getByRole("button", { name: "Knight", exact: true }).click();
     await expect(g.white.getByRole("button", { name: /^Confirm/ })).toContainText("bxa8=N");
@@ -390,6 +470,7 @@ test.describe("chess", () => {
     await a.getByRole("button", { name: "Challenge Chris" }).click();
     await expect(a.getByRole("heading", { name: "Challenge sent" })).toBeVisible();
 
+    await expect(a.getByRole("heading", { name: "Challenge sent to Chris" }), "the lobby says who it's waiting on").toBeVisible();
     await b.goto("/");
     const invite = b.getByRole("region", { name: "Challenge from Shlok" });
     await expect(invite, "the challenge shows up live on Home").toBeVisible();
@@ -447,6 +528,14 @@ test.describe("chess", () => {
     await a.getByRole("button", { name: "Find a game" }).click();
     await a.waitForURL(/\/chess\/[a-z0-9]+$/);
     const id = matchIdOf(a);
+    const shown = await a.evaluateHandle(() => {
+      const seen: string[] = [];
+      new MutationObserver(() => {
+        const now = document.querySelector("[data-countdown]") ? "countdown" : document.querySelector("[data-playing]") ? "playing" : null;
+        if (now && seen.at(-1) !== now) seen.push(now);
+      }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-countdown", "data-playing"] });
+      return seen;
+    });
     await b.goto(`/chess/${id}`);
     await b.getByRole("button", { name: "Join game" }).click();
     const boardOf = (p: Page) => p.getByRole("grid", { name: "Real-time chess board" });
@@ -479,6 +568,9 @@ test.describe("chess", () => {
     await expect
       .poll(() => pieceOn(black, "wP", "e5"), { timeout: 9000, message: "the premove fires by itself the moment the cooldown ends" })
       .toBe(true);
+    expect(await shown.evaluate((seen) => seen.slice(seen.indexOf("playing"))), "the board never unlocked before the countdown").toEqual([
+      "playing",
+    ]);
 
     await resign(white);
     await expect(black.getByRole("heading", { name: "You won" })).toBeVisible();
@@ -528,31 +620,36 @@ test.describe("chess", () => {
     });
     expect(index).toBeGreaterThanOrEqual(0);
     const pawn = white.locator('[data-piece="wP"]').nth(index);
-    const everyFrameUntilItLands = pawn.evaluate(
+    const e2 = (await white.locator("[data-square=e2]").boundingBox())!;
+    const e4 = (await white.locator("[data-square=e4]").boundingBox())!;
+    const flight = await pawn.evaluateHandle(
       (el) =>
-        new Promise<number[]>((resolve) => {
-          const ys: number[] = [];
+        new Promise<{ ys: number[]; landed: boolean }>((recording) => {
+          const seen = { ys: [] as number[], landed: false };
           let left = false;
           const frame = () => {
-            ys.push(el.getBoundingClientRect().y);
+            seen.ys.push(el.getBoundingClientRect().y);
             const moving = el.getAttribute("data-status") === "moving";
             left ||= moving;
-            if ((left && !moving) || ys.length > 600) resolve(ys);
-            else requestAnimationFrame(frame);
+            seen.landed = left && !moving;
+            if (!seen.landed) requestAnimationFrame(frame);
+            recording(seen);
           };
           requestAnimationFrame(frame);
         }),
     );
     await tapMove(white, "e2", "e4");
-    const ys = await everyFrameUntilItLands;
+    await expect.poll(() => flight.evaluate((f) => f.landed), { timeout: 10_000, message: "the pawn takes off and lands" }).toBe(true);
+    const ys = await flight.evaluate((f) => f.ys);
+    expect(Math.abs(ys[0] - e2.y), "recording started before the move").toBeLessThan(2);
+    expect(ys.filter((y) => y < e2.y - 2 && y > e4.y + 2).length, "and caught the pawn on its way").toBeGreaterThan(2);
     for (let i = 1; i < ys.length; i++) expect(ys[i], `frame ${i}: ${ys.join(",")}`).toBeLessThanOrEqual(ys[i - 1] + 0.5);
-    const e4 = (await white.locator("[data-square=e4]").boundingBox())!;
     expect(Math.abs(ys.at(-1)! - e4.y)).toBeLessThan(2);
   });
 
   test("the game header scrolls with the page and the menu button lines up with the title", async ({ phones }) => {
     const g = await startClassic(phones);
-    const heading = g.white.getByRole("heading", { name: "Classic", exact: true, level: 1 });
+    const heading = g.white.getByRole("heading", { name: "Chess Classic", exact: true, level: 1 });
     const header = g.white.locator("header", { has: heading });
     expect(await header.evaluate((el) => getComputedStyle(el).position), "nothing with text is pinned to the top, where iOS blurs").toBe(
       "static",
@@ -563,10 +660,13 @@ test.describe("chess", () => {
     expect(Math.abs(block.y + block.height / 2 - (menu.y + menu.height / 2)), "the title centers on the menu button").toBeLessThan(4);
     expect(title.y, "the title starts below the strip covering the band iOS blurs").toBeGreaterThanOrEqual(32);
     await g.white.getByRole("button", { name: "Menu" }).click();
-    const settings = g.white.getByRole("dialog").getByRole("region", { name: "Game settings" });
-    await expect(settings).toContainText("Time to move");
-    await expect(g.white.getByRole("dialog").getByRole("button", { name: "How to play" })).toBeVisible();
-    await expect(g.white.getByRole("dialog").getByRole("button", { name: "Share this game" })).toBeVisible();
+    const drawer = g.white.getByRole("dialog");
+    await expect(drawer.getByRole("region", { name: "Players" }).getByRole("listitem")).toContainText([/You.*Your move/, /Black/]);
+    await drawer.getByRole("button", { name: "Settings" }).click();
+    await expect(drawer.getByText("Time to move")).toBeVisible();
+    await expect(drawer.getByRole("button", { name: "How to play" })).toBeVisible();
+    await expect(drawer.getByRole("button", { name: "Share this game" })).toBeVisible();
+    await expect(drawer.getByRole("button", { name: "Resign" })).toBeVisible();
   });
 
   test("mashing Find a game or a challenge only ever makes one game", async ({ phones }) => {
@@ -614,7 +714,7 @@ test.describe("chess", () => {
     const oldUrl = g.white.url();
 
     await g.white.getByRole("button", { name: "Rematch" }).click();
-    await expect(g.white.getByText(/Waiting for/)).toBeVisible();
+    await expect(g.white.getByText(`Rematch sent to ${g.blackPlayer.name}`)).toBeVisible();
     await expect(g.black.getByText(/wants a rematch/)).toBeVisible();
     expect(g.white.url()).toBe(oldUrl);
 
@@ -629,14 +729,76 @@ test.describe("chess", () => {
     );
   });
 
-  test("rematch: leaving the page declines it", async ({ phones }) => {
+  test("rematch: it waits for whoever left, who accepts it from Home later", async ({ phones }) => {
+    test.setTimeout(60_000);
     const g = await startClassic(phones);
     await resign(g.white);
+    await expect(g.black.getByRole("heading", { name: "You won" })).toBeVisible();
+    const oldUrl = g.white.url();
+    await g.black.goto("/");
+    await ready(g.black);
+
     await g.white.getByRole("button", { name: "Rematch" }).click();
-    await expect(g.black.getByText(/wants a rematch/)).toBeVisible();
-    await g.black.getByRole("button", { name: "Back", exact: true }).click();
-    await expect(g.white.getByText(/passed on a rematch/)).toBeVisible();
-    await expect(g.white.getByRole("button", { name: "New game" })).toBeVisible();
+    await expect(g.white.getByText(`Rematch sent to ${g.blackPlayer.name}`)).toBeVisible();
+    const pushesOf = (player: typeof g.blackPlayer) => admin().query(anyApi.testing.pushesOf, { userId: player.userId });
+    await expect
+      .poll(async () => (await pushesOf(g.blackPlayer)).at(-1), { message: "their phone gets it" })
+      .toMatchObject({ title: `${g.whitePlayer.name} wants a rematch`, url: expect.stringMatching(/accept=1$/) });
+    await g.white.goto("/chess/mode/classic");
+    await expect(g.white.getByRole("link", { name: `Rematch sent to ${g.blackPlayer.name}` })).toBeVisible();
+    await expect(
+      g.white.getByRole("button", { name: `Challenge ${g.blackPlayer.name}` }),
+      "a rematch isn't a challenge already sent",
+    ).not.toContainText("Sent");
+    await g.white.goto("/");
+    await expect(
+      g.white.getByRole("region", { name: "Waiting" }).getByRole("link", { name: new RegExp(`${g.blackPlayer.name}.*Sent`) }),
+    ).toBeVisible();
+
+    const card = g.black.getByRole("region", { name: `Rematch from ${g.whitePlayer.name}` });
+    await expect(card, "leaving the result doesn't turn it down").toBeVisible();
+    await card.getByRole("button", { name: "Accept" }).click();
+    await expect(g.black.getByRole("grid", { name: "Classic chess board" })).toBeVisible();
+    const next = matchIdOf(g.black);
+    expect(g.black.url()).not.toBe(oldUrl);
+    const row = g.white.getByRole("region", { name: "Waiting" }).getByRole("link", { name: new RegExp(g.blackPlayer.name) });
+    await expect(row, "it's on").toContainText("Their move");
+    await expect(row).toHaveAttribute("href", `/chess/${next}`);
+
+    await g.white.goto(oldUrl);
+    await expect(g.white.getByRole("heading", { name: "You lost" }), "the old game can still be looked at").toBeVisible();
+    await g.white.getByRole("link", { name: "Go to the rematch" }).click();
+    await expect.poll(() => matchIdOf(g.white)).toBe(next);
+  });
+
+  test("rematch: no thanks, and taking it back", async ({ phones }) => {
+    const g = await startClassic(phones);
+    await resign(g.white);
+    const secondTapHits = g.white.evaluate(
+      () =>
+        new Promise<string>((resolve) =>
+          new MutationObserver((_, observer) => {
+            const cancel = [...document.querySelectorAll("button")].find((b) => b.textContent === "Cancel");
+            if (!cancel) return;
+            observer.disconnect();
+            const { x, y, width, height } = cancel.getBoundingClientRect();
+            const hit = document.elementFromPoint(x + width / 2, y + height / 2);
+            resolve(!hit ? "off screen" : cancel.contains(hit) ? "Cancel" : "nothing");
+          }).observe(document.body, { childList: true, subtree: true }),
+        ),
+    );
+    await g.white.getByRole("button", { name: "Rematch" }).click();
+    expect(await secondTapHits, "a double tap on Rematch doesn't take it straight back").toBe("nothing");
+    await expect(g.black.getByText(`${g.whitePlayer.name} wants a rematch`)).toBeVisible();
+    await g.white.getByRole("button", { name: "Cancel" }).click();
+    for (const p of [g.white, g.black]) await expect(p.getByRole("button", { name: "Rematch", exact: true })).toBeVisible();
+    await expect(g.white.getByText(/passed on a rematch/), "nobody turned it down").toHaveCount(0);
+
+    await g.white.getByRole("button", { name: "Rematch" }).click();
+    await g.black.getByRole("button", { name: "No thanks" }).click();
+    await expect(g.white.getByText(`${g.blackPlayer.name} passed on a rematch.`)).toBeVisible();
+    for (const p of [g.white, g.black])
+      await expect(p.getByRole("button", { name: "Rematch", exact: true }), "either can ask again").toBeVisible();
   });
 
   test("someone else can watch a game but not touch it, with Stockfish's eval bar the players don't get", async ({ phones }) => {
@@ -646,7 +808,20 @@ test.describe("chess", () => {
     const c = await phones.open({ player: boiler, push: "on" });
     await c.goto(`/chess/${g.id}`);
     await expect(c.getByText("You're watching.")).toBeVisible();
-    await expect(c.getByRole("button", { name: "Resign" })).toHaveCount(0);
+    const [blackBar, grid, whiteBar] = await Promise.all(
+      [
+        c.getByText(g.blackPlayer.name, { exact: true }),
+        c.getByRole("grid", { name: "Classic chess board" }),
+        c.getByText(g.whitePlayer.name, { exact: true }),
+      ].map(async (l) => (await l.boundingBox())!),
+    );
+    expect(blackBar.y, "black's name is at the top, by black's pieces").toBeLessThan(grid.y);
+    expect(whiteBar.y, "white's is under white's").toBeGreaterThan(grid.y + grid.height - 1);
+    await c.getByRole("button", { name: "Menu", exact: true }).click();
+    await expect(c.getByRole("dialog").getByRole("button", { name: "Share this game" })).toBeVisible();
+    await expect(c.getByRole("dialog").getByRole("button", { name: "Resign" }), "watching isn't playing").toHaveCount(0);
+    await c.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+    await expect(c.getByRole("dialog")).toHaveCount(0);
     await classicMove(g.white, "e2", "e4");
     await expect(c.getByLabel("Moves")).toContainText("e4");
     const bar = c.getByRole("meter", { name: "Evaluation" });

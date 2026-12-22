@@ -5,7 +5,6 @@ import type { MatchView } from "../../../convex/matches";
 import { streetOf, toCall, type PokerState } from "../../../convex/poker/engine";
 import { AsyncButton } from "@/components/AsyncButton";
 import { ActionRail, DockNote } from "@/components/game/GameFrame";
-import { ResignButton } from "@/components/match";
 import { chips } from "./format";
 
 export function WaitDock({ match, state, seat }: { match: MatchView; state: PokerState; seat: number }) {
@@ -13,28 +12,10 @@ export function WaitDock({ match, state, seat }: { match: MatchView; state: Poke
   const setPlan = useMutation(api.poker.plan).withOptimisticUpdate((store, { id, hand, street, kind, amount }) => {
     store.setQuery(api.poker.myPlan, { id }, kind ? { kind, amount: amount ?? 0, hand, street } : null);
   });
-  const resign = (
-    <ResignButton
-      match={match}
-      variant="card"
-      size="dock"
-      detail={
-        match.players.length > 2
-          ? "You fold, your chips leave with you, and you place below everyone still playing."
-          : "You fold and your opponent gets the win."
-      }
-    />
-  );
   const inIt = state.dealt[seat] && !state.folded[seat];
   const canPlan = inIt && state.stacks[seat] > 0 && streetOf(state).kind === "bet" && state.turn >= 0;
   if (!canPlan) {
-    const note = !inIt ? "Folded" : state.stacks[seat] === 0 ? "All in" : "Swapping";
-    return (
-      <ActionRail className="grid-cols-[2fr_1fr] gap-2.5">
-        <DockNote>{note}</DockNote>
-        {resign}
-      </ActionRail>
-    );
+    return <DockNote>{!inIt ? "Folded" : state.stacks[seat] === 0 ? "All in" : "Swapping"}</DockNote>;
   }
   const owe = toCall(state, seat);
   const options = [
@@ -66,14 +47,19 @@ export function WaitDock({ match, state, seat }: { match: MatchView; state: Poke
             aria-pressed={on}
             icon={<o.Icon weight={on ? "fill" : "bold"} />}
             onClick={() =>
-              setPlan({ id: match._id, hand: state.hand, street: state.street, ...(on ? {} : { kind: o.kind, amount: o.amount }) })
+              setPlan({
+                id: match._id,
+                hand: state.hand,
+                street: state.street,
+                seen: state.log.length,
+                ...(on ? {} : { kind: o.kind, amount: o.amount }),
+              })
             }
           >
             {o.label}
           </AsyncButton>
         );
       })}
-      {resign}
     </ActionRail>
   );
 }

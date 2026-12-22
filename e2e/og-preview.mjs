@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { ConvexHttpClient } from "convex/browser";
 import { anyApi } from "convex/server";
 import { startBackend, stopBackend, waitForUrl } from "./backend.mjs";
 
+if (!existsSync("og/node_modules")) execFileSync("npm", ["ci"], { cwd: "og", stdio: "inherit" });
+for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => process.exit(1));
 const b = await startBackend();
 const admin = new ConvexHttpClient(b.url);
 admin.setAdminAuth(b.adminKey);
@@ -106,9 +108,8 @@ await s4.client.mutation(anyApi.matches.queue, { mode: "hexhaven:classic" });
 await a.client.mutation(anyApi.matches.startGame, { id: hid });
 for (let i = 0; i < 8; i++) await admin.mutation(anyApi.testing.hexhavenBots, { id: hid, steps: 20 });
 
-const wid = await a.client.mutation(anyApi.matches.queue, { mode: "wordle:classic" });
-await c.client.mutation(anyApi.matches.queue, { mode: "wordle:classic" });
-await s4.client.mutation(anyApi.matches.queue, { mode: "wordle:classic" });
+const wid = await admin.mutation(anyApi.testing.openLobbyAs, { userId: a.userId, mode: "wordle:classic" });
+for (const p of [c, s4]) await p.client.mutation(anyApi.matches.join, { id: wid });
 await a.client.mutation(anyApi.matches.startGame, { id: wid });
 for (const [who, words] of [
   [a, ["pious", "crane"]],
@@ -182,8 +183,13 @@ const og = spawn("node", ["og/server.mjs"], {
   },
   stdio: "inherit",
 });
-await Promise.all([waitForUrl("http://127.0.0.1:8788/og/health"), waitForUrl("http://127.0.0.1:8789/")]);
+const stopServers = () => {
+  og.kill();
+  pieces.kill();
+};
+process.on("exit", stopServers);
 try {
+  await Promise.all([waitForUrl("http://127.0.0.1:8788/og/health"), waitForUrl("http://127.0.0.1:8789/")]);
   const html = await (await fetch(`http://127.0.0.1:8788/chess/${id}`)).text();
   console.log(
     html
@@ -291,7 +297,6 @@ try {
   }
   writeFileSync("e2e/.state/og-chess.png", Buffer.from(await (await fetch("http://127.0.0.1:8788/og/image/chess.png")).arrayBuffer()));
 } finally {
-  og.kill();
-  pieces.kill();
+  stopServers();
   stopBackend(b.name);
 }

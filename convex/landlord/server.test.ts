@@ -4,6 +4,7 @@ import type { Id } from "../_generated/dataModel";
 import { setup, signedIn } from "../test.setup";
 import { actor, type MonoState } from "./engine";
 import { botMove } from "./bot";
+import { DECKS } from "./cards";
 import { REMIND_MS } from "../landlord";
 
 beforeEach(() => {
@@ -85,7 +86,7 @@ describe("a game of Monopoly", () => {
     expect(s.current).toBe(1);
     expect((await get(t, id))!.turn).toBe(seats[1].userId);
     const toNext = (await pushes(t)).filter((p) => p.userId === seats[1].userId);
-    const expected = s.phase.k === "debt" ? "You owe" : s.phase.k === "auction" ? "Auction:" : "Your turn";
+    const expected = s.phase.k === "debt" ? "You owe" : s.phase.k === "auction" ? "Auction:" : "Your move";
     if (passedBy === 1)
       expect(toNext.at(-1)?.title.startsWith(expected), "their own move passed the turn to them, so no turn push").not.toBe(true);
     else
@@ -181,6 +182,53 @@ describe("a game of Monopoly", () => {
     ]);
     const s = await stateOf(t, id);
     expect(s.props[1]!.owner).toBe(1);
+  });
+
+  test("the same offer sent from two views goes out once, and a different one still goes", async () => {
+    const t = setup();
+    const { id, seats } = await game(t, 2);
+    const offer = (cash: number) =>
+      seats[0].as.mutation(api.landlord.move, {
+        id,
+        action: { k: "offer", to: 1, give: { cash, props: [], free: [] }, get: { cash: 5, props: [], free: [] } },
+      });
+    await offer(100);
+    await clearPushes(t);
+    await expect(offer(100)).rejects.toThrow("already sent");
+    expect((await stateOf(t, id)).trades).toHaveLength(1);
+    expect(await pushes(t), "nobody's told twice").toEqual([]);
+    await offer(120);
+    expect((await stateOf(t, id)).trades).toHaveLength(2);
+    await seats[1].as.mutation(api.landlord.move, { id, action: { k: "reject", id: 1 } });
+    await offer(100);
+    expect(
+      (await stateOf(t, id)).trades.map((x) => x.give.cash),
+      "once it's answered, the same offer can go again",
+    ).toEqual([120, 100]);
+  });
+
+  test("each thing that led to your move is its own sentence in the push", async () => {
+    const t = setup();
+    const { id, seats } = await game(t, 2);
+    const birthday = DECKS.chest.findIndex((c) => c.effect.k === "collectEach");
+    await t.run(async (ctx) => {
+      const s = (await ctx.db.get(id))!.state as MonoState;
+      s.players[0].pos = 14;
+      await ctx.db.patch(id, { state: s });
+      const secret = (await ctx.db
+        .query("secrets")
+        .withIndex("by_match_user", (q) => q.eq("matchId", id).eq("userId", undefined))
+        .unique())!;
+      await ctx.db.patch(secret._id, { data: { ...secret.data, chest: [birthday] } });
+    });
+    vi.spyOn(Math, "random").mockReturnValueOnce(0).mockReturnValueOnce(0.2);
+    await clearPushes(t);
+    await seats[0].as.mutation(api.landlord.move, { id, action: { k: "roll" } });
+    vi.restoreAllMocks();
+    const mine = (await pushes(t)).filter((p) => p.userId === seats[1].userId);
+    expect(mine).toEqual([
+      expect.objectContaining({ title: "Your move", body: expect.stringMatching(/ drew Community Chest: .*\. You paid .* \$10\.$/) }),
+    ]);
   });
 
   test("resigning in a two-player game ends it", async () => {

@@ -354,23 +354,25 @@ describe("the ground under a ball", () => {
     return inside ? (c.surface ?? "green") : c.off;
   };
 
-  test("the per-cell cache answers exactly what checking every zone and board would, the second time too", () => {
-    const islands = plain({
-      greens: [{ poly: box(5, 5, 25, 65) }, { poly: box(12, 30, 18, 36) }],
-      zones: [
-        { kind: "water", poly: box(5, 40, 25, 44.5) },
-        { kind: "bridge", poly: box(13.2, 39, 16.8, 45.5) },
-        { kind: "sand", poly: [v(7, 12), v(11.3, 10.1), v(12.6, 15.4), v(8.2, 17.7)] },
-      ],
-    });
-    for (const c of [islands, SANDBOX, ...BUMPER_PLAINS, ...COLD_START]) {
+  const islands = plain({
+    greens: [{ poly: box(5, 5, 25, 65) }, { poly: box(12, 30, 18, 36) }],
+    zones: [
+      { kind: "water", poly: box(5, 40, 25, 44.5) },
+      { kind: "bridge", poly: box(13.2, 39, 16.8, 45.5) },
+      { kind: "sand", poly: [v(7, 12), v(11.3, 10.1), v(12.6, 15.4), v(8.2, 17.7)] },
+    ],
+  });
+
+  test.each([islands, SANDBOX, ...BUMPER_PLAINS, ...COLD_START].map((c) => [c.id, c] as const))(
+    "the per-cell cache answers exactly what checking every zone and board would, the second time too: %s",
+    (_, c) => {
       const world = compile(c);
       const r = rng(c.w * 31 + c.h);
       const spots = Array.from({ length: 3000 }, () => ({ x: -2 + r() * (c.w + 4), y: -2 + r() * (c.h + 4) }));
       for (let pass = 0; pass < 2; pass++)
         for (const p of spots) expect(groundAt(world, p), `${c.id} at ${p.x},${p.y}`).toBe(plainly(c, p));
-    }
-  });
+    },
+  );
 });
 
 describe("wind over the whole hole", () => {
@@ -512,7 +514,8 @@ describe("timing obstacles", () => {
     Object.assign(s.balls[0], { x: p.x, y: p.y, rest: p });
     expect(quiet(s, c)).toBe(true);
     const slow = unpack(pack(s));
-    while (slow.tick < TPS * 180) stepWorld(slow, compile(c));
+    const world = compile(c);
+    while (slow.tick < TPS * 180) stepWorld(slow, world);
     expect([slow.balls[0].x, slow.balls[0].y]).toEqual([p.x, p.y]);
     expect(quiet(slow, c)).toBe(true);
   });

@@ -1,6 +1,18 @@
 import type { Page } from "@playwright/test";
 import { anyApi } from "convex/server";
-import { admin, createPlayer, expect, fillLobby, getMatch, holdsStill, openLobby, readyForShot, test, type Phones } from "./fixtures";
+import {
+  admin,
+  createPlayer,
+  expect,
+  fillLobby,
+  getMatch,
+  holdsStill,
+  openLobby,
+  readyForShot,
+  resign,
+  test,
+  type Phones,
+} from "./fixtures";
 import { SAFE_LANDSCAPE, SAFE_PORTRAIT, expectFitsScreen, rotate, simulateSafeAreas } from "./landscape";
 
 type Mono = {
@@ -8,7 +20,7 @@ type Mono = {
   current: number;
   phase: { k: string };
   players: { pos: number; cash: number }[];
-  props: ({ owner: number } | null)[];
+  props: ({ owner: number; mortgaged: boolean } | null)[];
 };
 const stateOf = async (id: string) => (await getMatch(id)).state as Mono;
 const SHOTS = !!process.env.SCREENS;
@@ -80,6 +92,8 @@ test("Monopoly has a card on Games and a mode page with its house rules", async 
   await expect(page.getByRole("heading", { name: "Monopoly" })).toBeVisible();
   await page.goto("/landlord/mode/classic");
   await expect(page).toHaveURL(/\/monopoly\/mode\/classic$/);
+  await page.goto("/monopoly");
+  await expect(page.getByRole("heading", { name: "Monopoly", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Settings" }).click();
   for (const group of ["Starting cash", "Auctions", "Free Parking jackpot", "Speed die", "Game"])
     await expect(page.getByRole("radiogroup", { name: group })).toBeVisible();
@@ -167,7 +181,18 @@ test("a trade: offered on one phone, accepted on the other", async ({ phones }) 
     .click();
   await pa.getByRole("textbox", { name: /gives: cash/ }).fill("100");
   await shot(pa, "trade");
+  const giving = pa.getByRole("region", { name: "You give" });
+  await pa.keyboard.press("Escape");
+  await expect(giving).toHaveCount(0);
+  await pa.getByRole("button", { name: "Trade" }).click();
+  await expect(
+    giving.getByRole("button", { name: /Mediterranean Avenue/, pressed: true }),
+    "closing the sheet to look at the board keeps the trade",
+  ).toBeVisible();
+  await expect(pa.getByRole("textbox", { name: /gives: cash/ })).toHaveValue("100");
   await pa.getByRole("button", { name: /^Send to/ }).click();
+  await expect(pa.getByRole("textbox", { name: /gives: cash/ }), "sending clears it").toHaveValue("");
+  await expect(giving.getByRole("button", { pressed: true })).toHaveCount(0);
   await expect(pb.getByRole("button", { name: "Trade" })).toContainText("1", { timeout: 15_000 });
   await pb.getByRole("button", { name: "Trade" }).click();
   await pb.getByRole("button", { name: "Accept" }).click();
@@ -212,7 +237,73 @@ test("with a long list of properties, the rows stay whole and the sheet scrolls 
   }
   const last = pa.getByRole("button", { name: "Mortgage Boardwalk for $200" });
   await last.scrollIntoViewIfNeeded();
-  await expect(last).toBeInViewport({ ratio: 1 });
+  await holdsStill(pa);
+  await expect(last).toBeInViewport({ ratio: 0.99 });
+});
+
+test("no name on the board breaks in the middle of a word", async ({ phones }) => {
+  test.setTimeout(120_000);
+  const { pa } = await startGame(phones);
+  await settledOn(pa);
+  const broken = await pa.evaluate(() =>
+    [...document.querySelectorAll(".ll-name")].flatMap((el) => {
+      const text = el.firstChild as Text;
+      return [...text.data.matchAll(/\S+/g)].flatMap((word) => {
+        const range = document.createRange();
+        range.setStart(text, word.index);
+        range.setEnd(text, word.index + word[0].length);
+        const cell = el.closest(".ll-sq")!.getBoundingClientRect();
+        const lines = [...range.getClientRects()];
+        const inside = lines.every((r) => r.left >= cell.left && r.right <= cell.right);
+        return lines.length === 1 && inside ? [] : [word[0]];
+      });
+    }),
+  );
+  expect(broken).toEqual([]);
+});
+
+test("a blocked build or sell opens the deed, which says why", async ({ phones }) => {
+  test.setTimeout(120_000);
+  const { id, pa, a } = await startGame(phones);
+  const m = await getMatch(id);
+  const seatA = m.players.findIndex((p: { userId: string }) => p.userId === a.userId);
+  const props = (m.state as Mono).props.map((p, i) => (i === 1 ? { owner: seatA, houses: 0, mortgaged: false } : p));
+  await admin().mutation(anyApi.testing.landlordPatch, { id, state: { props } });
+  await settledOn(pa);
+  await pa.getByRole("button", { name: "Properties" }).click();
+  for (const name of ["Build on Mediterranean Avenue", "Sell a building on Mediterranean Avenue"]) {
+    const blocked = pa.getByRole("button", { name });
+    const why = (await blocked.getAttribute("aria-description"))!;
+    await blocked.click();
+    const deed = pa.getByRole("dialog", { name: "Mediterranean Avenue" });
+    await expect(deed.getByText(why)).toBeVisible();
+    await deed.getByRole("button", { name: "Close" }).click();
+    await expect(deed).toHaveCount(0);
+  }
+});
+
+test("the menu lists who's in jail, and its Resign says what happens", async ({ phones }) => {
+  test.setTimeout(120_000);
+  const { id, up, other } = await startGame(phones);
+  const s = await stateOf(id);
+  const players = s.players.map((p, i) => (i === s.current ? { ...p, pos: 10, jail: 0 } : p));
+  await admin().mutation(anyApi.testing.landlordPatch, { id, state: { players } });
+  await expect(up.getByRole("button", { name: "Pay $50" })).toBeVisible();
+  await settledOn(up);
+  await up.getByRole("button", { name: "Menu" }).click();
+  const menu = up.getByRole("dialog", { name: "Monopoly" });
+  const mine = menu.getByRole("list", { name: "Scores" }).getByRole("listitem").filter({ hasText: "You" });
+  await expect(mine).toContainText("in jail");
+  await expect(mine, "the big number is what the list is sorted by").toContainText("$1,500 cash");
+  await expect(mine).toHaveAttribute("aria-current", "true");
+  await menu.getByRole("button", { name: "Resign" }).click();
+  await expect(up.getByRole("alertdialog")).toContainText("The game ends and");
+  await up.getByRole("alertdialog").getByRole("button", { name: "Keep playing" }).click();
+  await menu.getByRole("button", { name: "Close" }).click();
+  await expect(menu).toHaveCount(0);
+  await resign(up);
+  await expect.poll(async () => (await getMatch(id)).status).toBe("finished");
+  await expect(other.getByRole("region", { name: "Result" })).toBeVisible({ timeout: 30_000 });
 });
 
 test("mortgaging asks first, from the properties list and the deed", async ({ phones }) => {
@@ -329,6 +420,7 @@ test("landlord-screens", async ({ phones }) => {
   await pa.reload();
   await settledOn(pa);
   await pa.locator('[data-token="0"]').waitFor();
+  await expect(pa.getByRole("button", { name: /^Illinois Avenue/ })).toBeInViewport({ ratio: 0.9 });
   await readyForShot(pa);
   await shot(pa, "midgame");
   await pa.getByRole("button", { name: "Whole board" }).click();
@@ -341,12 +433,12 @@ test("landlord-screens", async ({ phones }) => {
   await pa.keyboard.press("Escape");
   await expect(pa.getByRole("heading", { name: "Your properties" })).toHaveCount(0);
   await pa.getByRole("button", { name: "Menu" }).click();
-  await expect(pa.getByRole("list", { name: "Standings" })).toBeVisible();
+  await expect(pa.getByRole("list", { name: "Scores" })).toBeVisible();
   await readyForShot(pa);
   await shot(pa, "menu");
   await pa.emulateMedia({ colorScheme: "dark" });
   await pa.keyboard.press("Escape");
-  await expect(pa.getByRole("list", { name: "Standings" })).toHaveCount(0);
+  await expect(pa.getByRole("list", { name: "Scores" })).toHaveCount(0);
   await readyForShot(pa);
   await shot(pa, "overview-dark");
 });

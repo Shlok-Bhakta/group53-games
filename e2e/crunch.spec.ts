@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { anyApi } from "convex/server";
-import { admin, createPlayer, expect, fillLobby, getMatch, holdsStill, ready, readyForShot, test, type Phones } from "./fixtures";
+import { admin, createPlayer, expect, fillLobby, getMatch, holdsStill, ready, readyForShot, resign, test, type Phones } from "./fixtures";
 import { SAFE_LANDSCAPE, SAFE_PORTRAIT, expectFitsScreen, rotate, simulateSafeAreas } from "./landscape";
 
 type Landed = { by: number; op: string; target: number; blocked?: boolean; took?: number };
@@ -175,9 +175,23 @@ test("two phones: a sprint stays hidden until it ships, then ops land when it cl
   await expect(root(pa)).toHaveAttribute("data-running", "true");
   await pa.getByRole("button", { name: "Menu" }).click();
   await expect(root(pa), "so does the menu").not.toHaveAttribute("data-running", "true");
-  await expect(pa.getByRole("region", { name: "Sprints so far" }).locator('[data-log-sprint="2"]')).toContainText("Chris force-pushed you");
+  const menu = pa.getByRole("dialog", { name: "Crunch" });
+  await expect(menu.getByRole("region", { name: "Scores" }).getByRole("listitem").filter({ hasText: "You" })).toContainText("/min");
+  const sprints = menu.getByRole("region", { name: "Sprints so far" }).getByRole("listitem");
+  await expect(sprints.first()).toContainText("Sprint 2");
+  await expect(sprints.filter({ hasText: "Chris force-pushed you" })).toHaveCount(1);
+  await expect(sprints.last()).toContainText("Sprint 1");
   await holdsStill(pa);
   await shot(pa, "log");
+});
+
+test("resigning is in the menu, and once you're out you watch", async ({ phones }) => {
+  test.setTimeout(120_000);
+  const { id, pages } = await startGame(phones, {}, ["Shlok", "Chris", "Sam"]);
+  const [pa] = pages;
+  await resign(pa);
+  await expect(pa.getByText("You\u2019re out. Stick around to see who wins.")).toBeVisible();
+  expect((await getMatch(id)).status).toBe("active");
 });
 
 test("a whole game: bots play it out and everyone sees the result", async ({ phones }) => {

@@ -12,7 +12,10 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-11-10T12:00:00Z"));
 });
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
 
 type T = ReturnType<typeof setup>;
 type Player = Awaited<ReturnType<typeof signedIn>>;
@@ -155,6 +158,37 @@ describe("a turn-based round", () => {
     await seats[0].as.mutation(api.golf.act, { worldId: w._id, kind: "shot", clientTick: 0, seq: 2, a: -Math.PI / 2, p: 0.15 });
     const { s } = await worldNow(t, id);
     expect(s.balls.find((b) => b.id === seats[0].userId)!.strokes).toBe(1);
+  });
+
+  test("a turn still passes after the server loses a run of the world's clock, with nobody opening the game", async () => {
+    vi.stubEnv("ALLOW_TEST_HELPERS", "1");
+    const t = setup();
+    const { id, seats } = await game(t, 2, "golf:turns", { course: 1, holes: 3 });
+    const w = await worldOfMatch(t, id);
+    await seats[0].as.mutation(api.golf.act, { worldId: w._id, kind: "shot", clientTick: 0, seq: 1, a: -Math.PI / 2, p: 0.15 });
+    expect(await t.mutation(internal.testing.golfStall, {})).toBeGreaterThan(0);
+    for (let s = 0; s < 45; s++) {
+      vi.advanceTimersByTime(1000);
+      await t.finishInProgressScheduledFunctions();
+    }
+    expect((await get(t, id)).turn).toBe(seats[1].userId);
+  });
+
+  test("only the watcher from the latest wake keeps watching, so shots don't pile them up", async () => {
+    const t = setup();
+    const { id } = await game(t, 2, "golf:turns", { course: 1, holes: 3 });
+    const w = await worldOfMatch(t, id);
+    await t.run((ctx) => ctx.db.patch(w._id, { awake: true, wokeAt: 2 }));
+    const watchers = () =>
+      t.run(async (ctx) => {
+        const jobs = await ctx.db.system.query("_scheduled_functions").collect();
+        return jobs.filter((job) => job.state.kind === "pending" && /golf(\.js)?:watch$/.test(job.name)).length;
+      });
+    const before = await watchers();
+    await t.mutation(internal.golf.watch, { worldId: w._id, wokeAt: 1 });
+    expect(await watchers()).toBe(before);
+    await t.mutation(internal.golf.watch, { worldId: w._id, wokeAt: 2 });
+    expect(await watchers()).toBe(before + 1);
   });
 
   test("plays three holes through to the end: scores on the card, fewest strokes wins", async () => {
@@ -430,11 +464,16 @@ describe("a marathon", () => {
 describe("seeds", () => {
   test("a game's seed is rolled when it's made, shown, and a rematch rolls a new one", async () => {
     const t = setup();
-    const { id } = await game(t, 2, "golf:turns", { holes: 3 }, false);
+    const { id, players } = await game(t, 2, "golf:turns", { holes: 3 }, false);
     const m = await get(t, id);
     expect(m.settings?.seed).toBeGreaterThan(0);
-    const again = await get(t, id);
-    expect((again as Doc<"matches">).settings?.seed).toBe(m.settings?.seed);
+    await players[0].as.mutation(api.matches.resign, { id });
+    await players[0].as.mutation(api.matches.rematch, { id });
+    const next = await get(t, (await players[1].as.mutation(api.matches.rematch, { id }))!);
+    expect(next).toMatchObject({ status: "active", rematchOf: id, settings: { holes: 3, seed: expect.any(Number) } });
+    expect(next.settings?.seed).toBeGreaterThan(0);
+    expect(next.settings?.seed).not.toBe(m.settings?.seed);
+    expect((await get(t, id)).settings?.seed, "the old one stays, to replay").toBe(m.settings?.seed);
   });
 });
 

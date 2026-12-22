@@ -2,6 +2,7 @@ import { BellRingingIcon, BellSlashIcon } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { platform } from "@/install";
+import { errorText } from "@/lib/errors";
 import type { useNotifications } from "@/notifications";
 
 type Push = ReturnType<typeof useNotifications>;
@@ -27,7 +28,7 @@ export function NotificationBanner({ push }: { push: Push }) {
     try {
       await push.enable();
     } catch (err) {
-      toast.error((err as Error).message);
+      toast.error(errorText(err));
     }
   };
 

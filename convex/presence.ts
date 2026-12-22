@@ -1,6 +1,7 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { v } from "convex/values";
-import { mutation, query, type MutationCtx } from "./_generated/server";
+import { query, type MutationCtx } from "./_generated/server";
+import { mutation } from "./lib/refusals";
 import type { Id } from "./_generated/dataModel";
 
 async function row(ctx: MutationCtx, userId: Id<"users">) {

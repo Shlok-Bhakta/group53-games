@@ -4,6 +4,9 @@ import schema from "./schema";
 
 export const modules = import.meta.glob(["./**/*.ts", "./**/*.js", "!./**/*.test.ts", "!./test.setup.ts"]);
 
+const loadEveryGameBeforeTheFirstTestsClockStarts = () => modules["./matches.ts"]();
+await loadEveryGameBeforeTheFirstTestsClockStarts();
+
 export function setup() {
   return convexTest(schema, modules);
 }

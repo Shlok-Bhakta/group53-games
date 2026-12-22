@@ -229,7 +229,7 @@ function Slot({
       {...hold}
       disabled={!p}
       aria-disabled={!can}
-      onClick={() => can && onItem(i)}
+      onClick={() => p && (can ? onItem(i) : onInfo(p))}
       aria-label={item ? `Use ${item.name}` : "Empty slot"}
       className={cn(
         "size-14 rounded-lg disabled:opacity-60",

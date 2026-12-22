@@ -25,6 +25,11 @@ function resultTiles(match: MatchView, meId: Id<"users"> | undefined): { word: s
     : { word: "LOST", states: ["gray", "gray", "gray", "hit"] };
 }
 
+const BESIDE_THE_BOARD = cn(
+  "phone-landscape:flex-row phone-landscape:flex-wrap phone-landscape:justify-center phone-landscape:gap-x-3 phone-landscape:gap-y-1.5",
+  "phone-landscape:*:mt-0 phone-landscape:[&_.tiles]:[--fs:20px] phone-landscape:[&_.tiles]:[--size:36px]",
+);
+
 export function Result({ match, meId }: { match: MatchView; meId: Id<"users"> | undefined }) {
   const r = match.result!;
   const iPlayed = match.players.some((p) => p.userId === meId);
@@ -55,7 +60,7 @@ export function Result({ match, meId }: { match: MatchView; meId: Id<"users"> | 
   }
   const tiles = resultTiles(match, meId);
   return (
-    <section aria-label="Result" className="flex flex-col items-center text-center">
+    <section aria-label="Result" className={cn("flex flex-col items-center text-center", BESIDE_THE_BOARD)}>
       {tiles ? (
         <>
           <Tiles word={tiles.word} states={tiles.states} size="xl" flip label={title} />

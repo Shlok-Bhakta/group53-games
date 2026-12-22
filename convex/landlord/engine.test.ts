@@ -478,6 +478,19 @@ describe("trades", () => {
     expect(cash(g)).toEqual([1800, 1500 - 300 - 220]);
     expect(g.s.props[39]).toMatchObject({ owner: 1, mortgaged: false });
   });
+  test("the same offer twice while the first is open is refused, however it was put together", () => {
+    let g = game(3);
+    own(g, 0, 1, 39);
+    g = play(g, 0, { k: "offer", to: 1, give: { cash: 10, props: [1, 39], free: [] }, get: { cash: 0, props: [], free: [] } });
+    const again = { cash: 10, props: [39, 1], free: [] };
+    const nothing = { cash: 0, props: [], free: [] };
+    expect(() => play(g, 0, { k: "offer", to: 1, give: again, get: nothing })).toThrow("already sent");
+    expect(play(g, 0, { k: "offer", to: 2, give: again, get: nothing }).s.trades, "to someone else it's another offer").toHaveLength(2);
+    expect(play(g, 0, { k: "offer", to: 1, give: again, get: { ...nothing, cash: 5 } }).s.trades).toHaveLength(2);
+    g = play(g, 0, { k: "withdraw", id: g.s.trades[0].id });
+    expect(play(g, 0, { k: "offer", to: 1, give: again, get: nothing }).s.trades).toHaveLength(1);
+  });
+
   test("not with buildings in the group, and offers go when what's in them changes hands", () => {
     let g = game(3);
     own(g, 0, 1, 3);

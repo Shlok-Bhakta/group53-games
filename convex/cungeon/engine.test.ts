@@ -13,6 +13,7 @@ import {
   buildFloor,
   campSpots,
   canTake,
+  cantBuy,
   chestGold,
   clash,
   duel,
@@ -158,19 +159,17 @@ describe("walking", () => {
     expect(aimFor(corridor, start, { x: 12, y: 10 }, [{ x: 12, y: 11 }], [])).not.toEqual({ x: 12, y: 11 });
   });
 
-  test("every rock tile next to the cave floor aims at a floor tile you can walk to", () => {
-    for (const seed of SEEDS) {
-      const cave = buildFloor(seed);
-      const at = campSpots(cave)[0];
-      const blockers = [...cave.chests, cave.fire, cave.merchant];
-      for (let y = 0; y < H; y++)
-        for (let x = 0; x < W; x++) {
-          if (isFloor(cave, x, y) || ![-1, 0, 1].some((dy) => [-1, 0, 1].some((dx) => isFloor(cave, x + dx, y + dy)))) continue;
-          const aim = aimFor(cave, at, { x, y }, blockers, cave.enemies);
-          expect(aim, `seed ${seed} rock ${x},${y}`).not.toBeNull();
-          expect(plan(cave, at, aim!, blockers, cave.enemies)).not.toBeNull();
-        }
-    }
+  test.each(SEEDS)("seed %i: every rock tile next to the cave floor aims at a floor tile you can walk to", (seed) => {
+    const cave = buildFloor(seed);
+    const at = campSpots(cave)[0];
+    const blockers = [...cave.chests, cave.fire, cave.merchant];
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) {
+        if (isFloor(cave, x, y) || ![-1, 0, 1].some((dy) => [-1, 0, 1].some((dx) => isFloor(cave, x + dx, y + dy)))) continue;
+        const aim = aimFor(cave, at, { x, y }, blockers, cave.enemies);
+        expect(aim, `rock ${x},${y}`).not.toBeNull();
+        expect(plan(cave, at, aim!, blockers, cave.enemies)).not.toBeNull();
+      }
   });
 
   test("tapping a chest walks up beside it", () => {
@@ -396,6 +395,17 @@ describe("loot and items", () => {
       expect(new Set(wares.map((w) => w.item)).size).toBe(4);
       expect(stockOf(seed, 4)[0].price).toBeGreaterThan(wares[0].price);
     }
+  });
+
+  test("the merchant says why you can't buy something", () => {
+    const kit = freshKit();
+    const potion = { item: "potion", price: 10 } as const;
+    expect(cantBuy(kit, potion, 10, [])).toBeNull();
+    expect(cantBuy(kit, potion, 10, ["potion"])).toBeNull();
+    expect(cantBuy(kit, potion, 9, [])).toBe("That's 10 gold. You have 9.");
+    expect(cantBuy({ ...kit, bag: ["bomb", "bomb", "bomb"] }, potion, 50, [])).toBe("Your bag is full.");
+    expect(cantBuy({ ...kit, items: ["boots"] }, { item: "boots", price: 32 }, 50, [])).toBe("You can't use another one.");
+    expect(cantBuy(kit, { item: "edge", price: 32 }, 50, ["edge"])).toMatch(/^You already bought that here/);
   });
 
   test("every monster and item has a name and says what it does", () => {

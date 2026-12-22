@@ -12,6 +12,10 @@ export async function shareLink(path: string, text: string) {
       if ((err as Error).name === "AbortError") return;
     }
   }
-  await navigator.clipboard.writeText(url);
-  toast.success("Link copied");
+  try {
+    await navigator.clipboard.writeText(url);
+    toast.success("Link copied");
+  } catch {
+    toast.error("Couldn't copy the link");
+  }
 }

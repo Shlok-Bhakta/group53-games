@@ -9,6 +9,7 @@ import { ActionRail, DockNote } from "@/components/game/GameFrame";
 import { TurnText } from "@/components/game/TurnText";
 import { Result } from "@/components/match";
 import { Button } from "@/components/ui/button";
+import { plural } from "@/lib/text";
 import { cn } from "@/lib/utils";
 import { Sheet } from "@/components/ui/sheet";
 import type { Pick } from "./Board";
@@ -97,12 +98,12 @@ export function Dock({
   if (match.status === "finished") return <Result match={match} meId={meId} />;
   const me = mySeat >= 0 ? state.players[mySeat] : undefined;
   if (!me) return <DockNote>You're watching.</DockNote>;
-  if (me.out) return <DockNote>You left this game.</DockNote>;
+  if (me.out) return <DockNote>You're out. Stick around to see who wins.</DockNote>;
   const ph = state.phase;
   const up = actor(state);
   const upPlayer = match.players[up];
   const offers = offersFor(state, mySeat).length;
-  const playable = held.filter((h) => !cantPlay(state, mySeat, held, h.c) && h.c !== "point");
+  const playable = held.filter((h) => h.c !== "point" && h.t < state.turn && !cantPlay(state, mySeat, held, h.c));
   const owe = ph.k === "discard" ? (ph.owe[mySeat] ?? 0) : 0;
 
   const confirm = (label: string, onClick: () => Promise<void>, cancel?: () => void) => (
@@ -131,7 +132,7 @@ export function Dock({
   } else if (ph.k === "discard" && owe > 0) {
     main = (
       <Button size="xl" className="h-[60px] w-full" onClick={() => setDiscarding(true)}>
-        Give back {owe} cards
+        Give back {plural(owe, "card")}
       </Button>
     );
   } else if (ph.k === "bandit" && up === mySeat) {
@@ -230,14 +231,16 @@ export function Dock({
         </Button>
         <Button variant="secondary" className="relative h-11" onClick={onCards} disabled={held.length === 0}>
           <ScrollIcon weight="bold" /> Cards
-          <Badge n={playable.length ? held.length : 0} />
+          <Badge n={playable.length} />
         </Button>
         {endTurn ? (
           <AsyncButton className="h-11" onClick={() => act({ k: "end" })}>
             End turn
           </AsyncButton>
         ) : (
-          <span className="grid h-11 place-items-center text-footnote text-muted-foreground tabular-nums">{handSize(me.res)} cards</span>
+          <span className="grid h-11 place-items-center text-footnote text-muted-foreground tabular-nums">
+            {plural(handSize(me.res), "card")}
+          </span>
         )}
       </div>
       <DiscardSheet open={discarding && owe > 0} onClose={() => setDiscarding(false)} match={match} state={state} seat={mySeat} owe={owe} />
