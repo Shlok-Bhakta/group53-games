@@ -370,6 +370,18 @@ describe("rematches", () => {
     expect(await offer(a, id)).toMatchObject({ status: "pending", yes: [a.userId], waitingOn: [c.userId] });
   });
 
+  test("calling it off tells whoever was in, even on the result", async () => {
+    const t = setup();
+    const { id, a, b } = await pokerTable(t);
+    await a.as.mutation(api.matches.rematch, { id });
+    const next = (await offer(a, id)).matchId;
+    await b.as.mutation(api.matches.rematch, { id });
+    await b.as.mutation(api.presence.heartbeat, { path: `/poker/${id}`, online: true });
+    const before = (await pushes(t)).length;
+    await a.as.mutation(api.matches.cancel, { id: next });
+    expect(await sentTo(t, b, before)).toEqual([expect.objectContaining({ title: "Shlok called it off", url: `/poker/${next}` })]);
+  });
+
   test("whoever turned a bigger table down can change their mind while it waits", async () => {
     const t = setup();
     const { id, a, b, c } = await pokerTable(t);

@@ -336,9 +336,10 @@ export const queue = mutation({
       .query("matches")
       .withIndex("by_mode_status", (q) => q.eq("mode", mode).eq("status", "waiting"))
       .collect();
-    const myOpenGame = waiting.find((m) => isPlayer(m, userId) && openToCrew(m));
+    const lobbies = waiting.filter((m) => !m.rematchOf && openToCrew(m));
+    const myOpenGame = lobbies.find((m) => isPlayer(m, userId));
     if (myOpenGame) return myOpenGame._id;
-    const open = waiting.find((m) => openToCrew(m) && canJoin(m, userId));
+    const open = lobbies.find((m) => canJoin(m, userId));
     if (open) {
       await addPlayer(ctx, open, userId);
       return open._id;
@@ -517,7 +518,7 @@ export const cancel = mutation({
     await ctx.db.patch(id, { status: "cancelled", lastActivityAt: Date.now() });
     const name = await displayName(ctx, userId);
     for (const other of opponentsOf(match, userId)) {
-      await notifyLobby(ctx, other, match, {
+      await notifyMatch(ctx, other, match, {
         title: `${name} called it off`,
         body: `The ${modeOf(match).title} game you joined isn't happening.`,
       });

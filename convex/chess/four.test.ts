@@ -313,6 +313,20 @@ describe("four-player chess", () => {
     ).toEqual([g.blue.userId, g.green.userId, g.red.userId, fifth.userId]);
   });
 
+  test("a rematch's free seat is offered, but never stands in for the queue", async () => {
+    const t = setup();
+    const g = await fourGame(t);
+    const fifth = await signedIn(t, "Alex");
+    for (const p of [g.green, g.blue, g.red]) await p.as.mutation(api.matches.resign, { id: g.id });
+    await g.red.as.mutation(api.matches.rematch, { id: g.id });
+    const next = (await g.red.as.query(api.matches.get, { id: g.id }))!.rematch!.matchId;
+    await g.blue.as.mutation(api.matches.decline, { id: next });
+    expect((await fifth.as.query(api.matches.lobby, { mode: "chess:four" }))!.open.map((m) => m._id)).toEqual([next]);
+    const fresh = await g.red.as.mutation(api.matches.queue, { mode: "chess:four" });
+    expect(fresh, "whoever asked can still find a game").not.toBe(next);
+    expect(await fifth.as.mutation(api.matches.queue, { mode: "chess:four" }), "and so can anyone else").toBe(fresh);
+  });
+
   test("a rematch waits as long as someone hasn't answered, then a free seat waits a day like any lobby", async () => {
     const t = setup();
     const g = await fourGame(t);

@@ -730,6 +730,7 @@ test.describe("chess", () => {
   });
 
   test("rematch: it waits for whoever left, who accepts it from Home later", async ({ phones }) => {
+    test.setTimeout(60_000);
     const g = await startClassic(phones);
     await resign(g.white);
     await expect(g.black.getByRole("heading", { name: "You won" })).toBeVisible();
@@ -743,6 +744,12 @@ test.describe("chess", () => {
     await expect
       .poll(async () => (await pushesOf(g.blackPlayer)).at(-1), { message: "their phone gets it" })
       .toMatchObject({ title: `${g.whitePlayer.name} wants a rematch`, url: expect.stringMatching(/accept=1$/) });
+    await g.white.goto("/chess/mode/classic");
+    await expect(g.white.getByRole("link", { name: `Rematch sent to ${g.blackPlayer.name}` })).toBeVisible();
+    await expect(
+      g.white.getByRole("button", { name: `Challenge ${g.blackPlayer.name}` }),
+      "a rematch isn't a challenge already sent",
+    ).not.toContainText("Sent");
     await g.white.goto("/");
     await expect(
       g.white.getByRole("region", { name: "Waiting" }).getByRole("link", { name: new RegExp(`${g.blackPlayer.name}.*Sent`) }),

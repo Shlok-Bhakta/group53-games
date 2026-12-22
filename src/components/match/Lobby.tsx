@@ -120,7 +120,7 @@ export function Lobby({
         : invitedMe
           ? asked
           : `${host.name} wants a game`;
-  const share = (
+  const share = (!flexible || open) && (
     <Button
       size="xl"
       variant={flexible ? "secondary" : "default"}
@@ -134,7 +134,7 @@ export function Lobby({
     <div className="flex flex-1 flex-col">
       <div className="flex flex-1 flex-col items-center justify-center gap-5 py-6 text-center">
         {mode.players > 2 ? (
-          <Seats match={match} />
+          <Seats match={match} open={open} />
         ) : onlyInvited ? (
           <PlayerAvatar name={onlyInvited.name} image={onlyInvited.image} size={96} />
         ) : (
@@ -239,11 +239,11 @@ function LobbySettings({ match, editable, setup }: { match: MatchView; editable:
   );
 }
 
-function Seats({ match }: { match: MatchView }) {
+function Seats({ match, open }: { match: MatchView; open: boolean }) {
   const mode = MODES[match.mode as ModeKey];
   const pending = match.invitedPeople.filter((p) => !p.joined);
-  const free = Math.max(0, mode.players - match.players.length - pending.length);
-  const open = flexibleSeats(match.mode) ? Math.min(1, free) : free;
+  const free = open ? Math.max(0, mode.players - match.players.length - pending.length) : 0;
+  const shown = flexibleSeats(match.mode) ? Math.min(1, free) : free;
   return (
     <ul className="grid w-full grid-cols-4 gap-x-2 gap-y-4" aria-label="Seats">
       {match.players.map((p) => (
@@ -269,7 +269,7 @@ function Seats({ match }: { match: MatchView }) {
           </span>
         </li>
       ))}
-      {Array.from({ length: open }, (_, i) => (
+      {Array.from({ length: shown }, (_, i) => (
         <li key={`open${i}`} className="flex flex-col items-center gap-1.5">
           <span className="grid size-[60px] place-items-center rounded-full border-2 border-dashed border-muted-foreground/40 text-muted-foreground">
             <UserPlusIcon size={22} weight="bold" />

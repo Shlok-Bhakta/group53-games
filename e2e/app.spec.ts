@@ -481,6 +481,16 @@ test.describe("signed in", () => {
 
     await host.getByRole("button", { name: "Cancel" }).click();
     await host.getByRole("alertdialog", { name: "Cancel the rematch?" }).getByRole("button", { name: "Keep it" }).click();
+
+    await host.goto("/");
+    const row = host.getByRole("region", { name: "Waiting" }).getByRole("link", { name: /Chris/ });
+    await expect(row).toContainText("Waiting");
+    await row.click();
+    await expect(host.getByRole("heading", { name: "2 in" })).toBeVisible();
+    await expect(host.getByRole("list", { name: "Seats" }), "no seat is offered to someone who can't take it").not.toContainText("Open");
+    await expect(host.getByRole("button", { name: "Share invite link" })).toHaveCount(0);
+
+    await host.goto(`/uno/${played}`);
     await host.getByRole("button", { name: "Start with 2" }).click();
     for (const p of [host, chris]) await expect.poll(() => matchIdOf(p)).not.toBe(played);
     expect(matchIdOf(host)).toBe(matchIdOf(chris));

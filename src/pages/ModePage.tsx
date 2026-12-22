@@ -39,9 +39,10 @@ function ModeScreen({ game, mode }: { game: GameUI; mode: ModeKey }) {
   const title = fullModeLabel(mode);
   const flexible = flexibleSeats(mode);
   const waiting = lobby?.waiting ?? [];
-  const openLobby = waiting.find((m) => m.invited.length === 0 || m.openSeats);
+  const openLobby = waiting.find((m) => !m.rematchOf && (m.invited.length === 0 || m.openSeats));
   const retired = isRetired(game.key);
-  const joining = !!lobby && lobby.open.length > 0 && !openLobby;
+  const queueJoins = !!lobby?.open.some((m) => !m.rematchOf);
+  const joining = queueJoins && !openLobby;
   const settingsSection = (
     <SettingsSection
       mode={mode}
@@ -82,7 +83,7 @@ function ModeScreen({ game, mode }: { game: GameUI; mode: ModeKey }) {
                   icon={<MagnifyingGlassIcon weight="bold" />}
                   onClick={() => queue({ mode, settings }).then((id) => navigate(matchPath({ _id: id, mode })))}
                 >
-                  {lobby.open.length ? "Join a game" : flexible ? "Open a game" : "Find a game"}
+                  {queueJoins ? "Join a game" : flexible ? "Open a game" : "Find a game"}
                 </AsyncButton>
               )}
               {!joining && settingsSection}
@@ -141,7 +142,7 @@ function WaitingCard({ match, meId }: { match: MatchView; meId?: Id<"users"> }) 
     : seats > 2
       ? `${match.players.length} of ${seats} in`
       : challenged.length
-        ? `Challenge sent to ${challenged.join(", ")}`
+        ? `${match.rematchOf ? "Rematch" : "Challenge"} sent to ${challenged.join(", ")}`
         : "Looking for an opponent";
   return (
     <Link
@@ -188,7 +189,7 @@ function Challenge({ mode, meId, settings, sent }: { mode: ModeKey; meId?: Id<"u
     setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length < max ? [...p, id] : p));
   };
   const free = max - picked.length;
-  const challenged = (id: Id<"users">) => !multi && sent.some((g) => g.createdBy === meId && g.invited.includes(id));
+  const challenged = (id: Id<"users">) => !multi && sent.some((g) => !g.rematchOf && g.createdBy === meId && g.invited.includes(id));
 
   return (
     <Section title="Challenge" bare>
