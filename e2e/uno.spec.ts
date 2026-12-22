@@ -146,7 +146,7 @@ test("a wild takes two taps, and both ways to pick its color close when someone 
   const { id, pages, seatOf } = await startGame(phones, { "Jump-in": "On" });
   const [pa, pb] = pages;
   const [sa, sb] = [seatOf(0), seatOf(1)];
-  await deal(id, { [sa]: ["wW", "r6"], [sb]: ["r9", "r9", "g1", "g2"] }, "r9", sa, Array(40).fill("y3"));
+  await deal(id, { [sa]: ["wW", "r6"], [sb]: ["r9", "r9", "r9", "g1", "g2"] }, "r9", sa, Array(40).fill("y3"));
   const { seq } = await stateOf(id);
 
   await pick(pa, "wW");
@@ -173,6 +173,13 @@ test("a wild takes two taps, and both ways to pick its color close when someone 
   await expect(colorSheet(pa)).toBeVisible();
   await play(pb, "r9");
   await expect(table(pa)).toHaveAttribute("data-seq", String(seq + 2));
+  await expect(colorSheet(pa)).toHaveCount(0);
+  await expect(card(pa, "wW")).toHaveAttribute("data-playable", "true");
+  await drag(pa, "wW", "table", "ok", async () => {
+    await play(pb, "r9");
+    await expect(table(pa)).toHaveAttribute("data-seq", String(seq + 3));
+  });
+  await expect(card(pa, "wW")).toBeVisible();
   await expect(colorSheet(pa)).toHaveCount(0);
   expect((await stateOf(id)).counts[sa]).toBe(2);
 

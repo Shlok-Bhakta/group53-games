@@ -119,6 +119,7 @@ function adminClient(url, adminKey) {
   return (kind, name, args) => client[kind](makeFunctionReference(name), args);
 }
 
+const BUSY_MACHINE_LIMIT_S = 10;
 const running = new Map();
 
 export function buildApp(outDir, convexUrl) {
@@ -169,6 +170,7 @@ export async function startBackend({ build = true, slot = 1 } = {}) {
       "DISABLE_BEACON=true",
       "-e",
       "REDACT_LOGS_TO_CLIENT=true",
+      ...(process.env.CI ? [] : ["-e", `DATABASE_UDF_USER_TIMEOUT_SECONDS=${BUSY_MACHINE_LIMIT_S}`]),
       resolveImage(),
     ],
     { stdio: ["ignore", "ignore", "inherit"] },
@@ -214,6 +216,7 @@ export async function startBackend({ build = true, slot = 1 } = {}) {
 export function stopRunning() {
   for (const name of running.keys()) stopBackend(name);
 }
+process.on("exit", stopRunning);
 
 function keepLogs(name) {
   const log = running.get(name);

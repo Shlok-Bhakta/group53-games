@@ -10,12 +10,14 @@ const SLOP = 8;
 
 export function useCardDrag({
   enabled,
+  seq,
   target,
   onDrop,
 }: {
   enabled: boolean;
+  seq: number;
   target: RefObject<HTMLElement | null>;
-  onDrop: (card: Card, copy: number, at: P) => void;
+  onDrop: (card: Card, copy: number, at: P, seq: number) => void;
 }) {
   const ghost = useRef<HTMLDivElement>(null);
   const [held, setHeld] = useState<Pick | null>(null);
@@ -71,7 +73,7 @@ export function useCardDrag({
       setHeld(null);
       setOver(false);
       if (ev.type === "pointercancel") return;
-      if (inside(ev.clientX, ev.clientY)) latest.current(card, copy, { x: ev.clientX, y: ev.clientY });
+      if (inside(ev.clientX, ev.clientY)) latest.current(card, copy, { x: ev.clientX, y: ev.clientY }, seq);
       else sfx("place");
     };
     window.addEventListener("pointermove", move);

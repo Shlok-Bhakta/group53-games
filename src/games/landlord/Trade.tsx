@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useState, type Dispatch, type SetStateAction } from "react";
 import { CheckIcon } from "@phosphor-icons/react";
 import { BOARD, BUYABLE, groupOf, unmortgageOf } from "../../../convex/landlord/board";
 import { cantAccept, cantOffer, feesOn, type Deck, type MonoState, type Side, type Trade } from "../../../convex/landlord/engine";
@@ -26,7 +26,7 @@ export function TradeSheet({
 }: {
   open: boolean;
   draft: Draft;
-  onDraft: (draft: Draft) => void;
+  onDraft: Dispatch<SetStateAction<Draft>>;
   onClose: () => void;
   match: MatchView;
   state: MonoState;
@@ -93,7 +93,9 @@ export function TradeSheet({
                 size="xl"
                 className="w-full"
                 disabled={!!why}
-                onClick={() => act({ k: "offer", to: partner, give, get, lift }).then(() => onDraft(blankDraft(partner)))}
+                onClick={() =>
+                  act({ k: "offer", to: partner, give, get, lift }).then(() => onDraft((now) => (now === kept ? blankDraft(partner) : now)))
+                }
               >
                 Send to {name(partner)}
               </AsyncButton>

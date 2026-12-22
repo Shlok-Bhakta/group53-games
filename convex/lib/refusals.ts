@@ -3,14 +3,16 @@ import { mutation as plain } from "../_generated/server";
 
 type Handler = (...args: unknown[]) => unknown;
 
+const quotesData = (message: string) => /[{[]/.test(message);
+
 // platform: production Convex swaps every error's message for "Server Error" unless it's a ConvexError.
-const refusing =
-  (handler: Handler): Handler =>
-  async (...args) => {
+export const refusing =
+  (handler: Handler) =>
+  async (...args: unknown[]) => {
     try {
       return await handler(...args);
     } catch (err) {
-      if (err instanceof Error && err.constructor === Error) throw new ConvexError(err.message);
+      if (err instanceof Error && err.constructor === Error && !quotesData(err.message)) throw new ConvexError(err.message);
       throw err;
     }
   };

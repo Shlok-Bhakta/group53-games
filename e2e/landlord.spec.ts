@@ -237,7 +237,8 @@ test("with a long list of properties, the rows stay whole and the sheet scrolls 
   }
   const last = pa.getByRole("button", { name: "Mortgage Boardwalk for $200" });
   await last.scrollIntoViewIfNeeded();
-  await expect(last).toBeInViewport({ ratio: 0.9 });
+  await holdsStill(pa);
+  await expect(last).toBeInViewport({ ratio: 0.99 });
 });
 
 test("no name on the board breaks in the middle of a word", async ({ phones }) => {

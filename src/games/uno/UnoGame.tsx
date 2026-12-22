@@ -140,8 +140,9 @@ export default function UnoGame({ match, meId }: { match: MatchView; meId: Id<"u
     const rect = picked.rect;
     launch(chosen.card, chosen.copy, { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }, color);
   };
-  const drop = (card: Card, copy: number, at: P) => {
+  const drop = (card: Card, copy: number, at: P, seq: number) => {
     if (!playing || pending) return;
+    if (seq !== state.seq) return sfx("place");
     const why = cantPlay(state, seat, card, cards, drawn);
     if (why) {
       sfx("invalid");
@@ -153,6 +154,7 @@ export default function UnoGame({ match, meId }: { match: MatchView; meId: Id<"u
   };
   const drag = useCardDrag({
     enabled: playing && !pending,
+    seq: state.seq,
     target: boxRef,
     onDrop: drop,
   });

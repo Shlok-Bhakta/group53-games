@@ -124,7 +124,7 @@ function ModeScreen({ game, mode }: { game: GameUI; mode: ModeKey }) {
 
       {lobby && lobby.recent.length > 0 && (
         <Section title="Recent games">
-          {lobby.recent.slice(0, 5).map((m) => (
+          {lobby.recent.map((m) => (
             <MatchRow key={m._id} match={m} meId={me?._id} vs status={<ResultChip match={m} meId={me?._id} />} />
           ))}
         </Section>

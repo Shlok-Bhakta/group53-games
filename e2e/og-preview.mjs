@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { ConvexHttpClient } from "convex/browser";
 import { anyApi } from "convex/server";
 import { startBackend, stopBackend, waitForUrl } from "./backend.mjs";
 
+if (!existsSync("og/node_modules")) execFileSync("npm", ["ci"], { cwd: "og", stdio: "inherit" });
 const b = await startBackend();
 const admin = new ConvexHttpClient(b.url);
 admin.setAdminAuth(b.adminKey);
@@ -181,8 +182,8 @@ const og = spawn("node", ["og/server.mjs"], {
   },
   stdio: "inherit",
 });
-await Promise.all([waitForUrl("http://127.0.0.1:8788/og/health"), waitForUrl("http://127.0.0.1:8789/")]);
 try {
+  await Promise.all([waitForUrl("http://127.0.0.1:8788/og/health"), waitForUrl("http://127.0.0.1:8789/")]);
   const html = await (await fetch(`http://127.0.0.1:8788/chess/${id}`)).text();
   console.log(
     html

@@ -1,7 +1,9 @@
+import { ConvexError, convexToJson } from "convex/values";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { gameOf, matchPath, reasonOf, type ModeKey } from "./modes";
+import { refusing } from "./lib/refusals";
 import { setup, signedIn } from "./test.setup";
 import type { PokerState } from "./poker/engine";
 import type { FourState } from "./chess";
@@ -272,4 +274,15 @@ test("leaving a lobby that just started says so, so the guest stays in the game"
   const guest = seats.find((s) => s.userId !== match.createdBy)!;
   expect(await guest.as.mutation(api.matches.leave, { id })).toBe(false);
   expect((await get(t, id))!.players.some((p) => p.userId === guest.userId)).toBe(true);
+});
+
+test("a refusal reaches the phone in words, and an error quoting what it was writing doesn't", async () => {
+  const refusal = refusing(() => {
+    throw new Error("It's not your turn.");
+  });
+  await expect(refusal()).rejects.toEqual(new ConvexError("It's not your turn."));
+  const quoting = refusing(() => convexToJson({ hand: ["As", undefined as unknown as string] }));
+  const err = await quoting().catch((e: unknown) => e);
+  expect(String(err), "Convex quotes the whole row").toContain("As");
+  expect(err).not.toBeInstanceOf(ConvexError);
 });

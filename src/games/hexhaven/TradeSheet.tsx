@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type Dispatch, type SetStateAction } from "react";
 import { noHand, type Hand } from "../../../convex/hexhaven/board";
 import { bankOf, cantAccept, cantOffer, cantTrade, rateFor, type HexState, type Offer } from "../../../convex/hexhaven/engine";
 import { handText, resName } from "../../../convex/hexhaven/text";
@@ -33,7 +33,7 @@ export function TradeSheet({
   state: HexState;
   seat: number;
   draft: OfferDraft;
-  onDraft: (draft: OfferDraft) => void;
+  onDraft: Dispatch<SetStateAction<OfferDraft>>;
 }) {
   const toMe = offersFor(state, seat);
   const fromMe = state.offers.filter((o) => o.from === seat);
@@ -163,7 +163,7 @@ function NewOffer({
   state: HexState;
   seat: number;
   draft: OfferDraft;
-  onDraft: (draft: OfferDraft) => void;
+  onDraft: Dispatch<SetStateAction<OfferDraft>>;
 }) {
   const act = useHexMove(match._id, state.seq);
   const others = state.players.flatMap((p, i) => (i !== seat && !p.out ? [i] : []));
@@ -203,7 +203,9 @@ function NewOffer({
         size="xl"
         className="w-full"
         disabled={!!why}
-        onClick={() => act({ k: "offer", to: partner, give, get }).then(() => onDraft(blankOffer(partner)))}
+        onClick={() =>
+          act({ k: "offer", to: partner, give, get }).then(() => onDraft((now) => (now === draft ? blankOffer(partner) : now)))
+        }
       >
         {partner < 0 ? "Offer to everyone" : `Send to ${name(partner)}`}
       </AsyncButton>

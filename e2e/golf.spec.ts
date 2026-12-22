@@ -618,6 +618,8 @@ test("opening a turn-based game again plays back the shots you missed, then goes
   await expect(theirs.getByRole("status").filter({ hasText: "Catching up" })).toBeVisible({ timeout: 20_000 });
   await expect(theirs.getByRole("button", { name: "Scorecard" })).toContainText(`${name}'s shot`);
   await expect(theirs.getByRole("region", { name: "Result" })).toBeVisible({ timeout: 30_000 });
+  await theirs.getByRole("button", { name: "Menu" }).click();
+  await expect(theirs.getByRole("dialog", { name: "Golf Turn-based" }).getByRole("region", { name: "Scorecard" })).toBeVisible();
 });
 
 test("a generated course shows its seed, and the same seed plays the same holes", async ({ phones }) => {

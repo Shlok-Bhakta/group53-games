@@ -225,6 +225,21 @@ describe("playing", () => {
     expect(await seats[1].as.query(api.poker.myPlan, { id })).toBeNull();
   });
 
+  test("cancelling from a street that's over leaves the move lined up since", async () => {
+    const t = setup();
+    const { id, seats } = await game(t, 3);
+    for (let i = 0; i < 2; i++) await (await up(t, id, seats)).move("call");
+    await (await up(t, id, seats)).move("check");
+    const s = await stateOf(t, id);
+    expect(s.street).toBe(1);
+    const waiting = seats[(s.turn + 1) % 3];
+    await waiting.as.mutation(api.poker.plan, { id, hand: 1, street: 1, kind: "check" });
+    await waiting.as.mutation(api.poker.plan, { id, hand: 1, street: 0 });
+    expect(await waiting.as.query(api.poker.myPlan, { id })).toMatchObject({ kind: "check", street: 1 });
+    await waiting.as.mutation(api.poker.plan, { id, hand: 1, street: 1 });
+    expect(await waiting.as.query(api.poker.myPlan, { id })).toBeNull();
+  });
+
   test("a lined-up move from a hand that's already over is dropped", async () => {
     const t = setup();
     const { id, seats } = await game(t, 2);
