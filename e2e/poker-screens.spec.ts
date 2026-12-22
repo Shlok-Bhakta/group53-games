@@ -166,7 +166,7 @@ test("poker hand on video", async ({ browser }) => {
     if (m.state.hand > 1) break;
     const p = pageOf(m, m.state.turn);
     const name = acts === 0 ? /^Raise$/ : acts === 1 ? /^Fold$/ : /^(Call|Check)/;
-    await p.getByRole("button", { name }).first().click({ timeout: 30_000 });
+    await p.getByRole("button", { name }).and(p.locator("button:not([aria-pressed])")).first().click({ timeout: 30_000 });
     if (acts === 0) {
       await p.getByRole("button", { name: "Min" }).click();
       await p.getByRole("button", { name: /^Raise to/ }).click();

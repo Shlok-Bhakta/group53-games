@@ -38,6 +38,7 @@ export function LandlordMenu({
       footer={playing && <MenuResign match={match} detail={resignDetail(match, state, mySeat)} />}
       scores={
         <Scores
+          title="Net worth"
           match={match}
           meId={match.players[mySeat]?.userId}
           lines={state.players

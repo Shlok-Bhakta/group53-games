@@ -71,7 +71,14 @@ function Card({ game: g, index: i, locked }: { game: GameCard; index: number; lo
           <h2 className="font-display text-body">{g.name}</h2>
           {g.by && <p className="text-footnote text-muted-foreground">by {g.by}</p>}
         </div>
-        {locked && <LockSimpleIcon weight="bold" className="shrink-0 text-muted-foreground" role="img" aria-label="Locked" />}
+        {locked && (
+          <LockSimpleIcon
+            weight="bold"
+            className={cn("shrink-0 text-muted-foreground", g.shareOnCard && "mt-1 self-start")}
+            role="img"
+            aria-label="Locked"
+          />
+        )}
       </div>
       {!locked && (
         <Link
@@ -81,7 +88,7 @@ function Card({ game: g, index: i, locked }: { game: GameCard; index: number; lo
           onPointerDown={g.prefetch && (() => g.prefetch!(convex))}
         />
       )}
-      {!locked && g.shareOnCard && (
+      {g.shareOnCard && (
         <div className="absolute right-0 bottom-0">
           <ShareButton path={g.path} name={g.name} />
         </div>

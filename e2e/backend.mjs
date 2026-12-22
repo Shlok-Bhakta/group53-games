@@ -51,7 +51,7 @@ const PORT_WAIT_MS = 120_000;
 function holderOf(host, port) {
   const { stdout } = spawnSync("docker", ["ps", "--format", "{{.Names}} {{.Ports}}"], { encoding: "utf8" });
   const holder = stdout?.split("\n").find((line) => line.includes(`${host}:${port}->`));
-  return holder ? `the container ${holder.split(" ")[0]}` : "something outside Docker";
+  return holder ? `the container ${holder.split(" ")[0]}` : "something that isn't an e2e backend";
 }
 
 async function waitForPort(host, port) {

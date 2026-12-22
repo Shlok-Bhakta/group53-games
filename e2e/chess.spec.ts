@@ -650,6 +650,7 @@ test.describe("chess", () => {
     await g.white.getByRole("button", { name: "Menu" }).click();
     const drawer = g.white.getByRole("dialog");
     await expect(drawer.getByRole("region", { name: "Players" }).getByRole("listitem")).toContainText([/You.*Your move/, /Black/]);
+    if (process.env.SCREENS) await g.white.screenshot({ path: "e2e/.state/screens/chess-classic-menu.png" });
     await drawer.getByRole("button", { name: "Settings" }).click();
     await expect(drawer.getByText("Time to move")).toBeVisible();
     await expect(drawer.getByRole("button", { name: "How to play" })).toBeVisible();

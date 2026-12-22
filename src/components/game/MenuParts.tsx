@@ -5,7 +5,7 @@ import { SectionTitle } from "@/components/parts";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { Button } from "@/components/ui/button";
 import { SeatDot } from "@/components/game/SeatDot";
-import { seatColor } from "@/games/seats";
+import { SEAT_COLORS, seatColor } from "@/games/seats";
 import type { Player } from "@/games/types";
 import { useHere } from "@/presence";
 import { cn } from "@/lib/utils";
@@ -56,7 +56,7 @@ function ScoreRow({ player, isMe, score, label, detail, up, out }: ScoreLine & {
       <PlayerAvatar player={player} size={36} online={online} dotRing="card" />
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-1.5 font-semibold">
-          <SeatDot color={seatColor(player, out)} />
+          {player.color && player.color in SEAT_COLORS && <SeatDot color={seatColor(player, out)} />}
           <span className="truncate">{isMe ? "You" : player.name}</span>
         </span>
         {detail && <span className="flex flex-wrap items-center gap-1 text-footnote text-muted-foreground tabular-nums">{detail}</span>}

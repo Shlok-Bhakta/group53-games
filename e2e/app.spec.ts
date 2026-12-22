@@ -308,6 +308,7 @@ test.describe("signed in", () => {
     expect(playable).toBeGreaterThanOrEqual(5);
     await expect(cards.getByRole("img", { name: "Locked" })).toHaveCount(playable);
     await expect(cards.getByRole("link")).toHaveCount(0);
+    await expect(cards.getByRole("button", { name: "Share Journey Across Mereddia" }), "a link can be shared before then").toBeVisible();
     await page.getByRole("button", { name: "Turn on notifications" }).click();
     await expect(page.getByRole("link", { name: /^Play / })).toHaveCount(playable);
     for (const name of ["Chess", "Scrabble", "Poker", "Golf", "Stonks"])
