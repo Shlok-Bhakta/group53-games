@@ -9,6 +9,7 @@ import { isOut, streetOf, type PokerState } from "../../../convex/poker/engine";
 import { AsyncButton } from "@/components/AsyncButton";
 import { ActionRail, DockNote, GameFrame, InMenu } from "@/components/game/GameFrame";
 import { MenuResign } from "@/components/GameMenu";
+import { MenuTheme } from "@/components/GameThemePicker";
 import { Button } from "@/components/ui/button";
 import { Result } from "@/components/match";
 import { sfx } from "@/sound";
@@ -18,6 +19,7 @@ import { usePhoneLandscape } from "@/components/game/landscape";
 import { LastHand } from "./LastHand";
 import { PokerScores } from "./PokerScores";
 import { useShow } from "./show";
+import { POKER_THEMES, usePokerPreload } from "./themes";
 import { Table } from "./Table";
 import { WaitDock } from "./WaitDock";
 
@@ -38,6 +40,7 @@ function PokerTable({ match, meId }: { match: MatchView; meId: Id<"users"> | und
   const [replay] = useState(() => match.status === "finished" && playing && !!meId && !match.endSeen?.includes(meId));
   const show = useShow(real, { mySeat, nameOf, fresh, replay });
   const landscape = usePhoneLandscape();
+  usePokerPreload();
   const state = show.state;
   const myTurn = active && playing && !show.busy && show.turn === mySeat;
   const hand = useQuery(api.poker.cards, playing ? { id: match._id } : "skip");
@@ -109,6 +112,9 @@ function PokerTable({ match, meId }: { match: MatchView; meId: Id<"users"> | und
       />
       <InMenu part="scores">
         <PokerScores match={match} show={show} meId={meId} />
+      </InMenu>
+      <InMenu>
+        <MenuTheme game="poker" themes={POKER_THEMES} />
       </InMenu>
       {active && playing && !isOut(state, mySeat) && (
         <InMenu part="footer">

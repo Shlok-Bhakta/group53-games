@@ -1,15 +1,19 @@
 import { useState } from "react";
-import { CheckIcon, PaletteIcon, TextAaIcon } from "@phosphor-icons/react";
+import { CheckIcon, PaletteIcon, SwatchesIcon, TextAaIcon } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 import { Section } from "@/components/parts";
 import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/Segmented";
+import { GameThemePicker } from "@/components/GameThemePicker";
+import { useGameTheme, type GameTheme } from "@/gameThemes";
+import { GAME_UI } from "@/games";
 import { useTheme } from "@/theme";
 import { FONTS, PALETTES } from "@/themes";
 import { cn } from "@/lib/utils";
 import { PickSheet } from "./PickSheet";
 import { SettingsRow } from "./SettingsRow";
 import { TINT } from "./palette";
+import type { GameKey } from "../../../convex/modes";
 
 export function AppearanceGroup() {
   const { theme, setTheme, palette, setPalette, font, setFont } = useTheme();
@@ -42,6 +46,7 @@ export function AppearanceGroup() {
         value={FONTS.find((f) => f.id === font)?.name}
         onClick={() => setSheet("font")}
       />
+      {Object.values(GAME_UI).map((g) => g.themes && <GameThemeRow key={g.key} game={g.key} name={g.name} themes={g.themes} />)}
 
       <PickSheet open={sheet === "theme"} onClose={() => setSheet(null)} title="Theme">
         <div className="grid grid-cols-2 gap-3">
@@ -100,5 +105,24 @@ export function AppearanceGroup() {
         </div>
       </PickSheet>
     </Section>
+  );
+}
+
+function GameThemeRow({ game, name, themes }: { game: GameKey; name: string; themes: readonly [GameTheme, ...GameTheme[]] }) {
+  const [open, setOpen] = useState(false);
+  const title = `${name} theme`;
+  return (
+    <>
+      <SettingsRow
+        icon={SwatchesIcon}
+        tint={TINT.green}
+        label={title}
+        value={useGameTheme(game, themes).name}
+        onClick={() => setOpen(true)}
+      />
+      <PickSheet open={open} onClose={() => setOpen(false)} title={title}>
+        <GameThemePicker game={game} themes={themes} />
+      </PickSheet>
+    </>
   );
 }

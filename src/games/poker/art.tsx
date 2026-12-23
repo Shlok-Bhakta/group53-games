@@ -1,6 +1,6 @@
 import { motion } from "motion/react";
 import type { ModeKey } from "../../../convex/modes";
-import { PlayingCard } from "@/components/ui/playing-card";
+import { PokerCard } from "./themes";
 
 const ROYAL = ["Ts", "Js", "Qs", "Ks", "As"];
 
@@ -18,7 +18,7 @@ export function PokerBanner() {
             animate={{ opacity: 1, y: Math.abs(i - 2) * 6, rotate: angle, x: (i - 2) * 36 }}
             transition={{ type: "spring", bounce: 0.3, duration: 0.5, delay: i * 0.09 }}
           >
-            <PlayingCard card={card} width={72} />
+            <PokerCard card={card} width={72} />
           </motion.span>
         );
       })}
@@ -51,7 +51,7 @@ export function PokerModeArt({ mode }: { mode: ModeKey }) {
             animate={{ opacity: 1, y: lifted ? -12 : 0, rotate: (i - mid) * spread, x: (i - mid) * (n > 3 ? 9 : 14) }}
             transition={{ type: "spring", bounce: 0.35, duration: 0.45, delay: 0.1 + i * 0.07 }}
           >
-            <PlayingCard card={card} width={34} />
+            <PokerCard card={card} width={34} />
           </motion.span>
         );
       })}

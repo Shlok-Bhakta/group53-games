@@ -3,7 +3,7 @@ import { AnimatePresence, animate, motion, useReducedMotion } from "motion/react
 import { isOut } from "../../../../convex/poker/engine";
 import { actionLabel } from "../../../../convex/poker/text";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
-import { PlayingCard, PokerChip } from "@/components/ui/playing-card";
+import { PokerChip } from "@/components/ui/playing-card";
 import { OnlineDot, useHere } from "@/presence";
 import { seatColor } from "@/games/seats";
 import type { Player } from "@/games/types";
@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import { chipCount, chips } from "../format";
 import { PACE, cardsHeld, type Show } from "../show";
 import { DECK_W, FLIGHT, Flying, Roll, SPRING, toward } from "./motion";
+import { PokerCard } from "../themes";
 
 export function Seat({
   player,
@@ -65,7 +66,7 @@ export function Seat({
                 animate={{ rotateY: 0 }}
                 transition={{ duration: 0.3 * PACE, delay: i * 0.08 * PACE }}
               >
-                <PlayingCard card={c} width={shownW} best={rung.includes(c)} />
+                <PokerCard card={c} width={shownW} best={rung.includes(c)} />
               </motion.span>
             ))}
           </span>
@@ -170,7 +171,7 @@ function Backs({ count, folded, color, width, flying }: { count: number; folded:
             style={{ left: -width / 2, top: -width * 0.75 }}
           >
             <Flying width={width} fly={flying}>
-              <PlayingCard
+              <PokerCard
                 width={width}
                 seat={color}
                 style={{ transform: `rotate(${angle}deg) translateX(${angle / 5}px)`, transformOrigin: "50% 120%" }}

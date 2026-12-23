@@ -6,7 +6,6 @@ import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { SeatDot } from "@/components/game/SeatDot";
 import { useTurnText } from "@/components/game/TurnText";
 import { Button } from "@/components/ui/button";
-import { PlayingCard } from "@/components/ui/playing-card";
 import { OnlineDot, ThinkingDots, useHere } from "@/presence";
 import { seatColor } from "@/games/seats";
 import type { Player } from "@/games/types";
@@ -16,6 +15,7 @@ import { PACE, cardsHeld, type Show } from "../show";
 import { usePhoneLandscape } from "@/components/game/landscape";
 import { Flying, Roll, SPRING } from "./motion";
 import { Bet, Dealer, Float, NameLine, statusOf } from "./Seat";
+import { PokerCard } from "../themes";
 
 export function TurnStatus({ match, show }: { match: MatchView; show: Show }) {
   const up = match.status === "active" && show.turn >= 0 ? match.players[show.turn] : undefined;
@@ -182,9 +182,9 @@ export function MyHand({
                   transition={{ type: "spring", bounce: 0.2, duration: 0.3 * PACE }}
                 >
                   {c ? (
-                    <PlayingCard card={c} width={width} best={picking ? lifted : rung.includes(c)} />
+                    <PokerCard card={c} width={width} best={picking ? lifted : rung.includes(c)} />
                   ) : (
-                    <PlayingCard width={width} seat={color} />
+                    <PokerCard width={width} seat={color} />
                   )}
                 </motion.span>
               </AnimatePresence>
