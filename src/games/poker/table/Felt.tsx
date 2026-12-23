@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { animate, motion, useReducedMotion } from "motion/react";
 import type { MatchView } from "../../../../convex/matches";
-import { PlayingCard, PokerChip } from "@/components/ui/playing-card";
+import { PokerChip } from "@/components/ui/playing-card";
 import { seatColor } from "@/games/seats";
 import { cn } from "@/lib/utils";
 import { PACE, type Show } from "../show";
 import { DECK_W, FLIGHT, SPRING, toward } from "./motion";
+import { PokerCard } from "../themes";
 
 export function Pile({ show, match }: { show: Show; match: MatchView }) {
   const bb = show.state.bb || 1;
@@ -45,7 +46,7 @@ export function Deck({ hand, shuffling }: { hand: number; shuffling: boolean }) 
     >
       {[-4, -2, 0].map((x) => (
         <span key={x} className="absolute block" style={{ left: x, top: -x / 2 }}>
-          <PlayingCard width={DECK_W} />
+          <PokerCard width={DECK_W} />
         </span>
       ))}
     </motion.span>
@@ -125,9 +126,9 @@ function BoardCard({
   return (
     <span ref={ref} className="block shrink-0">
       {card ? (
-        <PlayingCard card={card} width={width} best={best} className={cn(dim && "opacity-40", lift && "-translate-y-[5px]")} />
+        <PokerCard card={card} width={width} best={best} className={cn(dim && "opacity-40", lift && "-translate-y-[5px]")} />
       ) : (
-        <PlayingCard slot width={width} />
+        <PokerCard slot width={width} />
       )}
     </span>
   );

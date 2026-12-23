@@ -166,6 +166,11 @@
   --color-suit-hearts: #d23a3f;
   --color-suit-diamonds: #2a6cd0;
   --color-suit-clubs: #1d8648;
+  --color-uma-front: #1881ec;
+  --color-uma-pace: #31be21;
+  --color-uma-late: #f7ba00;
+  --color-uma-end: #e76d18;
+  --color-uma-arrow: #bdbabd;
   --color-tile-cream: #fbf0d6;
   --color-tile-cream-shade: #efdcb4;
   --color-tile-print: #2d2215;
@@ -1238,6 +1243,20 @@
       0 0 0 2.5px var(--primary),
       0 3px 8px rgb(0 0 0 / 0.3);
   }
+  &.playing-card-uma {
+    overflow: hidden;
+    color: color-mix(in oklch, var(--style) 64%, var(--color-print));
+    background:
+      radial-gradient(ellipse 62% 48% at 56% 44%, var(--color-paper) 30%, transparent),
+      color-mix(in oklab, var(--style) 62%, var(--color-paper));
+    &::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border: max(1px, calc(var(--w) * 0.035)) solid var(--style);
+      border-radius: inherit;
+    }
+  }
   &.playing-card-uno {
     --uno: var(--color-uno-wild);
     overflow: hidden;
@@ -1355,6 +1374,30 @@
   top: 7%;
   font-size: calc(var(--w) * 0.42);
   letter-spacing: -0.04em;
+}
+@utility playing-card-uma-rank {
+  position: absolute;
+  left: 8%;
+  top: 6%;
+  font-size: calc(var(--w) * 0.42);
+  letter-spacing: -0.04em;
+  --rim: calc(var(--w) * 0.022);
+  text-shadow:
+    var(--rim) 0 var(--color-paper),
+    calc(var(--rim) * -1) 0 var(--color-paper),
+    0 var(--rim) var(--color-paper),
+    0 calc(var(--rim) * -1) var(--color-paper),
+    var(--rim) var(--rim) var(--color-paper),
+    calc(var(--rim) * -1) calc(var(--rim) * -1) var(--color-paper),
+    var(--rim) calc(var(--rim) * -1) var(--color-paper),
+    calc(var(--rim) * -1) var(--rim) var(--color-paper);
+}
+@utility playing-card-uma-mark {
+  position: absolute;
+  left: 7%;
+  bottom: 5%;
+  width: calc(var(--w) * 0.36);
+  height: calc(var(--w) * 0.36);
 }
 @utility playing-card-pip {
   position: absolute;

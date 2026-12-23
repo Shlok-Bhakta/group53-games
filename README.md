@@ -67,3 +67,5 @@ nginx sends link unfurlers (Discordbot, Slackbot, iMessage, and similar) to `og/
 ## Credits
 
 Chess pieces by Colin M.L. Burnett, CC BY-SA 3.0, via Wikimedia Commons (see `public/pieces/LICENSE.md`). Real-time chess rules follow [rtchess.org](https://rtchess.org).
+
+The Umamusume poker cards use character art from Umamusume: Pretty Derby, © Cygames, Inc., via [GameTora](https://gametora.com/umamusume/characters) (see `src/games/poker/uma/runners/LICENSE.md`).

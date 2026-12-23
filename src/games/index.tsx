@@ -23,6 +23,7 @@ import type { ConvexReactClient } from "convex/react";
 import { PokerBanner, PokerModeArt } from "./poker/art";
 import { PokerGame } from "./poker/PokerGame";
 import { pokerRules } from "./poker/rules";
+import { POKER_THEMES } from "./poker/themes";
 import { LandlordBanner, LandlordModeArt } from "./landlord/art";
 import { landlordRules } from "./landlord/rules";
 import { landlordSummary } from "./landlord/summary";
@@ -43,6 +44,7 @@ import { scrabbleSummary } from "./scrabble/summary";
 import { pokerSummary } from "./poker/summary";
 import { golfSummary } from "./golf/summary";
 import type { GameSummary } from "./summary";
+import type { GameTheme } from "@/gameThemes";
 
 export type GameUI = {
   key: GameKey;
@@ -55,6 +57,7 @@ export type GameUI = {
   summary: GameSummary;
   fullscreen?: (match: MatchView) => boolean;
   extra?: () => ReactNode;
+  themes?: readonly [GameTheme, ...GameTheme[]];
   setup?: (p: { mode: ModeKey; settings: Settings; onChange: (next: Settings) => void; editable?: boolean }) => ReactNode;
 };
 
@@ -98,6 +101,7 @@ export const GAME_UI: Record<GameKey, GameUI> = {
     rules: pokerRules,
     Game: PokerGame,
     summary: pokerSummary,
+    themes: POKER_THEMES,
   },
   golf: {
     key: "golf",

@@ -10,6 +10,7 @@ export const SFX_PACKS = [
   { value: "bubble", label: "Bubbles", about: "Water drops and bloops" },
   { value: "soft", label: "Soft", about: "Round blips and gentle tones" },
   { value: "arcade", label: "Arcade", about: "Square-wave blips" },
+  { value: "uma", label: "Umamusume", about: "Hooves on turf, the starting gate and a bugle" },
   { value: "off", label: "Off", about: "No sound effects" },
 ] as const;
 export const MUSIC_TRACKS = [
@@ -275,7 +276,33 @@ type Voice = {
   click: (c: Ctx, o: AudioNode, at: number, pitch: number, gain: number) => void;
   note: (c: Ctx, o: AudioNode, at: number, midi: number, gain: number, dur?: number) => void;
   thump: (c: Ctx, o: AudioNode, at: number, gain: number) => void;
+  cues?: Partial<Record<SfxName, (v: Voice, c: Ctx, o: AudioNode, at: number) => void>>;
 };
+
+const STRIDE = [0, 0.09, 0.2];
+function gallop(v: Voice, c: Ctx, o: AudioNode, at: number, strides: number, gain: (stride: number) => number) {
+  for (let i = 0; i < strides; i++)
+    STRIDE.forEach((beat, k) => {
+      const hit = at + i * 0.34 + beat;
+      v.click(c, o, hit, 0.9 + k * 0.12, gain(i) * (k === 2 ? 1 : 0.7));
+      if (k === 2) v.thump(c, o, hit, gain(i) * 0.8);
+    });
+}
+function gate(v: Voice, c: Ctx, o: AudioNode, at: number, gain: number) {
+  v.thump(c, o, at, gain);
+  for (const [freq, dur] of [
+    [620, 0.22],
+    [1370, 0.16],
+    [2290, 0.1],
+  ])
+    osc(c, "triangle", freq, { at, dur, gain: gain * 0.16, out: o });
+  burst(c, "bandpass", 1900, 1.2, { at, dur: 0.09, gain: gain * 0.5, out: o });
+}
+function crowd(c: Ctx, o: AudioNode, at: number, dur: number, gain: number) {
+  burst(c, "bandpass", 950, 0.6, { at, dur, gain, attack: dur * 0.35, out: o });
+  burst(c, "bandpass", 2100, 0.9, { at: at + 0.05, dur: dur * 0.9, gain: gain * 0.5, attack: dur * 0.4, out: o });
+}
+
 const VOICES: Record<Exclude<SfxPack, "off">, Voice> = {
   wood: {
     wet: 0.12,
@@ -373,6 +400,55 @@ const VOICES: Record<Exclude<SfxPack, "off">, Voice> = {
     },
     thump: (c, o, at, gain) => burst(c, "highpass", 1500, 1, { at, dur: 0.06, gain: gain * 0.35, out: o }),
   },
+  uma: {
+    wet: 0.2,
+    click: (c, o, at, pitch, gain) => {
+      osc(c, "sine", 1050 * pitch, { at, dur: 0.05, gain: gain * 0.42, attack: 0.002, out: o }, 560 * pitch);
+      burst(c, "bandpass", 1250 * pitch, 4, { at, dur: 0.03, gain: gain * 0.6, out: o });
+    },
+    note: (c, o, at, midi, gain, dur = 0.55) => {
+      filtered(c, "sawtooth", hz(midi), hz(midi) * 3.2, { at, dur, gain: gain * 0.2, attack: 0.018, out: o }, -5);
+      filtered(c, "sawtooth", hz(midi), hz(midi) * 2.2, { at, dur: dur * 0.9, gain: gain * 0.16, attack: 0.026, out: o }, 6);
+      osc(c, "sine", hz(midi), { at, dur, gain: gain * 0.22, attack: 0.012, out: o });
+    },
+    thump: (c, o, at, gain) => {
+      osc(c, "sine", 135, { at, dur: 0.11, gain: gain * 0.55, out: o }, 58);
+      burst(c, "lowpass", 340, 0.8, { at, dur: 0.07, gain: gain * 0.5, out: o });
+    },
+    cues: {
+      shuffle: (v, c, o, at) => gallop(v, c, o, at, 2, () => 0.36),
+      sweep: (v, c, o, at) => gallop(v, c, o, at, 1, () => 0.4),
+      slam: (v, c, o, at) => gate(v, c, o, at, 0.6),
+      turn: (v, c, o, at) => {
+        v.note(c, o, at, 79, 0.42, 0.13);
+        v.note(c, o, at + 0.11, 79, 0.42, 0.13);
+        v.note(c, o, at + 0.22, 84, 0.5, 0.75);
+      },
+      win: (v, c, o, at) => {
+        [
+          [72, 0],
+          [72, 0.1],
+          [72, 0.2],
+          [76, 0.3],
+          [79, 0.45],
+          [76, 0.6],
+        ].forEach(([midi, beat]) => v.note(c, o, at + beat, midi, 0.42, 0.2));
+        [72, 79, 84].forEach((midi) => v.note(c, o, at + 0.75, midi, 0.36, 1.3));
+        crowd(c, o, at + 0.6, 1.5, 0.12);
+      },
+      lose: (v, c, o, at) => {
+        [67, 66, 65].forEach((midi, i) => v.note(c, o, at + i * 0.2, midi, 0.4, 0.24));
+        v.note(c, o, at + 0.6, 60, 0.42, 0.9);
+      },
+      preview: (v, c, o, at) => {
+        gate(v, c, o, at, 0.55);
+        gallop(v, c, o, at + 0.18, 3, (i) => 0.34 + i * 0.08);
+        v.note(c, o, at + 1.22, 79, 0.42, 0.13);
+        v.note(c, o, at + 1.33, 79, 0.42, 0.13);
+        [72, 79, 84].forEach((midi) => v.note(c, o, at + 1.44, midi, 0.32, 0.8));
+      },
+    },
+  },
 };
 
 type SfxName =
@@ -402,6 +478,8 @@ type SfxOpts = { count?: number; score?: number; live?: boolean };
 function render(c: Ctx, pack: Exclude<SfxPack, "off">, name: SfxName, opts: SfxOpts, t: number) {
   const v = VOICES[pack];
   const o = input(c, "sfx", pack, v.wet);
+  const cue = v.cues?.[name];
+  if (cue) return cue(v, c, o, t);
   const n = Math.max(1, Math.min(9, opts.count ?? 1));
   switch (name) {
     case "pick":

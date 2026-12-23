@@ -520,6 +520,63 @@ test.describe("Poker", () => {
     expect(m.state.drew.filter((d: number | null) => d !== null).sort()).toEqual([0, 2]);
   });
 
+  test("the Umamusume cards: picked in the menu, only on your phone, and they stick", async ({ phones }) => {
+    const { first, second } = await twoPlayerGame(phones, "holdem", { reducedMotion: true });
+    const { page } = first;
+    await expect(myCards(page)).toHaveCount(2);
+    const dealt = await myCards(page).evaluateAll((cards) => cards.map((c) => c.getAttribute("data-card")));
+    const portraits = (p: Page) => myCards(p).locator("img");
+    const loaded = () => portraits(page).evaluateAll((imgs) => imgs.map((img) => (img as HTMLImageElement).naturalWidth > 0));
+    await expect(portraits(page)).toHaveCount(0);
+
+    const shot = async (name: string) => {
+      if (!process.env.SCREENS) return;
+      for (const scheme of ["dark", "light"] as const) {
+        await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
+        await readyForShot(page);
+        await page.screenshot({ path: `e2e/.state/screens/${scheme}-poker-uma-${name}.png` });
+      }
+    };
+    await page.getByRole("button", { name: "Menu" }).click();
+    const theme = page.getByRole("dialog", { name: "Poker Hold'em" }).getByRole("radiogroup", { name: "Theme" });
+    await expect(theme.getByRole("radio", { name: "Classic" })).toBeChecked();
+    await theme.getByRole("radio", { name: "Umamusume" }).click();
+    await expect(theme.getByRole("radio", { name: "Umamusume" })).toBeChecked();
+    await shot("menu");
+    await page.keyboard.press("Escape");
+    await expect(theme).toHaveCount(0);
+
+    await expect(portraits(page)).toHaveCount(2);
+    await expect.poll(loaded).toEqual([true, true]);
+    expect(await myCards(page).evaluateAll((cards) => cards.map((c) => c.getAttribute("data-card")))).toEqual(dealt);
+    await expect(myCards(page).first()).toHaveAccessibleName(/ of (Front Runners|Pace Chasers|Late Surgers|End Closers), /);
+    await expect(portraits(second.page), "their cards are still theirs").toHaveCount(0);
+
+    await page.getByRole("button", { name: "Call 10" }).click();
+    await second.page.getByRole("button", { name: "Check", exact: true }).and(second.page.locator("button:not([aria-pressed])")).click();
+    await expect(boardCards(page).locator("img")).toHaveCount(3);
+    await shot("table");
+    await simulateSafeAreas(page, SAFE_LANDSCAPE);
+    await rotate(page, "landscape");
+    await ready(page);
+    await expectFitsScreen(page);
+    await shot("landscape");
+    await rotate(page, "portrait");
+
+    await page.reload();
+    await expect(portraits(page)).toHaveCount(2);
+    await page.goto("/you");
+    const row = page.getByRole("button", { name: /^Poker theme/ });
+    await expect(row).toContainText("Umamusume");
+    await row.click();
+    const sheet = page.getByRole("dialog", { name: "Poker theme" });
+    await holdsStill(page);
+    await shot("you");
+    await sheet.getByRole("radio", { name: "Classic" }).click();
+    await page.keyboard.press("Escape");
+    await expect(row).toContainText("Classic");
+  });
+
   test("landscape: the table fills the height, my cards beside it, the dock on the side", async ({ phones }) => {
     const sideways = async (page: Page) => {
       await simulateSafeAreas(page, SAFE_LANDSCAPE);

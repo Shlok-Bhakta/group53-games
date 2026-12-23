@@ -6,10 +6,10 @@ import type { HandResult } from "../../../convex/poker/engine";
 import { resultText } from "../../../convex/poker/text";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { IconButton } from "@/components/ui/button";
-import { PlayingCard } from "@/components/ui/playing-card";
 import { Sheet } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { chips } from "./format";
+import { PokerCard } from "./themes";
 
 export function LastHand({
   match,
@@ -55,7 +55,7 @@ export function LastHand({
       {result.board.length > 0 && (
         <div role="group" className="poker-felt flex justify-center gap-1.5 rounded-lg py-3" aria-label="Board">
           {result.board.map((c) => (
-            <PlayingCard key={c} card={c} width={40} />
+            <PokerCard key={c} card={c} width={40} />
           ))}
         </div>
       )}
@@ -70,7 +70,7 @@ export function LastHand({
             {r.shown && (
               <span className="flex gap-0.5">
                 {r.shown.map((c) => (
-                  <PlayingCard key={c} card={c} width={26} />
+                  <PokerCard key={c} card={c} width={26} />
                 ))}
               </span>
             )}

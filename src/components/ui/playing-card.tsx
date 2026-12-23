@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 // platform: U+FE0E asks for the text glyph, so iOS never swaps in an emoji heart.
@@ -6,8 +6,11 @@ const PIP: Record<string, string> = { s: "♠\uFE0E", h: "♥\uFE0E", d: "♦\uF
 const SUIT_NAME: Record<string, string> = { s: "spades", h: "hearts", d: "diamonds", c: "clubs" };
 const RANK_NAME: Record<string, string> = { A: "Ace", K: "King", Q: "Queen", J: "Jack", T: "10" };
 
+const rankName = (card: string) => RANK_NAME[card[0]] ?? card[0];
+const rankLabel = (card: string) => (card[0] === "T" ? "10" : card[0]);
+
 function cardName(card: string) {
-  return `${RANK_NAME[card[0]] ?? card[0]} of ${SUIT_NAME[card[1]]}`;
+  return `${rankName(card)} of ${SUIT_NAME[card[1]]}`;
 }
 
 function PlayingCard({
@@ -16,6 +19,8 @@ function PlayingCard({
   seat,
   slot,
   best,
+  label,
+  face,
   className,
   style,
 }: {
@@ -24,6 +29,8 @@ function PlayingCard({
   seat?: string;
   slot?: boolean;
   best?: boolean;
+  label?: string;
+  face?: ReactNode;
   className?: string;
   style?: CSSProperties;
 }) {
@@ -36,7 +43,9 @@ function PlayingCard({
         className={cn("playing-card", slot ? "playing-card-slot" : "playing-card-back", className)}
         style={vars}
         aria-hidden="true"
-      />
+      >
+        {face}
+      </span>
     );
   }
   return (
@@ -48,11 +57,15 @@ function PlayingCard({
       data-best={best ? "true" : undefined}
       style={vars}
       role="img"
-      aria-label={cardName(card)}
+      aria-label={label ?? cardName(card)}
     >
-      <span className="playing-card-rank">{card[0] === "T" ? "10" : card[0]}</span>
-      {width >= 34 && <span className="playing-card-pip">{PIP[card[1]]}</span>}
-      <span className="playing-card-big">{PIP[card[1]]}</span>
+      {face ?? (
+        <>
+          <span className="playing-card-rank">{rankLabel(card)}</span>
+          {width >= 34 && <span className="playing-card-pip">{PIP[card[1]]}</span>}
+          <span className="playing-card-big">{PIP[card[1]]}</span>
+        </>
+      )}
     </span>
   );
 }
@@ -68,4 +81,4 @@ function PokerChip({ width = 14, seat }: { width?: number; seat?: string }) {
   );
 }
 
-export { PlayingCard, PokerChip, cardName };
+export { PlayingCard, PokerChip, cardName, rankLabel, rankName };
