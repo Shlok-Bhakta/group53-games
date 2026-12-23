@@ -20,9 +20,9 @@ for (const scheme of ["dark", "light"] as const) {
       effect: "spurt",
       tagline: "Last spurt!",
     });
-    const chris = await createPlayer("chrisis14", { image: AVATARS.chris, frame: "gold", ears: "teio", badge: "🏇" });
-    await createPlayer("Boiler", { image: AVATARS.boiler, ears: "rice", effect: "spurt" });
-    await createPlayer("Wes", { frame: "horseshoe", ears: "urara", badge: "🌸" });
+    const chris = await createPlayer("chrisis14", { image: AVATARS.chris, frame: "gold", ears: "fox", badge: "🏇" });
+    await createPlayer("Boiler", { image: AVATARS.boiler, ears: "bunny", effect: "spurt" });
+    await createPlayer("Wes", { frame: "horseshoe", ears: "gopher", badge: "🌸" });
     const chrisPage = await phones.open({ player: chris });
     await chrisPage.goto("/crew");
     const page = await phones.open({ player: me, push: "on" });
@@ -36,6 +36,11 @@ for (const scheme of ["dark", "light"] as const) {
       await page.goto(`/${path}`);
       await shot(path.replaceAll("/", "-") || "home");
     }
+    await page.goto(`/stonks/u/${me.userId}`);
+    await shot("stonks-player");
+    await page.goto("/crew");
+    await page.getByRole("listitem").filter({ hasText: "chrisis14" }).getByRole("button").click();
+    await shot("crew-sheet");
     await page.goto("/you");
     await shot("you", true);
     await page.getByRole("button", { name: /Theme/ }).click();
@@ -47,7 +52,7 @@ for (const scheme of ["dark", "light"] as const) {
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Edit card" }).click();
     await shot("editor");
-    await page.getByRole("dialog").getByRole("button", { name: "Kitasan Black" }).scrollIntoViewIfNeeded();
+    await page.getByRole("dialog").getByRole("button", { name: "Gopher" }).scrollIntoViewIfNeeded();
     await shot("editor-ears");
   });
 

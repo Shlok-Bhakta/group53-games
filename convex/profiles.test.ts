@@ -44,6 +44,17 @@ describe("profiles", () => {
     expect(await as.query(api.profiles.mine, {})).toMatchObject({ frame: "gold", ears: "goldship" });
   });
 
+  test("ears that were retired become Gold Ship's, saved or sent by a phone on the last build", async () => {
+    const t = setup();
+    const { as, userId } = await signedIn(t);
+    await t.run((ctx) => ctx.db.insert("profiles", { userId, ...DEFAULT_PROFILE, ears: "spe" }));
+    expect((await as.query(api.profiles.mine, {}))?.ears).toBe("goldship");
+    await as.mutation(api.profiles.update, { ears: "cat" });
+    expect((await as.query(api.profiles.mine, {}))?.ears).toBe("cat");
+    await as.mutation(api.profiles.update, { ears: "kitasan" });
+    expect((await as.query(api.profiles.mine, {}))?.ears).toBe("goldship");
+  });
+
   test("taglines are single-line, trimmed, and capped", async () => {
     const t = setup();
     const { as } = await signedIn(t);

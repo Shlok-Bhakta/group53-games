@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { DrawerDescription } from "@/components/ui/drawer";
 import { Sheet } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
 import { lastSeenText, usePresence } from "@/presence";
 
 type Rated = { mode: string; userId: Id<"users">; rating: number; games: number; wins: number; losses: number; draws: number };
@@ -49,7 +50,7 @@ export function Crew() {
             ))}
           </div>
         ) : (
-          <ul className="grid grid-cols-2 gap-3">
+          <ul className={cn("grid grid-cols-2 gap-x-3", sorted.some((p) => p.ears !== "none") ? "gap-y-7" : "gap-y-3")}>
             {sorted.map((p) => (
               <motion.li key={p._id} layout transition={{ type: "spring", bounce: 0, duration: 0.4 }}>
                 <Button variant="bare" size="card" onClick={() => show(p._id)}>

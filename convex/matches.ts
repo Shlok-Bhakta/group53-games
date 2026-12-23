@@ -26,6 +26,7 @@ import {
 import { isTestUser, notify, notifyLobby, notifyMatch } from "./notify";
 import { placesOf, recordResult } from "./ratings";
 import { hooksFor } from "./games";
+import { earsOf } from "./ears";
 import { DEFAULT_PROFILE } from "./profileOptions";
 import { awaits, isPlayer, loadMatch, opponentsOf, requireUser } from "./lib/seats";
 import { displayName, namesOf } from "./lib/people";
@@ -83,7 +84,7 @@ async function withPeople(ctx: QueryCtx, match: Doc<"matches">) {
         frameColor: profile?.frameColor ?? DEFAULT_PROFILE.frameColor,
         glow: profile?.glow ?? DEFAULT_PROFILE.glow,
         badge: profile?.badge ?? DEFAULT_PROFILE.badge,
-        ears: profile?.ears ?? DEFAULT_PROFILE.ears,
+        ears: earsOf(profile?.ears),
       };
     }),
   );

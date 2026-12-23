@@ -22,7 +22,7 @@ const a = await player(
   { frame: "horseshoe", ears: "goldship", badge: "🥕" },
 );
 const c = await player("chrisis14", "https://cdn.discordapp.com/avatars/492431153375084547/f69aa29f75cacbf294c0d465c351d701.png?size=256", {
-  ears: "kitasan",
+  ears: "fox",
 });
 const id = await a.client.mutation(anyApi.matches.queue, { mode: "chess:classic" });
 await c.client.mutation(anyApi.matches.queue, { mode: "chess:classic" });
@@ -39,7 +39,7 @@ for (const [p, from, to] of [
   await p.client.mutation(anyApi.chess.move, { id, from, to });
 }
 
-const s4 = await player("samwise", undefined, { frame: "gold", ears: "urara" });
+const s4 = await player("samwise", undefined, { frame: "gold", ears: "gopher" });
 const a4 = await player("alex_dev");
 const four = [a, c, s4, a4];
 const fid = await admin.action(anyApi.testing.startFour, { mode: "chess:four", players: four.map((p) => p.userId) });

@@ -13,11 +13,18 @@ type Props = {
 
 export function PlayerCard({ player, online, size = "grid", className }: Props) {
   const hero = size === "hero";
-  const eared = player.ears !== "none";
   return (
-    <div className={cn("relative", hero ? "aspect-[5/6]" : "aspect-[3/4]", className)}>
+    <div className={cn("relative isolate", hero ? "aspect-[5/6]" : "aspect-[3/4]", hero && player.ears !== "none" && "mt-7", className)}>
+      <span
+        className={cn(
+          "pointer-events-none absolute left-1/2 top-0 aspect-square -translate-x-1/2 -translate-y-[4%]",
+          hero ? "w-[min(44%,10rem)]" : "w-[min(60%,6.5rem)]",
+        )}
+      >
+        <Ears kind={player.ears} drooped={online === false} lively apart={0.18} />
+      </span>
       <div
-        className={cn("frame pcard absolute inset-0", eared && (hero ? "top-[10%]" : "top-[9%]"))}
+        className="frame pcard absolute inset-0"
         data-player-card
         data-frame={player.frame}
         data-glow={player.glow}
@@ -59,11 +66,6 @@ export function PlayerCard({ player, online, size = "grid", className }: Props) 
           </div>
         </div>
       </div>
-      {eared && (
-        <span className="pointer-events-none absolute inset-x-[18%] top-[8%] aspect-square">
-          <Ears runner={player.ears} drooped={online === false} lively />
-        </span>
-      )}
     </div>
   );
 }

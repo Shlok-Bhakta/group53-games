@@ -5,6 +5,7 @@ import { internalMutation, query, type MutationCtx, type QueryCtx } from "./_gen
 import { mutation } from "./lib/refusals";
 import type { Doc, Id } from "./_generated/dataModel";
 import { notify } from "./notify";
+import { earsOf } from "./ears";
 import { card } from "./profiles";
 import {
   buyingPower,
@@ -901,7 +902,7 @@ async function standings(ctx: QueryCtx) {
         frameColor: f?.frameColor,
         glow: f?.glow,
         badge: f?.badge,
-        ears: f?.ears,
+        ears: earsOf(f?.ears),
         worth,
         gain: worth - START_CASH,
         positions: book.positions.length,

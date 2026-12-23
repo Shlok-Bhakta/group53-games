@@ -4,7 +4,7 @@ import { motion } from "motion/react";
 import { EyedropperIcon } from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
 import type { PlayerCard as Card } from "../../convex/profiles";
-import { RUNNERS } from "../../convex/ears";
+import { EAR_PAIRS } from "../../convex/ears";
 import {
   BADGES,
   CUSTOM_COLOR_FRAMES,
@@ -62,7 +62,7 @@ export function CardEditor({ open, onOpenChange, player }: { open: boolean; onOp
       className="max-h-[94dvh]"
       bodyClassName="block pt-4 pb-[calc(var(--safe-bottom)+24px)]"
       pinned={
-        <div className="z-10 flex justify-center border-b border-border/60 bg-popover px-4 pb-4 pt-2 shadow-[0_10px_20px_-16px_color-mix(in_srgb,var(--shade)_50%,transparent)]">
+        <div className="z-10 flex justify-center border-b border-border/60 bg-popover px-4 pb-4 pt-7 shadow-[0_10px_20px_-16px_color-mix(in_srgb,var(--shade)_50%,transparent)]">
           <div className="w-[min(36vw,148px)]">
             <PlayerCard player={player} />
           </div>
@@ -130,7 +130,7 @@ export function CardEditor({ open, onOpenChange, player }: { open: boolean; onOp
         <Section bare title="Ears">
           <div className="grid grid-cols-4 gap-2.5">
             {EARS.map((ears) => {
-              const { name, label } = ears === "none" ? NO_EARS : RUNNERS[ears];
+              const { name, label } = ears === "none" ? NO_EARS : EAR_PAIRS[ears];
               return (
                 <Choice
                   key={ears}
