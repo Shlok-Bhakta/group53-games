@@ -3,7 +3,7 @@ import { internalQuery, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { gameOf, isMode, reasonOf, type GameKey } from "./modes";
 import { person } from "./lib/people";
-import { earLayers } from "./ears";
+import { earLayers, earsOf } from "./ears";
 import { DEFAULT_PROFILE } from "./profileOptions";
 import { chessPreview } from "./chess/preview";
 import { scrabblePreview } from "./scrabble/preview";
@@ -30,7 +30,7 @@ export const crew = internalQuery({
           frame: p?.frame ?? DEFAULT_PROFILE.frame,
           frameColor: p?.frameColor ?? DEFAULT_PROFILE.frameColor,
           badge: p?.badge ?? DEFAULT_PROFILE.badge,
-          ears: earLayers(p?.ears).map(({ svg, box }) => ({ svg, box })),
+          ears: earLayers(earsOf(p?.ears)).map(({ svg, box }) => ({ svg, box })),
         };
       });
   },

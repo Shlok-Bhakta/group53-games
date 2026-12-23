@@ -4,6 +4,7 @@ import { v } from "convex/values";
 import { query } from "./_generated/server";
 import { mutation } from "./lib/refusals";
 import type { Doc } from "./_generated/dataModel";
+import { earsOf } from "./ears";
 import { BADGES, DEFAULT_PROFILE, EARS, EFFECTS, FRAMES, TAGLINE_MAX, isHexColor } from "./profileOptions";
 
 export function card(user: Doc<"users">, profile: Doc<"profiles"> | null) {
@@ -18,7 +19,7 @@ export function card(user: Doc<"users">, profile: Doc<"profiles"> | null) {
     glow: profile?.glow ?? DEFAULT_PROFILE.glow,
     effect: profile?.effect ?? DEFAULT_PROFILE.effect,
     badge: profile?.badge ?? DEFAULT_PROFILE.badge,
-    ears: profile?.ears ?? DEFAULT_PROFILE.ears,
+    ears: earsOf(profile?.ears),
     tagline: profile?.tagline ?? DEFAULT_PROFILE.tagline,
   };
 }
@@ -70,6 +71,7 @@ export const update = mutation({
     oneOf(FRAMES, changes.frame, "frame");
     oneOf(EFFECTS, changes.effect, "effect");
     oneOf(BADGES, changes.badge, "badge");
+    if (changes.ears !== undefined) changes.ears = earsOf(changes.ears);
     oneOf(EARS, changes.ears, "ears");
     if (changes.frameColor !== undefined && !isHexColor(changes.frameColor)) throw new Error("Frame color must be a hex color.");
     if (changes.tagline !== undefined) changes.tagline = changes.tagline.replace(/\s+/g, " ").trim().slice(0, TAGLINE_MAX);

@@ -1685,6 +1685,7 @@
 
 @utility pa {
   position: relative;
+  isolation: isolate;
   display: inline-block;
   vertical-align: top;
   width: var(--s, 48px);
@@ -1821,6 +1822,7 @@
 @utility ear {
   --flick: 13deg;
   position: absolute;
+  z-index: -1;
   display: block;
   pointer-events: none;
   transition: transform 500ms var(--ease-out-strong);
@@ -1833,7 +1835,7 @@
     --flick: -13deg;
   }
   &[data-drooped="true"] {
-    transform: rotate(calc(var(--flick) * 3.6));
+    transform: rotate(calc(var(--flick) * 2.6));
   }
   &[data-lively="true"] {
     animation: var(--animate-ear-flick);

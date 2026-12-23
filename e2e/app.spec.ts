@@ -628,20 +628,53 @@ test.describe("signed in", () => {
 
   test("ears go on the card and the avatars, and droop on someone who's offline", async ({ phones }) => {
     const me = await createPlayer("Shlok");
-    await createPlayer("Chris", { ears: "teio", tagline: "Never lost a duel" });
+    await createPlayer("Chris", { ears: "bunny", tagline: "Never lost a duel" });
     const page = await phones.open({ player: me });
     await page.goto("/you");
     await page.getByRole("button", { name: "Edit card" }).click();
     const sheet = page.getByRole("dialog");
-    await sheet.getByRole("button", { name: "Special Week" }).click();
-    await expect(sheet.getByRole("button", { name: "Special Week" })).toHaveAttribute("aria-pressed", "true");
+    await sheet.getByRole("button", { name: "Gopher" }).click();
+    await expect(sheet.getByRole("button", { name: "Gopher" })).toHaveAttribute("aria-pressed", "true");
     await expect
       .poll(async () => (await admin().query(anyApi.testing.profileOf, { userId: me.userId }))?.ears, { message: "saved on the server" })
-      .toBe("spe");
+      .toBe("gopher");
     await page.goto("/crew");
     const card = (name: string | RegExp) => page.getByRole("listitem").filter({ hasText: name });
     await expect(card("Shlok").locator("[data-ear][data-drooped=false]")).toHaveCount(2);
     await expect(card(/Never lost a duel/).locator("[data-ear][data-drooped=true]")).toHaveCount(2);
+  });
+
+  test("a card with ears is the same size as the rest, in line with them, and its ears stay clear of the row above", async ({ phones }) => {
+    const me = await createPlayer("Shlok");
+    await createPlayer("Chris", { ears: "goldship" });
+    await createPlayer("Boiler");
+    await createPlayer("Wes", { ears: "goldship", tagline: "Never lost a duel" });
+    await createPlayer("Kai", { ears: "fox" });
+    const page = await phones.open({ player: me, reducedMotion: true });
+    await page.goto("/crew");
+    const list = page.getByRole("region", { name: "Cards" }).getByRole("listitem");
+    await expect(list.locator("[data-ear]").first()).toBeVisible();
+    await holdsStill(page);
+    const cards = await list.evaluateAll((items) =>
+      items.map((li) => {
+        const { x, y, width, height, bottom } = li.querySelector("[data-player-card]")!.getBoundingClientRect();
+        const ears = [...li.querySelectorAll<SVGPathElement>("[data-ear] path:first-of-type")].map((ear) => {
+          const screen = ear.getScreenCTM()!;
+          const length = ear.getTotalLength();
+          return Math.min(...Array.from({ length: 60 }, (_, k) => ear.getPointAtLength((length * k) / 60).matrixTransform(screen).y));
+        });
+        return { x, y, width, height, bottom, ears: ears.length ? Math.min(...ears) : null };
+      }),
+    );
+    expect(cards.filter((c) => c.ears !== null).length, "the ears are there").toBeGreaterThanOrEqual(3);
+    for (const [i, c] of cards.entries()) {
+      expect(c.height, `card ${i} is as tall as the first`).toBeCloseTo(cards[0].height, 0);
+      expect(c.width, `card ${i} is as wide as the first`).toBeCloseTo(cards[0].width, 0);
+      if (i % 2) expect(c.y, `card ${i} lines up with the one beside it`).toBeCloseTo(cards[i - 1].y, 0);
+      const title = (await page.getByRole("heading", { name: "Crew", level: 1 }).boundingBox())!;
+      const above = i < 2 ? title.y + title.height : cards[i - 2].bottom;
+      if (c.ears !== null) expect(c.ears, `card ${i}'s ears stay clear of what's above`).toBeGreaterThanOrEqual(above);
+    }
   });
 
   test("custom frame colors show the color picker", async ({ phones }) => {

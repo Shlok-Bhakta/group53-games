@@ -1,4 +1,4 @@
-import { RUNNER_IDS } from "./ears";
+import { EAR_IDS } from "./ears";
 import { FRAME_COLOR } from "./palette";
 
 export { FRAME_COLORS } from "./palette";
@@ -38,7 +38,7 @@ export const BADGES = [
   "🌸",
   "🎤",
 ] as const;
-export const EARS = ["none", ...RUNNER_IDS] as const;
+export const EARS = ["none", ...EAR_IDS] as const;
 export const TAGLINE_MAX = 40;
 
 export type Frame = (typeof FRAMES)[number];

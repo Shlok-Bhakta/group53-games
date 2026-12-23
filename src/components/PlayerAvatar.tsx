@@ -41,6 +41,7 @@ export function PlayerAvatar({
       data-seat={seat ? "" : undefined}
       style={{ "--s": `${size}px`, "--frame-color": frameColor, "--seat": seat } as CSSProperties}
     >
+      <Ears kind={ears} drooped={online === false} />
       <span className="frame block" data-frame={frame} data-glow={glow}>
         <Avatar className="pa-face">
           {image && <AvatarImage src={image} alt="" referrerPolicy="no-referrer" draggable={false} />}
@@ -49,7 +50,6 @@ export function PlayerAvatar({
           </AvatarFallback>
         </Avatar>
       </span>
-      <Ears runner={ears} drooped={online === false} />
       {badge ? (
         <span className="pa-badge" aria-hidden="true">
           {badge}
