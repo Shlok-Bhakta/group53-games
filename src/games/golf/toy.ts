@@ -22,7 +22,38 @@ import {
 } from "../../../convex/golf/engine";
 import type { Missile, Storm } from "../../../convex/golf/world";
 import { drifter, gustAt, WISPS, wispGap, wisps, type Wisp } from "./wind";
-import { DESERT_PALETTE, FX, ICE_PALETTE, PALETTE, VOID_FALLBACK, type CoursePalette } from "./palette";
+import {
+  ARCADE_PALETTE,
+  CITY_PALETTE,
+  DESERT_PALETTE,
+  FOREST_PALETTE,
+  FX,
+  ICE_PALETTE,
+  ORBIT_PALETTE,
+  PALETTE,
+  SERVER_PALETTE,
+  SWAMP_PALETTE,
+  VOID_FALLBACK,
+  VOLCANO_PALETTE,
+  type CoursePalette,
+} from "./palette";
+import { drawDarkStone, drawFog, drawFoot, drawKegs, drawLights, drawOneWay, drawSlime, drawStump, drawTrails, drawWreck } from "./liveart";
+import {
+  drawBackdrop,
+  drawCannons,
+  drawCanopy,
+  drawHedge,
+  drawItemMark,
+  drawMill,
+  drawPlanets,
+  drawPlatforms,
+  drawSigns,
+  drawTexture,
+  drawTides,
+  drawTraffic,
+  drawTree,
+  drawWildZone,
+} from "./wildart";
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -36,7 +67,18 @@ const strideFor = (gap: number, px: number) => {
   return k;
 };
 type View = { x0: number; y0: number; x1: number; y1: number };
-const paletteOf = (theme: Theme) => (theme === "ice" ? ICE_PALETTE : theme === "desert" ? DESERT_PALETTE : PALETTE);
+const PALETTES: Partial<Record<Theme, CoursePalette>> = {
+  ice: ICE_PALETTE,
+  desert: DESERT_PALETTE,
+  forest: FOREST_PALETTE,
+  volcano: VOLCANO_PALETTE,
+  swamp: SWAMP_PALETTE,
+  city: CITY_PALETTE,
+  orbit: ORBIT_PALETTE,
+  arcade: ARCADE_PALETTE,
+  server: SERVER_PALETTE,
+};
+const paletteOf = (theme: Theme) => PALETTES[theme] ?? PALETTE;
 const paint = (at: Vec) => {
   C = AREAS.find((a) => inPoly(at, a.poly))?.c ?? HOME;
 };
@@ -129,31 +171,36 @@ export function drawBoard(ctx: Ctx, boards: Vec[][], cup: Vec | Vec[] | null, vi
     ctx.fill("evenodd");
     return;
   }
-  for (const b of boards) {
-    path(ctx, b);
-    ctx.fillStyle = C.grass;
-    ctx.fill();
-    ctx.save();
-    ctx.clip();
-    ctx.fillStyle = C.mow;
-    const band = 2.4;
-    const { x0, y0, x1, y1 } = view;
+  const outline = () => {
     ctx.beginPath();
-    for (let k = Math.floor((x0 + y0) / (band * 2)) * band * 2; k < x1 + y1 + band * 2; k += band * 2) {
-      ctx.moveTo(k - y1, y1);
-      ctx.lineTo(k + band - y1, y1);
-      ctx.lineTo(k + band - y0, y0);
-      ctx.lineTo(k - y0, y0);
+    for (const b of boards) {
+      b.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
       ctx.closePath();
     }
-    ctx.fill();
-    for (const k of cups) {
-      circ(ctx, k.x, k.y, 3.2);
-      ctx.fillStyle = C.putting;
-      ctx.fill();
-    }
-    ctx.restore();
+  };
+  outline();
+  ctx.fillStyle = C.grass;
+  ctx.fill("evenodd");
+  ctx.save();
+  ctx.clip("evenodd");
+  ctx.fillStyle = C.mow;
+  const band = 2.4;
+  const { x0, y0, x1, y1 } = view;
+  ctx.beginPath();
+  for (let k = Math.floor((x0 + y0) / (band * 2)) * band * 2; k < x1 + y1 + band * 2; k += band * 2) {
+    ctx.moveTo(k - y1, y1);
+    ctx.lineTo(k + band - y1, y1);
+    ctx.lineTo(k + band - y0, y0);
+    ctx.lineTo(k - y0, y0);
+    ctx.closePath();
   }
+  ctx.fill();
+  for (const k of cups) {
+    circ(ctx, k.x, k.y, 3.2);
+    ctx.fillStyle = C.putting;
+    ctx.fill();
+  }
+  ctx.restore();
 }
 
 const POND_BANDS = [
@@ -685,6 +732,7 @@ function drawStatus(ctx: Ctx, b: Sim, at: Vec, t: number) {
     ctx.stroke();
     ctx.setLineDash([]);
   }
+  if (b.slimed) drawSlime(ctx, at, r, t);
   if (now < b.stunUntil) {
     ctx.fillStyle = C.stun;
     for (let k = 0; k < 3; k++) {
@@ -1358,6 +1406,7 @@ function drawScene(ctx: Ctx, f: Frame) {
 
   const intro = ease((t - J.start) / 0.4);
   ctx.globalAlpha = intro;
+  if (c.wild && c.off !== "water") drawBackdrop(ctx, c, t, view);
   if (c.off === "water") {
     drawSea(
       ctx,
@@ -1366,7 +1415,7 @@ function drawScene(ctx: Ctx, f: Frame) {
       view,
     );
     ctx.globalAlpha = intro;
-  } else if (!c.open) {
+  } else if (!c.open && !c.wild) {
     ctx.save();
     ctx.translate(BOARD_SHADOW.x, BOARD_SHADOW.y);
     ctx.beginPath();
@@ -1386,7 +1435,9 @@ function drawScene(ctx: Ctx, f: Frame) {
     view,
     rough,
   );
+  if (c.wild) drawTexture(ctx, c, t, view);
   drawAreas(ctx, c, view, cam.s * dpr);
+  if (c.wild) for (const a of c.areas ?? []) drawTexture(ctx, { ...c, theme: a.theme, greens: [{ poly: a.poly }] }, t, view);
   if (!c.open) {
     ctx.save();
     ctx.beginPath();
@@ -1398,6 +1449,7 @@ function drawScene(ctx: Ctx, f: Frame) {
   }
   for (const z of c.zones) {
     paint(z.poly[0]);
+    if (c.wild && drawWildZone(ctx, c, z, t)) continue;
     if (rough && (z.kind === "green" || z.kind === "packed" || z.kind === "fringe")) {
       ctx.save();
       drawBoard(
@@ -1422,7 +1474,19 @@ function drawScene(ctx: Ctx, f: Frame) {
   C = HOME;
   if (!c.open) ctx.restore();
   ctx.globalAlpha = intro;
+  if (c.wild) {
+    drawDarkStone(ctx, c, sim.live, sim.t, t);
+    drawTides(ctx, c, sim.t, t);
+    drawTrails(ctx, sim.live, t);
+    drawPlatforms(ctx, c, sim.t, t);
+    drawCannons(ctx, c.wild, t);
+    drawSigns(ctx, c.wild);
+  }
   for (const p of c.portals) {
+    if (p.oneWay) {
+      drawOneWay(ctx, p.a, p.b, p.hue ?? 0, t);
+      continue;
+    }
     drawPortal(ctx, p.a, t);
     drawPortal(ctx, p.b, t);
   }
@@ -1470,21 +1534,27 @@ function drawScene(ctx: Ctx, f: Frame) {
   for (const g of c.greens) if (g.rim !== false) drawRail(ctx, g.poly, true, 0.6);
   for (const w of c.walls) {
     paint(w.pts[0]);
-    drawRail(ctx, w.pts, !!w.closed, Math.max(0.5, w.w));
+    if (w.style === "hedge" && c.wild) drawHedge(ctx, w, C.bush, C.bushLight);
+    else drawRail(ctx, w.pts, !!w.closed, Math.max(0.5, w.w));
   }
   C = HOME;
   const timedDoor = c.movers.some((m) => m.kind === "door");
   for (const [a, b] of c.gates ?? []) drawGate(ctx, a, b, timedDoor ? 1 : (t - J.start - GATE.waits) / GATE.opens);
-  for (const pr of c.props)
-    if (pr.solid) {
-      paint(pr.at);
-      drawProp(ctx, pr);
-    }
-  for (const m of c.movers) {
+  if (c.wild) drawPlanets(ctx, c.wild, t);
+  c.props.forEach((pr, i) => {
+    if (sim.live?.felled[i]) return drawStump(ctx, pr.at, pr.r);
+    if (!pr.solid || (c.wild && (pr.kind === "asteroid" || pr.kind === "pine"))) return;
+    paint(pr.at);
+    drawProp(ctx, pr);
+  });
+  c.movers.forEach((m, i) => {
+    if (sim.live?.broken[i]) return drawWreck(ctx, moverAt(m), i + 3, 1.4);
+    if (c.wild && m.kind === "windmill") return;
     paint(moverAt(m));
     drawMover(ctx, m, sim.t);
-  }
+  });
   C = HOME;
+  if (c.wild) drawKegs(ctx, c, sim.live, sim.t, t);
   for (const z of c.zones) if (z.kind === "wind") drawWind(ctx, z.poly, z.dir, z.strength, t, sim.t);
   const wind = activeWind(sim, c);
   if (wind) {
@@ -1573,6 +1643,13 @@ function drawScene(ctx: Ctx, f: Frame) {
     ctx.fill();
     paint(b.at);
     drawBumper(ctx, b.at, b.r * g, Math.min(1, (t - (f.hits.get(i) ?? -9)) / 0.45));
+    const owner = sim.live?.own[i];
+    if (owner) {
+      circ(ctx, b.at.x, b.at.y, b.r * g + 0.16);
+      ctx.strokeStyle = (owner === sim.id ? f.myColor : f.others?.find((o) => o.sim.id === owner)?.color) ?? C.bumperRing;
+      ctx.lineWidth = 0.2;
+      ctx.stroke();
+    }
     C = HOME;
   });
   c.boxes.forEach((b, i) => {
@@ -1586,7 +1663,9 @@ function drawScene(ctx: Ctx, f: Frame) {
     ctx.beginPath();
     ctx.roundRect(SHADOW.x - 0.575, SHADOW.y - 0.575, 1.15, 1.15, 0.18);
     ctx.fill();
-    drawBox(ctx, v0, t, i);
+    const holds = c.wild?.stock?.[i];
+    drawBox(ctx, v0, t, i, !holds);
+    if (holds) drawItemMark(ctx, holds, 0, 0, 0.8, C.box);
     ctx.restore();
   });
 
@@ -1623,6 +1702,24 @@ function drawScene(ctx: Ctx, f: Frame) {
     } else drawFlag(ctx, cup, t, fa * intro, out);
   });
 
+  if (c.wild) {
+    drawTraffic(ctx, c, sim.t, t, sim.live);
+    if (c.wild.light) drawLights(ctx, c, sim.live, sim.t);
+    const eye = { x: (view.x0 + view.x1) / 2, y: (view.y0 + view.y1) / 2 };
+    drawFoot(ctx, sim.live, c.wild, sim.t, t);
+    c.props.forEach((pr, i) => {
+      if (pr.kind !== "pine" || sim.live?.felled[i]) return;
+      const near = Math.hypot(pr.at.x - bx, pr.at.y - by) < pr.r + 1.6;
+      drawTree(ctx, pr.at, pr.r * 1.25, pr.h, pr.seed ?? 1, eye, C.bush, C.bushLight, near ? 0.5 : 1);
+    });
+    drawCanopy(ctx, c, view, eye);
+    c.movers.forEach((m, i) => {
+      if (sim.live?.broken[i]) return;
+      const pose = poseOf(m, sim.t);
+      if (m.kind === "windmill" && pose.kind === "windmill") drawMill(ctx, m, pose.angle, { x: bx, y: by });
+    });
+    drawFog(ctx, c, sim.live, t, view);
+  }
   for (const m of f.air?.missiles ?? []) drawMissile(ctx, m);
   drawFx(ctx, f.fx, t, false);
   for (const st of f.air?.storms ?? []) drawStorm(ctx, st, sim.t, t);

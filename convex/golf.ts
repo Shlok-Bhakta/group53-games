@@ -308,6 +308,7 @@ export const act = mutation({
       v.literal("brake"),
       v.literal("reset"),
       v.literal("end"),
+      v.literal("drop"),
     ),
     clientTick: v.number(),
     seq: v.number(),
