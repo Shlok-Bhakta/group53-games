@@ -3,7 +3,6 @@ import { dcos, dsin, DTWO_PI, hyp } from "./dmath";
 
 export type Platform =
   | { kind: "ferry"; a: Vec; b: Vec; dir: Vec; hl: number; hw: number; period: number; wait: number; phase?: number }
-  | { kind: "raft"; a: Vec; b: Vec; dir: Vec; hl: number; hw: number; speed: number; n: number; phase?: number }
   | { kind: "disc"; at: Vec; r: number; omega: number }
   | { kind: "sheep"; a: Vec; b: Vec; r: number; period: number; wait: number; phase?: number };
 export type LegKind = "roll" | "ride" | "cannon" | "portal";
@@ -71,7 +70,7 @@ export const KEG = { whole: -1, gone: -2, fuse: 1, r: 0.55, blast: 3, hit: 6 };
 export const LIGHT = { amber: 2.5, crawl: 0.3 };
 export const SURGE = { glow: 1.5, up: 5, most: 5 };
 export const FOOT = { pace: 6, reach: 1.4, hears: 0.35, far: 12 };
-export type Ride = { i: number; j: number; x: number; y: number; until?: number };
+export type Ride = { i: number; x: number; y: number };
 
 const frac = (u: number) => u - Math.floor(u);
 
@@ -99,15 +98,10 @@ export const footWalks = (live: Live, t: number) =>
   !!live.foot && (t - live.foot.from) * FOOT.pace < hyp(live.foot.b.x - live.foot.a.x, live.foot.b.y - live.foot.a.y);
 
 type Deck = { at: Vec; vel: Vec };
-export function deckOf(p: Platform, j: number, t: number): Deck {
+export function deckOf(p: Platform, t: number): Deck {
   if (p.kind === "disc") return { at: p.at, vel: { x: 0, y: 0 } };
   const dx = p.b.x - p.a.x,
     dy = p.b.y - p.a.y;
-  if (p.kind === "raft") {
-    const L = hyp(dx, dy) || 1;
-    const u = frac((t * p.speed) / L + (p.phase ?? 0) + j / p.n);
-    return { at: { x: p.a.x + dx * u, y: p.a.y + dy * u }, vel: { x: (dx / L) * p.speed, y: (dy / L) * p.speed } };
-  }
   const f = frac(t / p.period + (p.phase ?? 0));
   const back = f >= 0.5;
   const h = back ? f - 0.5 : f;
@@ -119,8 +113,6 @@ export function deckOf(p: Platform, j: number, t: number): Deck {
   return { at: { x: p.a.x + dx * at, y: p.a.y + dy * at }, vel: { x: dx * speed, y: dy * speed } };
 }
 
-export const copies = (p: Platform) => (p.kind === "raft" ? p.n : 1);
-
 export function deckUnder(w: Wild, q: Vec, t: number): (Ride & { vel: Vec }) | null {
   for (let i = 0; i < w.platforms.length; i++) {
     const p = w.platforms[i];
@@ -131,18 +123,13 @@ export function deckUnder(w: Wild, q: Vec, t: number): (Ride & { vel: Vec }) | n
       if (hyp(dx, dy) > p.r) continue;
       const cs = dcos(p.omega * t),
         sn = dsin(p.omega * t);
-      return { i, j: 0, x: dx * cs + dy * sn, y: dy * cs - dx * sn, vel: { x: -p.omega * dy, y: p.omega * dx } };
+      return { i, x: dx * cs + dy * sn, y: dy * cs - dx * sn, vel: { x: -p.omega * dy, y: p.omega * dx } };
     }
-    for (let j = 0; j < copies(p); j++) {
-      const d = deckOf(p, j, t);
-      const dx = q.x - d.at.x,
-        dy = q.y - d.at.y;
-      if (Math.abs(dx * p.dir.x + dy * p.dir.y) > p.hl || Math.abs(dy * p.dir.x - dx * p.dir.y) > p.hw) continue;
-      if (p.kind === "ferry") return { i, j, x: dx, y: dy, vel: d.vel };
-      const L = hyp(p.b.x - p.a.x, p.b.y - p.a.y) || 1;
-      const u = frac((t * p.speed) / L + (p.phase ?? 0) + j / p.n);
-      return { i, j, x: dx, y: dy, vel: d.vel, until: t + ((1 - u) * L) / p.speed };
-    }
+    const d = deckOf(p, t);
+    const dx = q.x - d.at.x,
+      dy = q.y - d.at.y;
+    if (Math.abs(dx * p.dir.x + dy * p.dir.y) > p.hl || Math.abs(dy * p.dir.x - dx * p.dir.y) > p.hw) continue;
+    return { i, x: dx, y: dy, vel: d.vel };
   }
   return null;
 }
@@ -154,7 +141,7 @@ export function carried(w: Wild, ride: Ride, t: number): Vec {
       sn = dsin(p.omega * t);
     return { x: p.at.x + ride.x * cs - ride.y * sn, y: p.at.y + ride.x * sn + ride.y * cs };
   }
-  const { at } = deckOf(p, ride.j, t);
+  const { at } = deckOf(p, t);
   return { x: at.x + ride.x, y: at.y + ride.y };
 }
 

@@ -19,7 +19,7 @@ export type Wildest = {
 };
 const MOST_OUT = 0.45;
 
-function fromCheckpoints(c: Course, legs: Leg[]): { why: string } | { worstLoss: number } {
+export function fromCheckpoints(c: Course, legs: Leg[]): { why: string } | { worstLoss: number } {
   const w = compile(c);
   const strokes = (a: number, b: number) => legs.slice(a, b).filter((g) => g.kind === "roll").length;
   let last = 0,

@@ -32,7 +32,7 @@ import { SEAT_COLORS } from "@/games/seats";
 import * as sound from "./audio";
 import { FX, LAST_BALL_COLOR, PALETTE, RARITY_COLORS, TOYS } from "./palette";
 import { itemOf } from "./items";
-import { allCups, drawFrame, refreshTheme, type Camera, type Fx, type Juice, type Other } from "./toy";
+import { allCups, drawFrame, forgetSheets, refreshTheme, type Camera, type Fx, type Juice, type Other } from "./toy";
 import type { Hud } from "./Hud";
 import type { GolfNet } from "./useGolfNet";
 import type { HoleInfo, Round } from "./GolfWorld";
@@ -786,6 +786,7 @@ export function useGolfLoop(props: LoopProps) {
     };
     return () => {
       cancelAnimationFrame(raf);
+      forgetSheets(COURSE);
       sound.rolling(0, null);
     };
   }, [clock]);

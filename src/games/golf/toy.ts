@@ -1590,6 +1590,12 @@ function paintRails(ctx: Ctx, c: Course, view: View) {
 
 type Sheets = { of: Course; land: Tiles; rails: Tiles };
 let kept: Sheets | null = null;
+export function forgetSheets(c: Course) {
+  if (kept?.of !== c) return;
+  kept.land.free();
+  kept.rails.free();
+  kept = null;
+}
 function sheetsOf(c: Course): Sheets {
   if (kept?.of === c) return kept;
   kept?.land.free();

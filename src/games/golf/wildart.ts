@@ -1,15 +1,5 @@
 import { inPoly, rng, type Course, type Mover, type Theme, type Vec, type Wall, type Zone } from "../../../convex/golf/engine";
-import {
-  copies,
-  deckOf,
-  roadClock,
-  roadUser,
-  tideLevel,
-  type Live,
-  type Platform,
-  type Traffic,
-  type Wild,
-} from "../../../convex/golf/wild";
+import { deckOf, roadClock, roadUser, tideLevel, type Live, type Platform, type Traffic, type Wild } from "../../../convex/golf/wild";
 import { at, boundsOf, cells, disk, faded, grown, inView, outline, oval, path, polyInView, slab, TAU, type View } from "./brush";
 import { LOOK, TOYS as T, type WildLook } from "./palette";
 
@@ -473,11 +463,11 @@ export function drawTides(ctx: Ctx, c: Course, clock: number, t: number, view: V
 export function drawPlatforms(ctx: Ctx, c: Course, clock: number, t: number, view: View) {
   const L = wildLook(c.theme);
   for (const p of c.wild!.platforms)
-    for (let j = 0; j < copies(p); j++)
-      if (p.kind === "ferry" ? !polyInView(view, runOf(p), p.hl + p.hw) : !inView(view, deckOf(p, j, clock).at, reachOf(p))) continue;
-      else if (p.kind === "disc") turntable(ctx, L, p, clock);
-      else if (p.kind === "sheep") bigSheep(ctx, p, clock);
-      else raft(ctx, c, L, p, j, clock, t);
+    if (p.kind === "ferry") {
+      if (polyInView(view, runOf(p), p.hl + p.hw)) ferry(ctx, c, L, p, clock, t);
+    } else if (!inView(view, deckOf(p, clock).at, p.r * 1.8)) continue;
+    else if (p.kind === "disc") turntable(ctx, L, p, clock);
+    else bigSheep(ctx, p, clock);
 }
 
 const runs = new WeakMap<object, Vec[]>();
@@ -488,10 +478,9 @@ const runOf = (p: { a: Vec; b: Vec }) => {
   runs.set(p, run);
   return run;
 };
-const reachOf = (p: Platform) => ("r" in p ? p.r * 1.8 : p.hl + p.hw + 1);
 
 function bigSheep(ctx: Ctx, p: Extract<Platform, { kind: "sheep" }>, clock: number) {
-  const { at: q, vel } = deckOf(p, 0, clock);
+  const { at: q, vel } = deckOf(p, clock);
   const going = Math.hypot(vel.x, vel.y) > 0.05;
   const back = Math.floor(((clock / p.period + (p.phase ?? 0)) % 1) * 2) === 1;
   const heading = Math.atan2(p.b.y - p.a.y, p.b.x - p.a.x) + (back ? Math.PI : 0);
@@ -517,18 +506,16 @@ function bigSheep(ctx: Ctx, p: Extract<Platform, { kind: "sheep" }>, clock: numb
   });
 }
 
-function raft(ctx: Ctx, c: Course, L: WildLook, p: Extract<Platform, { kind: "ferry" | "raft" }>, j: number, clock: number, t: number) {
-  const { at: q } = deckOf(p, j, clock);
-  if (p.kind === "ferry") {
-    ctx.strokeStyle = L.edge;
-    ctx.lineWidth = 0.09;
-    ctx.setLineDash([0.35, 0.45]);
-    ctx.beginPath();
-    ctx.moveTo(p.a.x, p.a.y);
-    ctx.lineTo(p.b.x, p.b.y);
-    faded(ctx, 0.5, () => ctx.stroke());
-    ctx.setLineDash([]);
-  }
+function ferry(ctx: Ctx, c: Course, L: WildLook, p: Extract<Platform, { kind: "ferry" }>, clock: number, t: number) {
+  const { at: q } = deckOf(p, clock);
+  ctx.strokeStyle = L.edge;
+  ctx.lineWidth = 0.09;
+  ctx.setLineDash([0.35, 0.45]);
+  ctx.beginPath();
+  ctx.moveTo(p.a.x, p.a.y);
+  ctx.lineTo(p.b.x, p.b.y);
+  faded(ctx, 0.5, () => ctx.stroke());
+  ctx.setLineDash([]);
   const { hl, hw } = p;
   faded(ctx, 0.9, () =>
     at(ctx, { x: q.x + 0.25, y: q.y + 0.75 }, Math.atan2(p.dir.y, p.dir.x), () => slab(ctx, -hl, -hw, hl * 2, hw * 2, 0.35, T.shade)),

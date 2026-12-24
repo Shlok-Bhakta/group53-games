@@ -339,28 +339,6 @@ export const LINKS: Record<string, Link> = {
       b.leg(M, B, "bog");
     },
   },
-  rafts: {
-    reach: () => 9,
-    build(b, fr, rA, gap) {
-      const n = 2;
-      for (let k = 0; k < n; k++) {
-        const at = rA + gap * ((k + 0.5) / n),
-          way = k % 2 ? 1 : -1;
-        const len = 26;
-        b.wild.platforms.push({
-          kind: "raft",
-          a: fr.at(at, (-way * len) / 2),
-          b: fr.at(at, (way * len) / 2),
-          dir: fr.l,
-          hl: 2,
-          hw: gap / n / 2 + 0.25,
-          speed: len / ticks(len / b.rand.R(2.2, 3.4)),
-          n: 4,
-          phase: b.rand.R(0, 1),
-        });
-      }
-    },
-  },
 };
 
 const PORTAL = { in: 1.2, out: 2.3 };

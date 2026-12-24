@@ -82,7 +82,7 @@ function darkStone(b: Board, want: number) {
 }
 
 const FOGGY: Record<string, number> = { swamp: 0.9, forest: 0.9, orbit: 0.7, hills: 0.45, volcano: 0.3, city: 0.3 };
-const TIMED = new Set(["ferry", "traffic", "crossing", "tide", "doors", "spinner", "pistons", "windmill", "gatehouse", "highway", "rafts"]);
+const TIMED = new Set(["ferry", "traffic", "crossing", "tide", "doors", "spinner", "pistons", "windmill", "gatehouse", "highway"]);
 const PUFF = { r: 2.4, gap: 3, wide: 13 };
 function fog(b: Board, most: number) {
   const banks: Puff[][] = [];

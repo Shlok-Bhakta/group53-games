@@ -571,7 +571,7 @@ function ground(s: WorldState, c: Course, w: World, at: Vec): Spot {
   if ([c.cup, ...(c.cups ?? [])].some((k) => hyp(k.x - at.x, k.y - at.y) < CUP_SAFE_R)) return null;
   if (!HAZARDS.includes(groundAt(w, at))) return {};
   const deck = c.wild ? deckUnder(c.wild, at, T(s)) : null;
-  return deck && deck.until === undefined ? { on: { i: deck.i, j: deck.j, x: deck.x, y: deck.y } } : null;
+  return deck ? { on: rideOf(deck) } : null;
 }
 
 function shoveBall(o: Ball, dir: Vec, s: WorldState, c?: Course) {
@@ -676,7 +676,7 @@ function useItem(s: WorldState, c: Course, b: Ball, cmd: Cmd, w: World) {
       if (kit) {
         delete b.ride;
         b.slimed = false;
-        if (last.ride && (last.ride.until === undefined || last.ride.until > t)) {
+        if (last.ride) {
           b.ride = last.ride;
           Object.assign(b, carried(c.wild!, last.ride, t));
         } else if (stranded(w, b)) explode(b);
@@ -869,6 +869,10 @@ export const quiet = (s: WorldState, c: Course) =>
   !stirring(scene(s), c) &&
   s.balls.every((b) => ((b.mode === "aim" && b.lipT === 0) || lingers(s, b)) && !inReach(c, b) && !restless(c, b));
 
+function firstTickAt(t: number) {
+  const n = Math.ceil(t * TPS);
+  return n * DT < t ? n + 1 : n;
+}
 function nextTimer(s: WorldState) {
   let n = Number.MAX_SAFE_INTEGER;
   for (const t of s.boxBack) if (t > s.tick && t < n) n = t;
@@ -876,7 +880,7 @@ function nextTimer(s: WorldState) {
   for (const m of s.mines) if (m.back > s.tick && m.back < n) n = m.back;
   if (s.live)
     for (const p of [...s.patches, ...s.mines]) {
-      const end = Math.ceil((p.until ?? UNTIL_NEXT_TURN) * TPS);
+      const end = firstTickAt(p.until ?? UNTIL_NEXT_TURN);
       if (end > s.tick && end < n) n = end;
     }
   return n;
@@ -920,7 +924,7 @@ function timers(s: WorldState, w: World) {
 }
 
 const swaps = (b: Ball) => !!b.kit && b.shot === "teleport" && b.mode === "roll";
-const rideOf = (k: Ride): Ride => ({ i: k.i, j: k.j, x: k.x, y: k.y, ...(k.until === undefined ? {} : { until: k.until }) });
+const rideOf = (k: Ride): Ride => ({ i: k.i, x: k.x, y: k.y });
 function standing(s: WorldState, w: World, o: Ball): { at: Vec; ride?: Ride } {
   const wild = w.course.wild;
   if (o.ride) return { at: { x: o.x, y: o.y }, ride: { ...o.ride } };
@@ -964,6 +968,7 @@ function teleports(s: WorldState, w: World, a: Ball, b: Ball) {
 }
 
 function collideBalls(s: WorldState, w: World) {
+  if (!s.collide && !s.balls.some(swaps)) return;
   const c = w.course;
   const bs = s.balls;
   const markR = s.rules?.markR ?? 0;
@@ -986,7 +991,7 @@ function collideBalls(s: WorldState, w: World) {
       const d = hyp(dx, dy);
       const R = a.r + b.r;
       if (tele && d < R + TELE_R * scaleOf(c) && teleports(s, w, a, b)) continue;
-      if (d >= R) continue;
+      if (d >= R || !s.collide) continue;
       const nx = d < 1e-9 ? 1 : dx / d,
         ny = d < 1e-9 ? 0 : dy / d;
       const ma = a.r * a.r,
@@ -1083,7 +1088,7 @@ export function stepWorld(s: WorldState, w: World) {
     if (wasOut && b.mode === "aim" && b.home) clearSpot(s, w, b);
   }
   if (s.live) goOff(scene(s), c, say(s));
-  if (s.collide) collideBalls(s, w);
+  collideBalls(s, w);
   if (s.live) {
     afterBalls(scene(s), w, say(s), (b) => scouted(s, c, b as Ball));
     wearOut(s, w);

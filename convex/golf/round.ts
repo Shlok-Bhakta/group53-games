@@ -22,6 +22,7 @@ export type GolfState = {
   clockAt?: number;
   nextAt?: number;
   last?: string;
+  kit?: number;
 };
 
 export const IDLE_OUT = 3;
@@ -44,6 +45,7 @@ export function newRound(total: number, seats: number): GolfState {
     idle: Array.from({ length: seats }, () => 0),
     order: Array.from({ length: seats }, (_, i) => i),
     waiting: false,
+    kit: 1,
   };
 }
 

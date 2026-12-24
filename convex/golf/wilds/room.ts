@@ -7,7 +7,7 @@ import { makeWild } from "./make";
 
 export const FINALE = 99;
 const SMALL: Plan[] = ["trail", "islands", "warp", "spiral"];
-const DRAFTS = { small: { tries: 8, enough: 2 }, mega: { tries: 4, enough: 1 } };
+const DRAFTS = { small: { tries: 8, enough: 2, batches: 2 }, mega: { tries: 4, enough: 1, batches: 8 } };
 
 function dealt<T>(all: readonly T[], seed: number, n: number): T {
   const { R } = randOf(mix(seed, Math.floor(n / all.length), all.length));
@@ -41,9 +41,9 @@ export function nameOf(opts: RoomOpts): string {
 
 export function wildRoom(opts: RoomOpts): Course {
   const { biome, plan } = layoutOf(opts);
-  const { tries, enough } = plan === "mega" ? DRAFTS.mega : DRAFTS.small;
+  const { tries, enough, batches } = plan === "mega" ? DRAFTS.mega : DRAFTS.small;
   for (let k = 0; ; k++) {
-    const made = makeWild(mix(opts.seed, opts.slot, k), biome, k < 2 ? plan : SMALL[k % SMALL.length], tries, enough);
+    const made = makeWild(mix(opts.seed, opts.slot, k), biome, k < batches ? plan : SMALL[k % SMALL.length], tries, enough);
     if (made) return { ...made.course, name: nameOf(opts), line: made.legs.map(({ kind, from, to }) => ({ kind, from, to })) };
   }
 }

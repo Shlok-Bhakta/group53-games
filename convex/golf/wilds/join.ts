@@ -4,6 +4,7 @@ import { lane } from "../wild";
 import { Frame, seg, segGap, shifted } from "./board";
 import type { Leg } from "../wild";
 import { certify, checkLine } from "./certify";
+import { fromCheckpoints } from "./make";
 
 const GREEN = { r: 5.4, putt: 3, exits: [2.3, 1.7, 1.2], gap: 3.2, far: 26 };
 const far = (a: Vec, b: Vec) => hyp(a.x - b.x, a.y - b.y);
@@ -85,6 +86,6 @@ function joinAt(before: Course, c: Course, cup: Vec, start: Vec, exit: Vec, dres
   shifted(next, legs, -x0, -y0);
   next.w = w;
   next.h = h;
-  if (checkLine(next, legs) || typeof certify(next, legs) === "string") return null;
+  if (checkLine(next, legs) || typeof certify(next, legs) === "string" || "why" in fromCheckpoints(next, legs)) return null;
   return { ...next, line: legs.map(({ kind, from, to }) => ({ kind, from, to })) };
 }

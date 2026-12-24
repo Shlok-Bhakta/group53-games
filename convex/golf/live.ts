@@ -24,7 +24,7 @@ import { hyp } from "./dmath";
 import { carried, FOOT, footAt, footWalks, KEG, lane, LIGHT, roadClock, roadUser, SURGE, surging, type Live, type Traffic } from "./wild";
 
 type Player = Sim & { id: string };
-type Mine = { x: number; y: number; live: boolean; laid?: boolean; on?: { i: number; j: number; x: number; y: number } };
+type Mine = { x: number; y: number; live: boolean; laid?: boolean; on?: { i: number; x: number; y: number } };
 export type Scene = {
   live?: Live;
   tick: number;
@@ -136,6 +136,8 @@ function touchesLane(tr: Traffic, live: Live, t: number, at: Vec, r: number) {
 const minedLanes = (s: Scene, c: Course, m: Mine) =>
   (c.wild?.traffic ?? []).filter((tr, i) => !s.live!.wrecked[i] && nearest(m, ...lane(tr)) < tr.r + 0.25);
 
+const surgeDue = ({ live, balls }: Scene) =>
+  !!live?.surge && live.surge.at < 0 && live.surge.shots >= Math.min(SURGE.most, balls.length + 1) && balls.every((b) => b.mode !== "roll");
 export const stirring = (s: Scene, c: Course) => {
   const l = s.live;
   if (!l) return false;
@@ -144,7 +146,10 @@ export const stirring = (s: Scene, c: Course) => {
     l.kegs.some((k) => k >= 0) ||
     footWalks(l, t) ||
     (!!l.light && l.light.flip >= 0) ||
-    (!!l.surge && l.surge.at >= 0) ||
+    (!!l.surge && (l.surge.at >= 0 || surgeDue(s))) ||
+    (c.wild?.fog ?? []).some((bank, i) =>
+      bank.some((q, k) => !cleared(l, i, k) && s.balls.some((b) => b.mode === "aim" && far(q, b) < REVEAL.rest)),
+    ) ||
     s.mines.some((m) => m.live && m.laid && minedLanes(s, c, m).length > 0)
   );
 };
@@ -263,12 +268,7 @@ export function afterBalls(s: Scene, w: World, say: Say, give: (b: Player) => vo
       say({ type: "light", x: b.x, y: b.y, power: 0.5 });
     }
   }
-  if (
-    live.surge &&
-    live.surge.at < 0 &&
-    live.surge.shots >= Math.min(SURGE.most, s.balls.length + 1) &&
-    s.balls.every((b) => b.mode !== "roll")
-  ) {
+  if (live.surge && surgeDue(s)) {
     live.surge.shots = 0;
     live.surge.at = t;
     say({ type: "surge", x: 0, y: 0, power: 1 });

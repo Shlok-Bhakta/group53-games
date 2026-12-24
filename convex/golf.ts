@@ -768,7 +768,7 @@ async function startHole(ctx: MutationCtx, match: Doc<"matches">, n: number) {
   const last = behind.find((id) => sofar[match.players.findIndex((p) => p.userId === id)] === worst);
   const rules: Rules = {
     v: 2,
-    kit: 1,
+    ...(st.kit || course.wild ? { kit: 1 } : {}),
     ...(last ? { last } : {}),
     cap: capOf(course),
     turns,

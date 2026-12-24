@@ -145,6 +145,17 @@ describe("a turn-based round", () => {
     expect((await pushes(t)).some((p) => p.userId === seats[0].userId && p.title === "Your shot")).toBe(true);
   });
 
+  test("a game from before the kit plays out under the rules it started with", async () => {
+    const t = setup();
+    const { id } = await game(t, 2, "golf:turns", { course: 1, holes: 3 }, false);
+    const { kit, ...before } = await stateOf(t, id);
+    expect(kit).toBe(1);
+    await t.run((ctx) => ctx.db.patch(id, { state: before }));
+    await t.action(internal.golf.build, { id });
+    const { s } = await worldNow(t, id);
+    expect(s.rules).toMatchObject({ v: 2, cap: 6 });
+    expect([s.rules?.kit, ...s.balls.map((b) => b.kit)]).toEqual([undefined, undefined, undefined]);
+  });
   test("only the player on turn can shoot, and only once", async () => {
     const t = setup();
     const { id, seats } = await game(t, 2, "golf:turns", { course: 1, holes: 3 });

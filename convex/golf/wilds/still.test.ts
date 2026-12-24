@@ -95,7 +95,7 @@ describe("a still ball", () => {
         const jump = crowd(c, spots),
           step = crowd(c, spots);
         advance(jump, w, TPS * 25, []);
-        for (let t = 1; t <= TPS * 25; t++) advance(step, w, t, []);
+        while (step.tick < TPS * 25) stepWorld(step, w);
         expect(fingerprint(jump), `round ${round}`).toBe(fingerprint(step));
       }
     },

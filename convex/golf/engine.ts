@@ -1035,11 +1035,10 @@ const inPasture = (p: Sheep, sim: Sim) =>
   touches(lineGap(sim, p.a, p.b) + MISS + ((hyp(p.b.x - p.a.x, p.b.y - p.a.y) * Math.PI) / (0.5 - p.wait) / p.period / 4) * DT, p.r, sim.r);
 export const restless = (c: Course, sim: Sim) =>
   !!c.wild &&
-  (sim.ride
-    ? sim.ride.until !== undefined
-    : c.wild.tides.some((td) => inPoly(sim, td.poly)) ||
-      c.wild.traffic.some((tr, i) => !sim.live?.wrecked[i] && inLane(tr, sim, sim.r)) ||
-      (!!sim.live && c.wild.platforms.some((p) => p.kind === "sheep" && inPasture(p, sim))));
+  !sim.ride &&
+  (c.wild.tides.some((td) => inPoly(sim, td.poly)) ||
+    c.wild.traffic.some((tr, i) => !sim.live?.wrecked[i] && inLane(tr, sim, sim.r)) ||
+    (!!sim.live && c.wild.platforms.some((p) => p.kind === "sheep" && inPasture(p, sim))));
 export function carry(c: Course, sim: Sim) {
   if (!c.wild || !sim.ride) return;
   const at = carried(c.wild, sim.ride, sim.t);
@@ -1176,7 +1175,7 @@ function meetSheep(sim: Sim, w: Wild) {
   for (let i = 0; i < w.platforms.length; i++) {
     const p = w.platforms[i];
     if (p.kind !== "sheep" || sim.z > 0.9) continue;
-    const { at, vel } = deckOf(p, 0, sim.t);
+    const { at, vel } = deckOf(p, sim.t);
     const dx = sim.x - at.x,
       dy = sim.y - at.y,
       d = hyp(dx, dy);
@@ -1196,7 +1195,7 @@ function meetSheep(sim: Sim, w: Wild) {
     sim.vx = sim.vy = sim.vz = sim.z = 0;
     setMode(sim, "aim");
     const n = d > 0.01 ? 0.4 / d : 0;
-    sim.ride = { i, j: 0, x: dx * n, y: dy * n };
+    sim.ride = { i, x: dx * n, y: dy * n };
     sim.x = at.x + dx * n;
     sim.y = at.y + dy * n;
     sim.events.push({ type: "hitch", x: at.x, y: at.y, power: 1 });
@@ -1314,7 +1313,6 @@ export function stepBall(sim: Sim, world: World, dt = DT) {
   if (c.wild && sim.mode === "aim") {
     if (sim.ride) {
       carry(c, sim);
-      if (sim.ride.until !== undefined && sim.t >= sim.ride.until) hazard(sim, groundAt(world, sim));
       return;
     }
     const wet = c.wild.tides.find((td) => drowns(td, sim.t) && inPoly(sim, td.poly));
@@ -1511,7 +1509,7 @@ export function stepBall(sim: Sim, world: World, dt = DT) {
       sim.shot = null;
       sim.r = BALL_R;
       setMode(sim, "aim");
-      if (deck) sim.ride = { i: deck.i, j: deck.j, x: deck.x, y: deck.y, ...(deck.until === undefined ? {} : { until: deck.until }) };
+      if (deck) sim.ride = { i: deck.i, x: deck.x, y: deck.y };
       return;
     }
     if (lifts && sim.z <= 0) {

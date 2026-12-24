@@ -16,6 +16,3 @@ playwright-report/
 # The stonks sidecar build
 stonks/target
 .claude/worktrees/
-
-# Lean downloads mathlib here
-proofs/golf/.lake

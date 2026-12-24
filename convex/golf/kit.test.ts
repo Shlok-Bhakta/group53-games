@@ -97,7 +97,7 @@ describe("the Teleporter shot", () => {
   });
   it("takes a ferry rider's seat", () => {
     const g = play(field({ ...island([0, 30], [60, 100]), wild: ferry() }), [{ at: v(15, 20), bag: ["teleport"] }, { at: v(32, 20) }]);
-    g.b.ride = { i: 0, j: 0, x: -0.5, y: 0 };
+    g.b.ride = { i: 0, x: -0.5, y: 0 };
     g.do("a", "use", { i: 0 });
     g.do("a", "shot", { a: 0, p: 0.6 });
     g.run(2);
@@ -122,11 +122,32 @@ describe("placed things", () => {
     g.do("a", "fire", { i: 0, x: 45, y: 5 });
     expect(g.s.mines.length).toBe(1);
     expect(g.a.bag).toEqual(["honey"]);
-    g.b.ride = { i: 0, j: 0, x: 1.5, y: 2 };
+    g.b.ride = { i: 0, x: 1.5, y: 2 };
     g.run(5.9);
     g.do("b", "shot", { a: 0, p: 0.4 });
     g.run(0.1);
     expect(g.s.mines[0].x).toBeGreaterThan(50);
+  });
+  it("melts on the same tick however far the world is run at once", () => {
+    const c = field({ ...island([0, 30], [40, 100]), off: "water" });
+    const melt = (by: number) => {
+      const g = play(c, [{ at: v(20, 20), bag: ["freeze"] }, { at: v(35, 20) }]);
+      advance(g.s, compile(c), 1, []);
+      g.do("a", "fire", { i: 0, x: 35, y: 20 });
+      expect(g.s.patches).toHaveLength(1);
+      g.s.patches[0].until = 1 / 240 + 40;
+      while (g.s.tick < 10_000) advance(g.s, compile(c), Math.min(10_000, g.s.tick + by), []);
+      return fingerprint(g.s);
+    };
+    expect(melt(10_000)).toBe(melt(1));
+  });
+  it("Teleporter trades places even with ball hits off", () => {
+    const g = play(field(), [{ at: v(20, 20), bag: ["teleport"] }, { at: v(30, 20) }]);
+    g.s.collide = false;
+    g.do("a", "use", { i: 0 });
+    g.do("a", "shot", { a: 0, p: 0.6 });
+    g.run(6);
+    expect([g.a.x, g.b.x]).toEqual([30, 20]);
   });
   it("ice over water holds twice, then melts under whoever's left on it for free", () => {
     const g = play(field({ ...island([0, 30], [40, 100]), off: "water" }), [{ at: v(20, 20), bag: ["freeze"] }, { at: v(28, 20) }]);
