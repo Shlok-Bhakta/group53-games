@@ -6,6 +6,8 @@ export type Platform =
   | { kind: "raft"; a: Vec; b: Vec; dir: Vec; hl: number; hw: number; speed: number; n: number; phase?: number }
   | { kind: "disc"; at: Vec; r: number; omega: number }
   | { kind: "sheep"; a: Vec; b: Vec; r: number; period: number; wait: number; phase?: number };
+export type LegKind = "roll" | "ride" | "cannon" | "portal";
+export type Leg = { kind: LegKind; from: Vec; to: Vec; piece?: string };
 export type Skin = "car" | "bus" | "walker" | "piston" | "sheep" | "barrel" | "packet" | "ghost";
 export type Traffic = {
   skin: Skin;

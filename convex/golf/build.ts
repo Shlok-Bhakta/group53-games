@@ -1,9 +1,10 @@
 import { POWERS, compile, groundAt, HAZARDS, inPoly, rng, type Course, type Power, type Vec } from "./engine";
 import { hyp } from "./dmath";
 import { COURSES, worldOf } from "./holes";
-import { generateHole } from "./gen";
-import { joinRooms } from "./chain";
 import { checkpointsFor } from "./checkpoints";
+import { MIXED } from "./biomes";
+import { joinWild } from "./wilds/join";
+import { FINALE, wildRoom } from "./wilds/room";
 import { maskOn, type Settings } from "../modes";
 
 export const holeKey = (matchId: string, n: number) => `m:${matchId}:${n}`;
@@ -53,27 +54,37 @@ function boxesFor(c: Course, level: number, seed: number): Vec[] {
   return [...c.boxes, ...extra];
 }
 
-export const genOpts = (s: Settings, n: number) => ({
-  seed: s.seed ?? 1,
-  n,
-  terrain: s.terrain ?? 0,
-  style: s.style ?? 2,
-  hazards: s.hazards ?? 1,
-});
-const GENERATOR = 4;
-export const genKey = (s: Settings) => {
-  const o = genOpts(s, 0);
-  return `g${GENERATOR}:${o.seed}:${o.terrain}:${o.style}:${o.hazards}`;
-};
+const GENERATOR = 5;
+export const genKey = (s: Settings) => `g${GENERATOR}:${s.seed ?? 1}:${s.biome ?? MIXED}:${s.mega ?? 1}`;
 
-export const roomOf = (s: Settings, n: number) => generateHole(genOpts(s, n));
-export const chained = (s: Settings, n: number) => s.chain === 1 && s.course === 0 && n > 0;
+export const slotOf = (s: Settings, n: number) => (s.mega !== 0 && n > 0 && n === holeCount(s) - 1 ? FINALE : n);
+export const roomOf = (s: Settings, n: number) => wildRoom({ seed: s.seed ?? 1, biome: s.biome ?? MIXED, slot: slotOf(s, n) });
+const chained = (s: Settings, n: number) => s.chain === 1 && s.course === 0 && n > 0;
 
-export function buildHole(s: Settings, n: number, key: string, made?: Course, before?: Course): Course {
+function stocked(c: Course, level: number, seed: number, powers: Power[] | undefined): Course {
+  const wild = c.wild;
+  if (!wild) return { ...c, boxes: boxesFor(c, level, seed) };
+  const stock = wild.stock ?? {};
+  const allowed = (p: Power) => level > 0 && (!powers || powers.includes(p));
+  const kept = c.boxes.flatMap((at, i) => (level > 1 || (level === 1 && (stock[i] ? allowed(stock[i]) : i % 2 === 0)) ? [{ at, i }] : []));
+  const extra = level === 3 ? boxesFor(c, 3, seed).slice(c.boxes.length) : [];
+  return {
+    ...c,
+    boxes: [...kept.map((k) => k.at), ...extra],
+    wild: {
+      ...wild,
+      stock: Object.fromEntries(kept.flatMap(({ i }, at) => (stock[i] && allowed(stock[i]) ? [[at, stock[i]]] : []))),
+      signs: wild.signs?.filter((k) => allowed(k.item)),
+    },
+  };
+}
+
+export function buildHole(s: Settings, n: number, key: string, made?: Course, before?: Course | null): Course {
   const seed = s.seed ?? 1;
   const room = s.course === 0 ? (made ?? roomOf(s, n)) : handmade(s, n);
-  const base = chained(s, n) ? joinRooms(before ?? roomOf(s, n - 1), room) : room;
+  const from = chained(s, n) ? (before ?? roomOf(s, n - 1)) : null;
+  const base = (from && joinWild(from, room)) ?? room;
   const powers = powersOf(s);
-  const out: Course = { ...base, id: key, boxes: boxesFor(base, s.boxes ?? 2, seed * 31 + n), ...(powers ? { powers } : {}) };
+  const out: Course = { ...stocked(base, s.boxes ?? 2, seed * 31 + n, powers), id: key, ...(powers ? { powers } : {}) };
   return { ...out, checkpoints: base.checkpoints ?? checkpointsFor(out, compile(out)) };
 }

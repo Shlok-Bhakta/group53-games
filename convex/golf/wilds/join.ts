@@ -1,7 +1,8 @@
-import { BALL_R, compile, inPoly, standable, v, type Course, type Vec } from "../engine";
+import { compile, inPoly, standable, v, type Course, type Vec } from "../engine";
 import { hyp } from "../dmath";
 import { lane } from "../wild";
-import { Frame, seg, segGap, shifted, type Leg } from "./board";
+import { Frame, seg, segGap, shifted } from "./board";
+import type { Leg } from "../wild";
 import { certify, checkLine } from "./certify";
 
 const GREEN = { r: 5.4, putt: 3, exits: [2.3, 1.7, 1.2], gap: 3.2, far: 26 };
@@ -32,16 +33,14 @@ function furniture(before: Course, cup: Vec, start: Vec) {
 }
 const back = (before: Course, start: Vec, cup: Vec) => v(before.cup.x + start.x - cup.x, before.cup.y + start.y - cup.y);
 
-export type Joined = { course: Course; legs: Leg[]; green: { at: Vec; r: number } };
-
-export function joinWild(before: Course, room: { course: Course; legs: Leg[] }): Joined | null {
-  const w = compile(room.course);
+export function joinWild(before: Course, room: Course): Course | null {
+  const w = compile(room);
   for (let dist = GREEN.r + GREEN.gap + 4; dist < GREEN.far; dist += 2)
     for (let deg = 90; deg < 450; deg += 15) {
-      const cup = new Frame(room.course.tee, deg).at(dist);
-      if (!clear(room.course, cup, GREEN.r + GREEN.gap)) continue;
+      const cup = new Frame(room.tee, deg).at(dist);
+      if (!clear(room, cup, GREEN.r + GREEN.gap)) continue;
       for (let turn = 0; turn < 360; turn += 30) {
-        const aim = new Frame(room.course.tee, turn);
+        const aim = new Frame(room.tee, turn);
         const start = new Frame(cup, turn).at(-GREEN.putt);
         for (const out of GREEN.exits) {
           if (![0, 0.5, 1].every((u) => standable(w, aim.at(-out * u)))) continue;
@@ -54,12 +53,11 @@ export function joinWild(before: Course, room: { course: Course; legs: Leg[] }):
   return null;
 }
 
-function joinAt(before: Course, room: { course: Course; legs: Leg[] }, cup: Vec, start: Vec, exit: Vec, dressed: boolean): Joined | null {
-  const { course: c } = room;
+function joinAt(before: Course, c: Course, cup: Vec, start: Vec, exit: Vec, dressed: boolean): Course | null {
   const legs: Leg[] = [
     { kind: "roll", from: start, to: cup, piece: "last green" },
     { kind: "portal", from: exit, to: c.tee, piece: "last green" },
-    ...room.legs.map((g) => ({ ...g })),
+    ...(c.line ?? []).map((g) => ({ ...g })),
   ];
   if (legs.slice(2).some((g) => g.kind !== "ride" && segGap(g.from, g.to, cup, start) < GREEN.r + 1)) return null;
   const poly = disc(cup, GREEN.r);
@@ -68,6 +66,7 @@ function joinAt(before: Course, room: { course: Course; legs: Leg[] }, cup: Vec,
   const out = <T extends { at: Vec; r: number }>(o: T) => seg(o.at, exit, c.tee) > o.r + 1.5;
   const next: Course = structuredClone({
     ...c,
+    line: [],
     id: `${before.id}+${c.id}`,
     par: c.par + 1,
     tee: start,
@@ -83,10 +82,9 @@ function joinAt(before: Course, room: { course: Course; legs: Leg[] }, cup: Vec,
     y0 = Math.min(0, cup.y - GREEN.r - 7);
   const w = Math.max(c.w, cup.x + GREEN.r + 7) - x0,
     h = Math.max(c.h, cup.y + GREEN.r + 7) - y0;
-  const green = { at: v(cup.x - x0, cup.y - y0), r: GREEN.r - BALL_R };
   shifted(next, legs, -x0, -y0);
   next.w = w;
   next.h = h;
   if (checkLine(next, legs) || typeof certify(next, legs) === "string") return null;
-  return { course: next, legs, green };
+  return { ...next, line: legs.map(({ kind, from, to }) => ({ kind, from, to })) };
 }

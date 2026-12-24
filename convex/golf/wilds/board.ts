@@ -17,13 +17,11 @@ import {
 } from "../engine";
 import { dcos, dsin, hyp } from "../dmath";
 import { box, capsule, disk, Field, G, randOf, trace, type Rand } from "../field";
-import type { Decor, Sign, Wild } from "../wild";
+import type { Decor, Sign, Wild, Leg, LegKind } from "../wild";
 import type { Skip } from "./skips";
 
 export const RHO = 0.6;
 
-export type LegKind = "roll" | "ride" | "cannon" | "portal";
-export type Leg = { kind: LegKind; from: Vec; to: Vec; piece: string };
 type Shape = { bb: [number, number, number, number]; f: (x: number, y: number) => number };
 type Land = Shape & { rail: boolean; tag: string; cut?: boolean };
 type Foot = { a: Vec; b: Vec; r: number; tag: number };

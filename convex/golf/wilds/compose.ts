@@ -1,7 +1,8 @@
 import { calm, CHECK_R, compile, standable, v, type Course, type Power, type Vec } from "../engine";
 import { hyp } from "../dmath";
 import { mix, randOf } from "../field";
-import { Board, box, disk, Frame, seg, toCourse, type Leg } from "./board";
+import { Board, box, disk, Frame, seg, toCourse } from "./board";
+import type { Leg } from "../wild";
 import { WILD_BIOMES } from "./biomes";
 import { LINKS as PIECES, ROOMS, warp } from "./pieces";
 import { clouds, twist } from "./twists";
@@ -300,13 +301,14 @@ function furnish(b: Board, most: number) {
   }
 }
 
+const BOXED = { often: 0.85, shares: [0.82, 0.18, 0.5, 0.66, 0.34], room: 0.9 };
 function boxes(b: Board) {
   for (const g of b.legs) {
-    if (g.kind !== "roll" || !b.rand.chance(0.7)) continue;
+    if (g.kind !== "roll" || !b.rand.chance(BOXED.often)) continue;
     const L = hyp(g.to.x - g.from.x, g.to.y - g.from.y);
-    for (const share of [0.82, 0.18, 0.5]) {
+    for (const share of BOXED.shares) {
       const p = v(g.from.x + (g.to.x - g.from.x) * share, g.from.y + (g.to.y - g.from.y) * share);
-      if (b.on(p) < 1.6 || b.boxes.some((q) => hyp(q.x - p.x, q.y - p.y) < 5) || b.busy(p, 0.6) || L < 5) continue;
+      if (b.on(p) < BOXED.room || b.boxes.some((q) => hyp(q.x - p.x, q.y - p.y) < 5) || b.busy(p, 0.6) || L < 5) continue;
       if (b.zones.some((z) => z.kind !== "stone" && z.kind !== "bridge" && gapPoly(p, z.poly))) continue;
       const side = v(-(g.to.y - g.from.y) / L, (g.to.x - g.from.x) / L);
       for (const o of [-1.5, 0, 1.5]) {

@@ -4,9 +4,7 @@ import { hyp } from "./dmath";
 import { advance, applyCmd, newWorld, RAM, TPS, type Ball, type Cmd, type Rules, type WorldState } from "./world";
 import { checkpointsFor, CHECKPOINTS } from "./checkpoints";
 import { distanceField } from "./distance";
-import { buildHole } from "./build";
 import { courseOf, worldOf } from "./holes";
-import type { Settings } from "../modes";
 
 const box = (x0: number, y0: number, x1: number, y1: number) => [v(x0, y0), v(x1, y0), v(x1, y1), v(x0, y1)];
 const LONG: Course = {
@@ -294,12 +292,4 @@ describe("where checkpoints go", () => {
       last = field(p.x, p.y);
     }
   });
-
-  test("a game's generated fairway holes are built with checkpoints, its mini holes without", () => {
-    const s = { course: 0, holes: 3, seed: 7, terrain: 0, hazards: 1 } as Settings;
-    const fair = buildHole({ ...s, style: 1 }, 0, "fair");
-    expect(fair.checkpoints?.length).toBeGreaterThan(0);
-    expect(worldOf(fair).course.checkpoints).toEqual(fair.checkpoints);
-    expect(buildHole({ ...s, style: 0 }, 0, "mini").checkpoints).toEqual([]);
-  }, 60_000);
 });

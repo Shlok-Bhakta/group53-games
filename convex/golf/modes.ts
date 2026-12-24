@@ -1,6 +1,7 @@
 import { everyOptionOn, type GameDef, type ModeDef, type Setting } from "../modeKit";
 import { POWERS } from "./engine";
 import { POWER_NAMES } from "./names";
+import { BIOMES, MIXED } from "./biomes";
 
 export const GOLF_GAME = {
   name: "Golf",
@@ -35,38 +36,20 @@ const golf = (holes: number): Setting[] => [
     default: holes,
   },
   {
-    key: "terrain",
-    label: "Terrain",
+    key: "biome",
+    label: "Biome",
     short: "{}",
-    options: [
-      { value: 0, label: "Grass" },
-      { value: 1, label: "Ice" },
-      { value: 3, label: "Canyon" },
-      { value: 2, label: "Mixed" },
-    ],
-    default: 0,
+    options: [{ value: MIXED, label: "Mixed" }, ...BIOMES.map((b, i) => ({ value: i + 1, label: b.name }))],
+    default: MIXED,
     when: GENERATED_COURSE,
   },
   {
-    key: "style",
-    label: "Holes like",
-    short: "{} holes",
+    key: "mega",
+    label: "Mega finale",
+    short: "Mega finale: {}",
     options: [
-      { value: 0, label: "Mini golf" },
-      { value: 1, label: "Fairways" },
-      { value: 2, label: "Both" },
-    ],
-    default: 2,
-    when: GENERATED_COURSE,
-  },
-  {
-    key: "hazards",
-    label: "Hazards",
-    short: "{} hazards",
-    options: [
-      { value: 0, label: "Few" },
-      { value: 1, label: "Some" },
-      { value: 2, label: "Lots" },
+      { value: 1, label: "On" },
+      { value: 0, label: "Off" },
     ],
     default: 1,
     when: GENERATED_COURSE,
@@ -138,19 +121,18 @@ const SHOT_TIME: Setting = {
   ],
   default: 0,
 };
-const ROOMS_IN_A_MARATHON = 6;
+const ROOMS_IN_A_MARATHON = 3;
 const marathon = (): Setting[] => [
   always("course", 0),
-  always("style", 0),
   always("chain", 1),
   ...golf(ROOMS_IN_A_MARATHON)
-    .filter((s) => s.key !== "course" && s.key !== "style")
+    .filter((s) => s.key !== "course")
     .map((s) => (s.key === "holes" ? { ...s, label: "Rooms", short: "{} rooms", options: s.options.filter((o) => o.value <= 9) } : s)),
   SHOT_TIME,
 ];
 
-const HOLES_FOR_A_DAY_OF_TURNS = 6;
-const HOLES_LIVE = 9;
+const HOLES_FOR_A_DAY_OF_TURNS = 3;
+const HOLES_LIVE = 6;
 
 export const GOLF_MODES = {
   "golf:turns": {

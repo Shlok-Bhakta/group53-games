@@ -1,6 +1,6 @@
 import { compile, v, type Course } from "../engine";
 import { hyp } from "../dmath";
-import type { Leg } from "./board";
+import type { Leg } from "../wild";
 import { certify, checkLine, openShare, type Proof } from "./certify";
 import { draft, type Plan } from "./compose";
 import { craze, type Craze } from "./craze";
@@ -37,10 +37,11 @@ function fromCheckpoints(c: Course, legs: Leg[]): { why: string } | { worstLoss:
   return { worstLoss: Math.max(worstLoss, strokes(last, legs.length)) };
 }
 
-export function makeWild(seed: number, biome: string, plan: Plan, tries: number): Wildest | null {
-  let best: Wildest | null = null;
+export function makeWild(seed: number, biome: string, plan: Plan, tries: number, enough = tries): Wildest | null {
+  let best: Wildest | null = null,
+    kept = 0;
   const refused: string[] = [];
-  for (let k = 0; k < tries; k++) {
+  for (let k = 0; k < tries && kept < enough; k++) {
     const d = draft(seed * 1000 + k, biome, plan, 1);
     if (!d) {
       refused.push("no route");
@@ -74,6 +75,7 @@ export function makeWild(seed: number, biome: string, plan: Plan, tries: number)
       refused.push("too cruel");
       continue;
     }
+    kept++;
     if (!best || k2.score > best.craze.score)
       best = { course, legs, proof, craze: k2, skips, pieces, tried: 0, refused, worstLoss: back.worstLoss };
   }

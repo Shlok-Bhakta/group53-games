@@ -25,7 +25,8 @@ export type GolfState = {
 };
 
 export const IDLE_OUT = 3;
-export const capOf = (par: number) => par + 4;
+const WILD_CAP = { each: 1.6, spare: 2 };
+export const capOf = (c: { par: number; wild?: unknown }) => (c.wild ? Math.round(c.par * WILD_CAP.each) + WILD_CAP.spare : c.par + 4);
 export const MARK_R = 3.2;
 
 export function newRound(total: number, seats: number): GolfState {

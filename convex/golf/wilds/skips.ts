@@ -1,7 +1,7 @@
 import { compile, v, type Course, type Power, type Vec } from "../engine";
 import { datan2, dcos, dsin, hyp } from "../dmath";
 import { advance, applyCmd, KIT, newWorld } from "../world";
-import type { Leg } from "./board";
+import type { Leg } from "../wild";
 
 export type Skip = { item: Power | "portal"; from: Vec; to: Vec; rA: number; rB: number; leaves: number; lands: number; mouth?: Vec };
 export type Proven = Skip & { a: number; p: number; saved: number; share: number };

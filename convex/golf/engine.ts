@@ -12,6 +12,7 @@ import {
   surging,
   topSpeed,
   type Cannon,
+  type Leg,
   type Live,
   type Platform,
   type Ride,
@@ -156,6 +157,7 @@ export type Course = {
   boxes: Vec[];
   mines?: Vec[];
   powers?: Power[];
+  line?: Leg[];
   gates?: [Vec, Vec][];
   turned?: number;
   wind?: Wind;

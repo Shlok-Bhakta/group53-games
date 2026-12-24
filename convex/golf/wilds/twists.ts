@@ -86,7 +86,7 @@ const TIMED = new Set(["ferry", "traffic", "crossing", "tide", "doors", "spinner
 const PUFF = { r: 2.4, gap: 3, wide: 13 };
 function fog(b: Board, most: number) {
   const banks: Puff[][] = [];
-  const legs = b.legs.filter((g, i) => i > 0 && i < b.legs.length - 1 && g.kind === "roll" && !TIMED.has(g.piece));
+  const legs = b.legs.filter((g, i) => i > 0 && i < b.legs.length - 1 && g.kind === "roll" && !TIMED.has(g.piece ?? ""));
   for (let k = 0; k < 12 && banks.length < most && legs.length; k++) {
     const g = b.rand.pick(legs);
     const L = far(g.from, g.to);

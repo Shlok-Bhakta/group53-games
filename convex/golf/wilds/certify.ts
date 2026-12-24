@@ -25,7 +25,8 @@ import {
 import { datan2, dcos, dsin, hyp } from "../dmath";
 import { advance, applyCmd, KIT, newWorld, TPS, type Ball, type WorldState } from "../world";
 import { carried, deckUnder, drowns, KEG, lane, roadClock, roadUser, type Live, type Tide, type Traffic, type Wild } from "../wild";
-import { RHO, seg, segGap, type Leg } from "./board";
+import { RHO, seg, segGap } from "./board";
+import type { Leg } from "../wild";
 
 const LATTICE = 0.15;
 const TOP = MAX_SPEED * 0.92;

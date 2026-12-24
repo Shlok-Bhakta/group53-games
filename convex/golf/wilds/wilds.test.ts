@@ -104,7 +104,8 @@ describe("a marathon", () => {
     (was, next, plan) => {
       const old = winnable(was, "trail").course,
         room = winnable(next, plan);
-      const { course, legs } = joinWild(old, room)!;
+      const course = joinWild(old, { ...room.course, line: room.legs })!,
+        legs = course.line!;
       expect(typeof certify(course, legs)).toBe("object");
       expect(course.areas![0].theme).toBe(old.theme);
       expect(course.par).toBe(room.course.par + 1);

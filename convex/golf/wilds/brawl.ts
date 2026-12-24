@@ -1,10 +1,10 @@
-import { compile, DT, POWERS, rng, TARGETED, type Course, type Power, type Vec, type World } from "../engine";
+import { compile, POWERS, rng, TARGETED, type Course, type Power, type Vec } from "../engine";
 import { datan2, dcos, dlog, DTWO_PI, hyp } from "../dmath";
 import { advance, applyCmd, fingerprint, KIT, newWorld, pack, quiet, TPS, unpack, type Ball, type WorldState } from "../world";
 import { stranded } from "../live";
-import { carried } from "../wild";
-import type { Leg } from "./board";
-import { aimLeg, certify } from "./certify";
+import type { Leg } from "../wild";
+import { firstLeg, planShot, putt } from "./caddie";
+import { certify } from "./certify";
 
 export type Brawl = {
   shots: number;
@@ -20,42 +20,8 @@ export type Brawl = {
 };
 const HURTS = new Set(["pop", "shove", "robbed", "slime", "reflect", "chill", "roar", "hitch"]);
 const HANDS = { angle: 0.012, power: 0.015 };
-const NEAR = 2.4;
-const putt = (d: number) => Math.min(1, Math.sqrt(d * 9.5 + d * d * 0.06) / 32);
 const LN = (r: () => number) => Math.sqrt(-2 * dlog(1 - r() * 0.999999)) * dcos(DTWO_PI * r());
 const far = (a: Vec, b: Vec) => hyp(a.x - b.x, a.y - b.y);
-
-function stepOff(s: WorldState, w: World, legs: Leg[], rolls: number[], b: Ball) {
-  const wild = w.course.wild!,
-    docks = rolls.flatMap((i) =>
-      legs[i - 1]?.kind === "ride" ? [legs[i].to] : legs[i + 1]?.kind === "ride" ? [legs[i].from] : [legs[i].from, legs[i].to],
-    );
-  let best = { d: 1e9, tick: 0, a: 0, p: 0 };
-  for (let T = s.tick + 1; T < s.tick + 30 * TPS; T += TPS / 8) {
-    const at = carried(wild, b.ride!, T * DT);
-    for (const k of docks) {
-      const d = far(at, k);
-      if (d < best.d) best = { d, tick: T, a: datan2(k.y - at.y, k.x - at.x), p: putt(d) };
-    }
-  }
-  return best.d < 14 ? best : null;
-}
-
-function planShot(s: WorldState, w: World, legs: Leg[], b: Ball, first: number) {
-  const rolls = legs.flatMap((g, i) => (g.kind === "roll" && i >= first ? [i] : []));
-  if (b.ride) {
-    for (const i of rolls) {
-      if (legs[i - 1]?.kind !== "ride") continue;
-      const shot = aimLeg(s, w, legs, i, b);
-      if (typeof shot !== "string") return shot;
-    }
-    return stepOff(s, w, legs, rolls, b);
-  }
-  const near = rolls.sort((i, j) => far(legs[i].from, b) - far(legs[j].from, b))[0];
-  if (near === undefined || far(legs[near].from, b) > NEAR) return near === undefined ? null : legs[near].from;
-  const shot = aimLeg(s, w, legs, near, b);
-  return typeof shot === "string" ? legs[near].from : shot;
-}
 
 const mostly = (s: WorldState, b: Ball, at: Vec) =>
   s.balls.filter((o) => o !== b && o.mode === "aim").sort((x, y) => far(x, at) - far(y, at))[0];
@@ -113,13 +79,7 @@ export function brawl(
     let b = s.balls.find((o) => o.id === who);
     if (!b || b.mode !== "aim") continue;
     if (b.bag.length < 2 && r() < 0.7) b.bag.push(items[Math.floor(r() * items.length)]);
-    const pad = c.checkpoints?.[b.cp ?? -1];
-    const first = pad
-      ? Math.max(
-          0,
-          legs.findIndex((g) => g.kind === "roll" && far(g.from, pad) < 1.2),
-        )
-      : 0;
+    const first = firstLeg(c, legs, b);
     if (b.bag.length && r() < attack) {
       const i = Math.floor(r() * b.bag.length),
         item = b.bag[i];
