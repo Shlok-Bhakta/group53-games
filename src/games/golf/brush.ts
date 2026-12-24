@@ -54,3 +54,22 @@ export function cells(view: View, gap: number, seed: number, draw: (x: number, y
       draw((i + r()) * gap, (j + r()) * gap, r);
     }
 }
+
+export const inView = (view: View, p: Vec, r: number) => p.x + r > view.x0 && p.x - r < view.x1 && p.y + r > view.y0 && p.y - r < view.y1;
+export const boundsOf = (pts: Vec[]): View => {
+  const b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  for (const p of pts) {
+    b.x0 = Math.min(b.x0, p.x);
+    b.y0 = Math.min(b.y0, p.y);
+    b.x1 = Math.max(b.x1, p.x);
+    b.y1 = Math.max(b.y1, p.y);
+  }
+  return b;
+};
+const boxes = new WeakMap<Vec[], View>();
+export function polyInView(view: View, poly: Vec[], pad = 0) {
+  let b = boxes.get(poly);
+  if (!b) boxes.set(poly, (b = boundsOf(poly)));
+  return b.x1 + pad > view.x0 && b.x0 - pad < view.x1 && b.y1 + pad > view.y0 && b.y0 - pad < view.y1;
+}
+export const grown = (view: View, by: number): View => ({ x0: view.x0 - by, y0: view.y0 - by, x1: view.x1 + by, y1: view.y1 + by });

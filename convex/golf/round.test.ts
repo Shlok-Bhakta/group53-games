@@ -4,6 +4,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { FunctionArgs } from "convex/server";
 import type { Course, Power } from "./engine";
 import { bestShot } from "./bot";
+import { genKey, roomOf } from "./build";
 import { courseOf, worldOf } from "./holes";
 import type { GolfState } from "./round";
 import { advance, applyCmd, newWorld, pack, TPS, unpack, type Packed } from "./world";
@@ -465,9 +466,15 @@ describe("a marathon", () => {
 
 describe("a generated round", () => {
   const settings = { holes: 3, seed: 41, mega: 0 };
+  const rooms: Course[] = [];
+  async function onMadeHoles(t: T) {
+    for (const n of [0, 1, 2])
+      await t.mutation(internal.golf.savePreview, { key: genKey(settings), n, course: (rooms[n] ??= roomOf(settings, n)) });
+  }
 
   test("starts under the new item rules with a wild hole's cap, and the caddie follows the proven line at the right moment", async () => {
     const t = setup();
+    await onMadeHoles(t);
     const { id, seats } = await game(t, 2, "golf:turns", { ...settings, shotTime: 60 });
     const c = await courseOfHole(t, id, 0);
     const { s } = await worldNow(t, id);
@@ -488,6 +495,7 @@ describe("a generated round", () => {
 
   test("Drop sends a stuck ball back to its checkpoint for a stroke and passes the turn", async () => {
     const t = setup();
+    await onMadeHoles(t);
     const { id, seats } = await game(t, 2, "golf:turns", settings);
     const w = await worldOfMatch(t, id);
     const now = () => Math.floor(((Date.now() - w.startAt) * TPS) / 1000);

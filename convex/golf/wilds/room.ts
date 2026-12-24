@@ -1,6 +1,7 @@
 import type { Course } from "../engine";
 import { mix, randOf } from "../field";
 import { BIOMES, MIXED } from "../biomes";
+import { WILD_BIOMES } from "./biomes";
 import type { Plan } from "./compose";
 import { makeWild } from "./make";
 
@@ -28,11 +29,21 @@ export function layoutOf({ seed, biome, slot }: RoomOpts): { biome: string; plan
   };
 }
 
+const FINALE_NAME = 17;
+export function nameOf(opts: RoomOpts): string {
+  const [first, second] = WILD_BIOMES.find((b) => b.key === layoutOf(opts).biome)!.names;
+  const n = opts.slot === FINALE ? FINALE_NAME : opts.slot;
+  const { R } = randOf(mix(opts.seed, 5));
+  const from = Math.floor(R(0, first.length)),
+    shift = Math.floor(R(0, second.length));
+  return `${first[(from + n) % first.length]} ${second[(shift + n + Math.floor(n / first.length)) % second.length]}`;
+}
+
 export function wildRoom(opts: RoomOpts): Course {
   const { biome, plan } = layoutOf(opts);
   const { tries, enough } = plan === "mega" ? DRAFTS.mega : DRAFTS.small;
   for (let k = 0; ; k++) {
     const made = makeWild(mix(opts.seed, opts.slot, k), biome, k < 2 ? plan : SMALL[k % SMALL.length], tries, enough);
-    if (made) return { ...made.course, line: made.legs.map(({ kind, from, to }) => ({ kind, from, to })) };
+    if (made) return { ...made.course, name: nameOf(opts), line: made.legs.map(({ kind, from, to }) => ({ kind, from, to })) };
   }
 }

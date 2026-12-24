@@ -10,23 +10,23 @@ import {
   type Traffic,
   type Wild,
 } from "../../../convex/golf/wild";
-import { at, cells, disk, faded, outline, oval, path, slab, TAU, type View } from "./brush";
+import { at, boundsOf, cells, disk, faded, grown, inView, outline, oval, path, polyInView, slab, TAU, type View } from "./brush";
 import { LOOK, TOYS as T, type WildLook } from "./palette";
 
 type Ctx = CanvasRenderingContext2D;
 export const wildLook = (theme: Theme): WildLook => LOOK[theme];
 
-export function drawBackdrop(ctx: Ctx, c: Course, t: number, view: View) {
+export function drawBackdrop(ctx: Ctx, c: Course, view: View) {
   const L = wildLook(c.theme);
-  const boards = c.greens.map((g) => g.poly);
+  const boards = c.greens.map((g) => g.poly).filter((b) => polyInView(view, b, 17));
   const { x0, y0, x1, y1 } = view;
   ctx.fillStyle = L.off;
   ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
-  if (c.theme === "volcano") lavaSea(ctx, L, t, view);
+  if (c.theme === "volcano") lavaSea(ctx, L, view);
   else if (c.theme === "desert") canyon(ctx, L, boards);
-  else if (c.theme === "orbit") space(ctx, L, t, view);
-  else if (c.theme === "arcade") neonGrid(ctx, L, t, view);
-  else if (c.theme === "server") circuits(ctx, L, t, view);
+  else if (c.theme === "orbit") space(ctx, L, view);
+  else if (c.theme === "arcade") neonGrid(ctx, L, view);
+  else if (c.theme === "server") circuits(ctx, L, grown(view, 16));
   else if (c.theme === "city") {
     pavement(ctx, L, view);
     streets(ctx, c);
@@ -34,19 +34,18 @@ export function drawBackdrop(ctx: Ctx, c: Course, t: number, view: View) {
   cliff(ctx, L, boards, c.theme === "arcade" ? 0.5 : c.theme === "city" ? 0.35 : 1.3);
 }
 
-function lavaSea(ctx: Ctx, L: WildLook, t: number, view: View) {
-  cells(view, 9, 3, (x, y, r) => faded(ctx, 0.35, () => disk(ctx, x, y, 3 + r() * 3 + Math.sin(t * 0.6 + r() * 6) * 0.5, L.offHot)));
+function lavaSea(ctx: Ctx, L: WildLook, view: View) {
+  cells(view, 9, 3, (x, y, r) => faded(ctx, 0.35, () => disk(ctx, x, y, 3 + r() * 3, L.offHot)));
   cells(view, 4.6, 7, (x, y, r) => {
     const n = 7,
       s = 1.1 + r() * 1.5,
-      spin = r() * 6,
-      sway = Math.sin(t * 0.3 + r() * 6) * 0.35;
+      spin = r() * 6;
     path(
       ctx,
       Array.from({ length: n }, (_, i) => {
         const a = spin + (i / n) * TAU,
           k = s * (0.65 + r() * 0.45);
-        return { x: x + sway + Math.cos(a) * k, y: y + Math.sin(a) * k };
+        return { x: x + Math.cos(a) * k, y: y + Math.sin(a) * k };
       }),
     );
     faded(ctx, 0.8, () => {
@@ -74,12 +73,13 @@ function canyon(ctx: Ctx, L: WildLook, boards: Vec[][]) {
   }
 }
 
-function space(ctx: Ctx, L: WildLook, t: number, view: View) {
+function space(ctx: Ctx, L: WildLook, view: View) {
   cells(view, 26, 11, (x, y, r) => {
     const R = 10 + r() * 12;
     const g = ctx.createRadialGradient(x, y, 0, x, y, R);
-    g.addColorStop(0, r() < 0.5 ? L.offHot : L.offAlt);
-    g.addColorStop(1, "transparent");
+    const color = r() < 0.5 ? L.offHot : L.offAlt;
+    g.addColorStop(0, color);
+    g.addColorStop(1, `${color}00`);
     faded(ctx, 0.6, () => {
       ctx.fillStyle = g;
       ctx.fillRect(x - R, y - R, R * 2, R * 2);
@@ -87,28 +87,27 @@ function space(ctx: Ctx, L: WildLook, t: number, view: View) {
   });
   cells(view, 2.3, 13, (x, y, r) => {
     const s = r() ** 3;
-    faded(ctx, 0.35 + 0.6 * r() * (0.7 + 0.3 * Math.sin(t * 2 + r() * 9)), () => disk(ctx, x, y, 0.05 + s * 0.16, T.star));
+    faded(ctx, 0.35 + 0.6 * r(), () => disk(ctx, x, y, 0.05 + s * 0.16, T.star));
   });
 }
 
-function neonGrid(ctx: Ctx, L: WildLook, t: number, view: View) {
+function neonGrid(ctx: Ctx, L: WildLook, view: View) {
   ctx.lineWidth = 0.07;
   ctx.strokeStyle = L.offHot;
   ctx.beginPath();
-  const gap = 2.4,
-    shift = (t * 0.8) % gap;
+  const gap = 2.4;
   for (let x = Math.floor(view.x0 / gap) * gap; x < view.x1; x += gap) {
     ctx.moveTo(x, view.y0);
     ctx.lineTo(x, view.y1);
   }
-  for (let y = Math.floor(view.y0 / gap) * gap + shift; y < view.y1; y += gap) {
+  for (let y = Math.floor(view.y0 / gap) * gap; y < view.y1; y += gap) {
     ctx.moveTo(view.x0, y);
     ctx.lineTo(view.x1, y);
   }
   ctx.stroke();
 }
 
-function circuits(ctx: Ctx, L: WildLook, t: number, view: View) {
+function circuits(ctx: Ctx, L: WildLook, view: View) {
   ctx.lineWidth = 0.12;
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
@@ -129,7 +128,7 @@ function circuits(ctx: Ctx, L: WildLook, t: number, view: View) {
     ctx.strokeStyle = L.offHot;
     ctx.stroke();
     disk(ctx, pts[0].x, pts[0].y, 0.2, L.offHot);
-    const k = (t * 0.35 + r()) % 1;
+    const k = r();
     const along = k * (l1 + d + l2);
     const p =
       along < l1 ? { x: a + along, y: b } : along < l1 + d ? { x: a + along, y: b + (along - l1) * s } : { x: a + along, y: b + d * s };
@@ -185,9 +184,9 @@ function cliff(ctx: Ctx, L: WildLook, boards: Vec[][], deep: number) {
   }
 }
 
-export function drawTexture(ctx: Ctx, c: Course, t: number, view: View) {
+export function drawTexture(ctx: Ctx, c: Course, view: View) {
   const L = wildLook(c.theme);
-  const boards = c.greens.map((g) => g.poly);
+  const boards = c.greens.map((g) => g.poly).filter((b) => polyInView(view, b, 1));
   ctx.save();
   outline(ctx, boards);
   ctx.clip("evenodd");
@@ -246,7 +245,7 @@ export function drawTexture(ctx: Ctx, c: Course, t: number, view: View) {
     ctx.lineJoin = "round";
     ctx.strokeStyle = L.edge;
     ctx.lineWidth = 0.55;
-    faded(ctx, 0.3 + 0.08 * Math.sin(t * 2), () => ctx.stroke());
+    faded(ctx, 0.32, () => ctx.stroke());
     ctx.lineWidth = 0.14;
     ctx.stroke();
   }
@@ -365,9 +364,7 @@ function goo(ctx: Ctx, poly: Vec[], t: number) {
   ctx.fill();
   ctx.save();
   ctx.clip();
-  const xs = poly.map((p) => p.x),
-    ys = poly.map((p) => p.y);
-  const view = { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+  const view = boundsOf(poly);
   cells(view, 3, 31, (x, y, r) =>
     faded(ctx, 0.5, () => oval(ctx, x + Math.sin(t * 0.5 + r() * 6) * 0.3, y, 0.8 + r(), 0.4 + r() * 0.5, T.poisonDeep)),
   );
@@ -410,9 +407,7 @@ export function lavaPool(ctx: Ctx, poly: Vec[], t: number) {
   ctx.fill();
   ctx.save();
   ctx.clip();
-  const xs = poly.map((p) => p.x),
-    ys = poly.map((p) => p.y);
-  const view = { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+  const view = boundsOf(poly);
   cells(view, 2.4, 35, (x, y, r) =>
     faded(ctx, 0.75, () => oval(ctx, x + Math.sin(t * 0.7 + r() * 6) * 0.4, y, 0.5 + r() * 0.7, 0.25 + r() * 0.4, T.lavaHot)),
   );
@@ -438,13 +433,15 @@ export function drawWildZone(ctx: Ctx, c: Course, z: Zone, t: number): boolean {
   return true;
 }
 
-export function drawTides(ctx: Ctx, c: Course, clock: number, t: number) {
+export function drawTides(ctx: Ctx, c: Course, clock: number, t: number, view: View) {
   for (const td of c.wild!.tides) {
+    if (!polyInView(view, td.poly)) continue;
     const k = tideLevel(td, clock);
+    const reach = boundsOf(td.poly);
     ctx.save();
     outline(
       ctx,
-      c.greens.map((g) => g.poly),
+      c.greens.map((g) => g.poly).filter((b) => polyInView(reach, b)),
     );
     ctx.clip("evenodd");
     path(ctx, td.poly);
@@ -473,14 +470,25 @@ export function drawTides(ctx: Ctx, c: Course, clock: number, t: number) {
   }
 }
 
-export function drawPlatforms(ctx: Ctx, c: Course, clock: number, t: number) {
+export function drawPlatforms(ctx: Ctx, c: Course, clock: number, t: number, view: View) {
   const L = wildLook(c.theme);
   for (const p of c.wild!.platforms)
     for (let j = 0; j < copies(p); j++)
-      if (p.kind === "disc") turntable(ctx, L, p, clock);
+      if (p.kind === "ferry" ? !polyInView(view, runOf(p), p.hl + p.hw) : !inView(view, deckOf(p, j, clock).at, reachOf(p))) continue;
+      else if (p.kind === "disc") turntable(ctx, L, p, clock);
       else if (p.kind === "sheep") bigSheep(ctx, p, clock);
       else raft(ctx, c, L, p, j, clock, t);
 }
+
+const runs = new WeakMap<object, Vec[]>();
+const runOf = (p: { a: Vec; b: Vec }) => {
+  const had = runs.get(p);
+  if (had) return had;
+  const run = [p.a, p.b];
+  runs.set(p, run);
+  return run;
+};
+const reachOf = (p: Platform) => ("r" in p ? p.r * 1.8 : p.hl + p.hw + 1);
 
 function bigSheep(ctx: Ctx, p: Extract<Platform, { kind: "sheep" }>, clock: number) {
   const { at: q, vel } = deckOf(p, 0, clock);
@@ -577,8 +585,9 @@ function turntable(ctx: Ctx, L: WildLook, p: Extract<Platform, { kind: "disc" }>
   });
 }
 
-export function drawCannons(ctx: Ctx, wild: Wild, t: number) {
+export function drawCannons(ctx: Ctx, wild: Wild, t: number, view: View) {
   for (const k of wild.cannons) {
+    if (!inView(view, k.at, 7)) continue;
     disk(ctx, k.at.x + 0.15, k.at.y + 0.3, k.r + 0.25, T.shade);
     disk(ctx, k.at.x, k.at.y, k.r + 0.22, T.brass);
     disk(ctx, k.at.x, k.at.y, k.r, T.dark);
@@ -604,8 +613,9 @@ export function drawCannons(ctx: Ctx, wild: Wild, t: number) {
   }
 }
 
-export function drawPlanets(ctx: Ctx, wild: Wild, t: number) {
+export function drawPlanets(ctx: Ctx, wild: Wild, t: number, view: View) {
   wild.planets.forEach((k, i) => {
+    if (!inView(view, k.at, Math.max(k.r, k.core * 1.7))) return;
     const { x, y } = k.at;
     ctx.strokeStyle = T.pull;
     ctx.lineWidth = 0.1;
@@ -688,8 +698,9 @@ export function drawItemMark(ctx: Ctx, item: string, x: number, y: number, k: nu
   ctx.restore();
 }
 
-export function drawSigns(ctx: Ctx, wild: Wild) {
+export function drawSigns(ctx: Ctx, wild: Wild, view: View) {
   for (const s of wild.signs ?? []) {
+    if (!inView(view, s.spot, 2)) continue;
     const color = T.signs[s.item] ?? T.white;
     const { x, y } = s.spot;
     disk(ctx, x, y, 0.95, T.signInk);
@@ -811,11 +822,12 @@ export function drawHedge(ctx: Ctx, w: Wall, low: string, high: string) {
   }
 }
 
-export function drawTraffic(ctx: Ctx, c: Course, clock: number, t: number, live?: Live) {
+export function drawTraffic(ctx: Ctx, c: Course, clock: number, t: number, live: Live | undefined, view: View) {
   c.wild!.traffic.forEach((tr, i) => {
-    if (live?.wrecked[i]) return;
+    if (live?.wrecked[i] || !polyInView(view, runOf(tr), tr.half + 8)) return;
     for (let j = 0; j < tr.n; j++) {
       const u = roadUser(tr, j, roadClock(live, clock));
+      if (!inView(view, u.at, tr.half + 8)) continue;
       const heading = Math.atan2(u.vel.y, u.vel.x);
       const seed = i * 7 + j * 3;
       if (tr.skin === "piston") {
@@ -944,64 +956,109 @@ const leaning = (p: Vec, eye: Lean, h: number): Vec => {
   return { x: p.x + cap(p.x - eye.x) * k, y: p.y + cap(p.y - eye.y) * k };
 };
 
-export function drawTree(ctx: Ctx, p: Vec, r: number, h: number, seed: number, eye: Lean, low: string, high: string, alpha = 1) {
-  const r0 = rng(seed);
-  const spin = r0() * TAU;
-  oval(ctx, p.x + 0.35, p.y + 0.6, r * 1.15, r * 1.02, T.shade);
-  faded(ctx, alpha, () => {
-    const layers = 4;
-    for (let k = 0; k < layers; k++) {
-      const u = k / (layers - 1);
-      const q = leaning(p, eye, h * (0.35 + 0.65 * u));
-      const s = r * (1.22 - u * 0.82);
-      const n = 8;
-      path(
-        ctx,
-        Array.from({ length: n * 2 }, (_, i) => {
-          const a = spin + k * 0.4 + (i / (n * 2)) * TAU,
-            d = s * (i % 2 ? 0.78 : 1.05);
-          return { x: q.x + Math.cos(a) * d, y: q.y + Math.sin(a) * d };
-        }),
-      );
-      ctx.fillStyle = k % 2 ? high : low;
-      ctx.fill();
-    }
-  });
+const CROWN = { layers: 4, looks: 6, px: 96, reach: 1.05 };
+const crowns = new Map<string, HTMLCanvasElement>();
+function crown(look: number, layer: number, fill: string) {
+  const key = `${look}${layer}${fill}`;
+  const had = crowns.get(key);
+  if (had) return had;
+  const cv = document.createElement("canvas");
+  cv.width = cv.height = CROWN.px;
+  const g = cv.getContext("2d")!;
+  g.translate(CROWN.px / 2, CROWN.px / 2);
+  g.scale(CROWN.px / 2 / CROWN.reach, CROWN.px / 2 / CROWN.reach);
+  const n = 8,
+    spin = (look / CROWN.looks) * TAU + layer * 0.4;
+  path(
+    g,
+    Array.from({ length: n * 2 }, (_, i) => {
+      const a = spin + (i / (n * 2)) * TAU,
+        d = i % 2 ? 0.78 : 1.05;
+      return { x: Math.cos(a) * d, y: Math.sin(a) * d };
+    }),
+  );
+  g.fillStyle = fill;
+  g.fill();
+  crowns.set(key, cv);
+  return cv;
 }
 
-export function drawCanopy(ctx: Ctx, c: Course, view: View, eye: Lean) {
-  const L = wildLook(c.theme);
-  const boards = c.greens.map((g) => g.poly);
-  const land = (p: Vec) => boards.filter((b) => inPoly(p, b)).length % 2 === 1;
-  const clear = (x: number, y: number, r: number) => {
-    if (land({ x, y })) return false;
-    for (let k = 0; k < 12; k++) if (land({ x: x + Math.cos((k / 12) * TAU) * r, y: y + Math.sin((k / 12) * TAU) * r })) return false;
-    return !c.wild!.traffic.some((tr) => "loop" in tr.run && besideLane(tr, x, y, r + 1));
-  };
-  if (c.theme === "forest")
-    cells(view, 2.5, 41, (x, y, r) => {
-      const s = 1.1 + r() * 0.8;
-      if (clear(x, y, s + 0.15)) drawTree(ctx, { x, y }, s, 5, Math.floor(r() * 9999), eye, L.offAlt, L.offHot);
-    });
-  if (c.theme === "city")
-    cells(view, 7.5, 43, (x, y, r) => {
+export function drawTree(ctx: Ctx, p: Vec, r: number, h: number, seed: number, eye: Lean, low: string, high: string, alpha = 1) {
+  oval(ctx, p.x + 0.35, p.y + 0.6, r * 1.15, r * 1.02, T.shade);
+  const was = ctx.globalAlpha;
+  ctx.globalAlpha = was * alpha;
+  for (let k = 0; k < CROWN.layers; k++) {
+    const u = k / (CROWN.layers - 1);
+    const q = leaning(p, eye, h * (0.35 + 0.65 * u));
+    const s = r * (1.22 - u * 0.82) * CROWN.reach;
+    ctx.drawImage(crown(seed % CROWN.looks, k, k % 2 ? high : low), q.x - s, q.y - s, s * 2, s * 2);
+  }
+  ctx.globalAlpha = was;
+}
+
+type Growth = { p: Vec; w: number; h: number; tall: number; seed: number };
+const PLANTING: Partial<Record<Theme, { gap: number; seed: number; grow: (p: Vec, r: () => number) => Growth & { room: number } }>> = {
+  forest: {
+    gap: 2.5,
+    seed: 41,
+    grow: (p, r) => {
+      const w = 1.1 + r() * 0.8;
+      return { p, w, h: w, tall: 5, seed: Math.floor(r() * 9999), room: w + 0.15 };
+    },
+  },
+  city: {
+    gap: 7.5,
+    seed: 43,
+    grow: (p, r) => {
       const w = 2 + r() * 1.6,
         h = 2 + r() * 1.6;
-      if (clear(x, y, Math.hypot(w, h) + 0.4)) building(ctx, { x, y }, w, h, 4 + r() * 9, Math.floor(r() * 99), eye);
-    });
-  if (c.theme === "swamp" || c.theme === "hills")
-    cells(view, 5.5, 45, (x, y, r) => {
-      if (!clear(x, y, 1.6)) return;
-      const s = 0.35 + r() * 0.35,
-        a = r() * TAU;
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.arc(x, y, s, a, a + 5.5);
-      ctx.closePath();
-      ctx.fillStyle = T.lilyPad;
-      ctx.fill();
-      if (r() < 0.4) disk(ctx, x, y, s * 0.35, T.lilyFlower);
-    });
+      return { p, w, h, tall: 4 + r() * 9, seed: Math.floor(r() * 99), room: Math.hypot(w, h) + 0.4 };
+    },
+  },
+};
+const plots = new WeakMap<Course, Map<string, Growth | null>>();
+
+export function drawCanopy(ctx: Ctx, c: Course, view: View, eye: Lean | null) {
+  const planting = PLANTING[c.theme];
+  if (!planting) return;
+  const L = wildLook(c.theme);
+  let grown = plots.get(c);
+  if (!grown) plots.set(c, (grown = new Map()));
+  cells(view, planting.gap, planting.seed, (x, y, r) => {
+    const key = `${x.toFixed(3)}:${y.toFixed(3)}`;
+    let g = grown.get(key);
+    if (g === undefined) {
+      const made = planting.grow({ x, y }, r);
+      grown.set(key, (g = offLand(c, x, y, made.room) ? made : null));
+    }
+    if (!g) return;
+    if (c.theme === "city") building(ctx, g.p, g.w, g.h, g.tall, g.seed, eye ?? g.p);
+    else drawTree(ctx, g.p, g.w, g.tall, g.seed, eye ?? g.p, L.offAlt, L.offHot);
+  });
+}
+function offLand(c: Course, x: number, y: number, r: number) {
+  const near = c.greens.map((g) => g.poly).filter((b) => polyInView({ x0: x, y0: y, x1: x, y1: y }, b, r));
+  const land = (p: Vec) => near.filter((b) => inPoly(p, b)).length % 2 === 1;
+  if (near.length && land({ x, y })) return false;
+  for (let k = 0; near.length && k < 12; k++)
+    if (land({ x: x + Math.cos((k / 12) * TAU) * r, y: y + Math.sin((k / 12) * TAU) * r })) return false;
+  return !c.wild!.traffic.some((tr) => "loop" in tr.run && besideLane(tr, x, y, r + 1));
+}
+
+export function drawLilies(ctx: Ctx, c: Course, view: View) {
+  if (c.theme !== "swamp" && c.theme !== "hills") return;
+  cells(view, 5.5, 45, (x, y, r) => {
+    if (!offLand(c, x, y, 1.6)) return;
+    const s = 0.35 + r() * 0.35,
+      a = r() * TAU;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.arc(x, y, s, a, a + 5.5);
+    ctx.closePath();
+    ctx.fillStyle = T.lilyPad;
+    ctx.fill();
+    if (r() < 0.4) disk(ctx, x, y, s * 0.35, T.lilyFlower);
+  });
 }
 function besideLane(tr: Traffic, x: number, y: number, r: number) {
   const dx = tr.b.x - tr.a.x,
@@ -1037,6 +1094,7 @@ function building(ctx: Ctx, p: Vec, w: number, h: number, tall: number, seed: nu
     });
     const cols = Math.max(2, Math.round(Math.hypot(b.x - a.x, b.y - a.y) / 0.9));
     ctx.fillStyle = T.window;
+    ctx.beginPath();
     for (let i = 0; i < cols; i++)
       for (const [v0, v1] of [
         [0.2, 0.42],
@@ -1046,9 +1104,10 @@ function building(ctx: Ctx, p: Vec, w: number, h: number, tall: number, seed: nu
         const u0 = (i + 0.25) / cols,
           u1 = (i + 0.75) / cols;
         const P = (u: number, s: number) => lerp(lerp(a, b, u), lerp(d, c2, u), s);
-        path(ctx, [P(u0, v0), P(u1, v0), P(u1, v1), P(u0, v1)]);
-        faded(ctx, 0.8, () => ctx.fill());
+        [P(u0, v0), P(u1, v0), P(u1, v1), P(u0, v1)].forEach((q, n) => (n ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)));
+        ctx.closePath();
       }
+    faded(ctx, 0.8, () => ctx.fill());
   }
   path(ctx, top);
   ctx.fillStyle = roof;

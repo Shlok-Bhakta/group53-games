@@ -407,8 +407,7 @@ export type Ev =
         | "surge"
         | "fuse"
         | "drop"
-        | "hitch"
-        | "trip";
+        | "hitch";
       x: number;
       y: number;
       power: number;
@@ -1904,7 +1903,7 @@ export function dartPath(world: World, from: Vec, dir: Vec, range: number): Vec[
 }
 
 export const phaseOf = (p: Power, kit?: number): Phase | undefined => (kit && p === "teleport" ? "before" : PHASES[p]);
-const tierOf = (p: Power, kit?: number): Rarity => (kit && p === "teleport" ? 2 : rarityOf(p));
+export const tierOf = (p: Power, kit?: number): Rarity => (kit && p === "teleport" ? 2 : rarityOf(p));
 export function usable(b: Sim & { turnShots?: number; ended?: boolean }, p: Power, turns: boolean, onTurn: boolean) {
   const ph = phaseOf(p, b.kit);
   if (!ph) return false;

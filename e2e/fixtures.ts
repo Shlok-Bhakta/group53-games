@@ -473,7 +473,10 @@ export async function openLobby(host: Page, game: string, mode: string, settings
   if (Object.keys(settings).length) {
     await host.getByRole("button", { name: "Settings" }).click();
     for (const [group, option] of Object.entries(settings))
-      await host.getByRole("radiogroup", { name: group }).getByRole("radio", { name: option, exact: true }).click();
+      if (group === "Seed") {
+        await host.getByRole("textbox", { name: "Seed" }).fill(option);
+        await host.getByRole("textbox", { name: "Seed" }).press("Enter");
+      } else await host.getByRole("radiogroup", { name: group }).getByRole("radio", { name: option, exact: true }).click();
   }
   await host.getByRole("button", { name: "Open a game" }).click();
   await expect(host.getByRole("heading", { name: "Waiting for players" })).toBeVisible();

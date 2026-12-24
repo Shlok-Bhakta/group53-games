@@ -11,7 +11,7 @@ import { useServerClock } from "@/lib/serverClock";
 type Vec = { x: number; y: number };
 const SEQ_SPAN = 1_000_000_000;
 const JOIN_RETRY_MS = 2000;
-export type CmdKind = "shot" | "use" | "fire" | "hop" | "brake" | "reset" | "end";
+export type CmdKind = "shot" | "use" | "fire" | "hop" | "brake" | "reset" | "end" | "drop";
 export type CmdArgs = { a?: number; p?: number; i?: number; x?: number; y?: number; item?: Power };
 
 export type Net = {

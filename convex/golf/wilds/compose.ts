@@ -1,6 +1,6 @@
 import { calm, CHECK_R, compile, standable, v, type Course, type Power, type Vec } from "../engine";
 import { hyp } from "../dmath";
-import { mix, randOf } from "../field";
+import { mix } from "../field";
 import { Board, box, disk, Frame, seg, toCourse } from "./board";
 import type { Leg } from "../wild";
 import { WILD_BIOMES } from "./biomes";
@@ -301,15 +301,30 @@ function furnish(b: Board, most: number) {
   }
 }
 
-const BOXED = { often: 0.85, shares: [0.82, 0.18, 0.5, 0.66, 0.34], room: 0.9 };
+const BOXED = { often: 0.85, shares: [0.82, 0.18, 0.5, 0.66, 0.34, 0.74, 0.26, 0.42, 0.58], room: 0.9, fewest: 5 };
 function boxes(b: Board) {
-  for (const g of b.legs) {
-    if (g.kind !== "roll" || !b.rand.chance(BOXED.often)) continue;
+  const rolls = b.legs.filter((g) => g.kind === "roll");
+  boxesAlong(
+    b,
+    rolls.filter(() => b.rand.chance(BOXED.often)),
+  );
+  for (const g of rolls) if (b.boxes.length < BOXED.fewest) boxesAlong(b, [g]);
+  for (const pad of [...b.pads, ...b.spares])
+    for (let k = 0; k < 24 && b.boxes.length < BOXED.fewest; k++) {
+      const p = new Frame(pad.c, k * 45).at(pad.r * (0.7 - 0.25 * Math.floor(k / 8)));
+      if (boxFits(b, p, 0.4) && !b.boxes.some((q) => hyp(q.x - p.x, q.y - p.y) < 2.2)) b.boxes.push(p);
+    }
+}
+const BOX_GROUND = ["stone", "bridge", "powder", "ice", "sand", "snow", "road"];
+const boxFits = (b: Board, p: Vec, room: number) =>
+  b.on(p) >= BOXED.room && !b.busy(p, room) && !b.zones.some((z) => !BOX_GROUND.includes(z.kind) && gapPoly(p, z.poly));
+
+function boxesAlong(b: Board, legs: Leg[]) {
+  for (const g of legs) {
     const L = hyp(g.to.x - g.from.x, g.to.y - g.from.y);
     for (const share of BOXED.shares) {
       const p = v(g.from.x + (g.to.x - g.from.x) * share, g.from.y + (g.to.y - g.from.y) * share);
-      if (b.on(p) < BOXED.room || b.boxes.some((q) => hyp(q.x - p.x, q.y - p.y) < 5) || b.busy(p, 0.6) || L < 5) continue;
-      if (b.zones.some((z) => z.kind !== "stone" && z.kind !== "bridge" && gapPoly(p, z.poly))) continue;
+      if (L < 5 || b.boxes.some((q) => hyp(q.x - p.x, q.y - p.y) < 5) || !boxFits(b, p, 0.6)) continue;
       const side = v(-(g.to.y - g.from.y) / L, (g.to.x - g.from.x) / L);
       for (const o of [-1.5, 0, 1.5]) {
         const q = v(p.x + side.x * o, p.y + side.y * o);
@@ -427,9 +442,7 @@ export function draft(seed: number, key: string, plan: Plan, fierce: number): Dr
     if (plan !== "mega") furnish(b, plan === "spiral" ? 1 : 3);
     boxes(b);
     clouds(b, plan);
-    const r = randOf(mix(seed, 5, WILD_BIOMES.indexOf(biome)));
-    const name = `${r.pick(biome.names[0])} ${r.pick(biome.names[1])}`;
-    const course = toCourse(b, `wild-${plan}-${key}-${seed}`, name);
+    const course = toCourse(b, `wild-${plan}-${key}-${seed}`, biome.names[0][0]);
     const proven = proveSkips(course, b.legs, b.skips);
     const signed = stockBoxes(course, b.legs, proven);
     const skips = proven.filter((q) => q.item === "portal" || signed.some((o) => o === q));

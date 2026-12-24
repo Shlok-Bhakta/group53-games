@@ -5,7 +5,7 @@ import { buildHole, genKey, roomOf, slotOf } from "./build";
 import { alongLine, toGo } from "./distance";
 import { POWERS, type Course, type Power } from "./engine";
 import { worldOf } from "./holes";
-import { FINALE, layoutOf } from "./wilds/room";
+import { FINALE, layoutOf, nameOf } from "./wilds/room";
 
 const settings = (over: Settings = {}): Settings => ({ course: 0, holes: 3, seed: 41, biome: 0, mega: 1, boxes: 2, ...over });
 const stockedWith = (c: Course) => Object.entries(c.wild!.stock!).map(([i, p]) => [c.boxes[Number(i)], p]);
@@ -20,6 +20,12 @@ describe("which hole goes where", () => {
   });
   test("one biome stays one biome", () => {
     for (const slot of [0, 1, 2, FINALE]) expect(layoutOf({ seed: 5, biome: 5, slot }).biome).toBe("volcano");
+  });
+  test("no two holes of a course share a name", () => {
+    for (const seed of [1, 2, 99]) {
+      const names = [...Array(17).keys(), FINALE].map((slot) => nameOf({ seed, biome: 4, slot }));
+      expect(new Set(names).size).toBe(18);
+    }
   });
   test("only the last hole is a mega map, and only with the finale on", () => {
     expect([0, 1, 2].map((n) => slotOf(settings(), n))).toEqual([0, 1, FINALE]);

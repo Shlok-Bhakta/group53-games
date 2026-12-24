@@ -60,6 +60,10 @@ async function twoPhones(phones: Phones) {
   return await Promise.all([phones.open({ player: a, push: "on" }), phones.open({ player: b, push: "on" })]);
 }
 
+type Spot = { x: number; y: number };
+const getHole = (matchId: string, n: number): Promise<{ tee: Spot; line: { from: Spot; to: Spot }[] }> =>
+  admin().query(anyApi.testing.golfHole, { matchId, n });
+
 const world = () => admin().query(anyApi.testing.golfWorld, { key: "sandbox" });
 const fromOn = (page: Page) => page.evaluate(() => (window as unknown as { __golf: { from(): number } }).__golf.from());
 async function worldAsleep(page: Page) {
@@ -622,6 +626,49 @@ test("opening a turn-based game again plays back the shots you missed, then goes
   await expect(theirs.getByRole("dialog", { name: "Golf Turn-based" }).getByRole("region", { name: "Scorecard" })).toBeVisible();
 });
 
+test("a generated hole: its weather, an armed Teleporter, and Drop back to the checkpoint for a stroke", async ({ phones }) => {
+  test.setTimeout(180_000);
+  const [pa, pb] = await twoPhones(phones);
+  const id = await openLobby(pa, "golf", "turns", { Holes: "3", Biome: "Volcano", Seed: "9" });
+  await fillLobby(pa, [pb]);
+  for (const p of [pa, pb]) {
+    await expect(p.getByLabel(/hole 1 of 3/)).toBeVisible({ timeout: 60_000 });
+    await expect(p.getByText("Teeing up")).toHaveCount(0, { timeout: COURSE_UP_MS });
+  }
+  const up = async () => ((await meOn(pa)) === ((await getMatch(id)).turn as string) ? pa : pb);
+  const mine = await up();
+  const theirs = mine === pa ? pb : pa;
+  const me = (await meOn(mine))!;
+  await expect(mine.getByRole("img", { name: /^Lava in \d shots?$/ })).toBeVisible();
+  await expect(mine.getByRole("button", { name: "Drop at your checkpoint" })).toHaveCount(0);
+  await admin().mutation(anyApi.testing.golfGive, { matchId: id, userId: me, bag: ["teleport"] });
+  await mine.getByRole("button", { name: "Use Teleporter" }).click({ timeout: 20_000 });
+  await expect(mine.getByText("Teleporter next shot")).toBeVisible();
+  await expect(mine.getByRole("button", { name: "Cancel" })).toHaveCount(0);
+  const course = await getHole(id, 0);
+  const first = course.line[0];
+  const along = Math.atan2(first.to.y - first.from.y, first.to.x - first.from.x);
+  const putt = async (page: Page) => {
+    await teedUp(page);
+    const moves = (await getMatch(id)).moveCount;
+    await shoot(page, along, 0.12);
+    await handsOver(page, id, moves);
+  };
+  await putt(mine);
+  await expect(theirs.getByLabel(/hole 1 of 3/)).toHaveAttribute("data-turn", "mine", { timeout: 20_000 });
+  for (let k = 0; k < 4 && (await up()) !== mine; k++) await putt(theirs);
+  await expect(mine.getByLabel(/hole 1 of 3/)).toHaveAttribute("data-turn", "mine", { timeout: 20_000 });
+  const ball = async () => (await balls(mine)).find((b) => b.id === me)!;
+  const before = await ball();
+  await mine.getByRole("button", { name: "Drop at your checkpoint" }).click();
+  await mine.getByRole("alertdialog").getByRole("button", { name: "Drop", exact: true }).click();
+  await expect.poll(async () => (await ball()).strokes, { timeout: 15_000 }).toBe(before.strokes + 1);
+  await expect
+    .poll(async () => Math.hypot((await ball()).x - course.tee.x, (await ball()).y - course.tee.y), { timeout: 15_000 })
+    .toBeLessThan(4);
+  await expect(theirs.getByLabel(/hole 1 of 3/)).toHaveAttribute("data-turn", "mine", { timeout: 20_000 });
+});
+
 test("a generated course shows its seed, and the same seed plays the same holes", async ({ phones }) => {
   test.setTimeout(120_000);
   const [pa, pb] = await twoPhones(phones);
@@ -650,7 +697,7 @@ test("a marathon has its own page and settings, and plays in turns", async ({ ph
   await pa.goto("/golf/mode/marathon");
   await pa.getByRole("button", { name: "Settings" }).click();
   await expect(pa.getByRole("radiogroup", { name: "Course" })).toHaveCount(0);
-  await expect(pa.getByRole("radiogroup", { name: "Holes like" })).toHaveCount(0);
+  await expect(pa.getByRole("radiogroup", { name: "Biome" }).getByRole("radio", { name: "Mixed" })).toBeChecked();
   await pa.getByRole("radiogroup", { name: "Rooms" }).getByRole("radio", { name: "3", exact: true }).click();
   await pa.getByRole("textbox", { name: "Seed" }).fill("3");
   await pa.getByRole("textbox", { name: "Seed" }).press("Enter");
@@ -681,8 +728,8 @@ test("the mode page shows the holes the next game will be played on, each drawn 
   const holes = pa.getByRole("list", { name: "The holes" });
   await expect(pa.getByRole("button", { name: /^Seed \d+, roll another$/ })).toBeVisible();
   await expect(holes.getByRole("button", { name: /^Hole 1, / })).toBeVisible({ timeout: 60_000 });
-  await expect(holes.getByRole("button", { name: /^Hole \d+, / })).toHaveCount(6, { timeout: 90_000 });
-  expect(await pa.evaluate(() => (window as unknown as { __stills: number }).__stills)).toBe(6);
+  await expect(holes.getByRole("button", { name: /^Hole \d+, / })).toHaveCount(3, { timeout: 90_000 });
+  expect(await pa.evaluate(() => (window as unknown as { __stills: number }).__stills)).toBe(3);
   await pa.getByRole("button", { name: "Settings" }).click();
   await pa.getByRole("radiogroup", { name: "Course" }).getByRole("radio", { name: "Bumper Plains" }).click();
   await expect(holes.getByRole("button", { name: "Hole 1, Hello, par 2" })).toBeVisible();
@@ -755,6 +802,22 @@ test.describe("landscape", () => {
     await turnTo(page, "landscape");
     await holdsStill(page);
     await besideTheRail(page);
+  });
+
+  test("a generated hole keeps its weather and Drop clear of the rail and the dock", async ({ phones }) => {
+    test.setTimeout(150_000);
+    const [pa, pb] = await twoPhones(phones);
+    const id = await openLobby(pa, "golf", "turns", { Holes: "3", Biome: "Volcano", Seed: "9" });
+    await fillLobby(pa, [pb]);
+    for (const p of [pa, pb]) await expect(p.getByLabel(/hole 1 of 3/)).toBeVisible({ timeout: 60_000 });
+    for (const p of [pa, pb]) await expect(p.getByText("Teeing up")).toHaveCount(0, { timeout: COURSE_UP_MS });
+    const mine = (await meOn(pa)) === ((await getMatch(id)).turn as string) ? pa : pb;
+    await turnTo(mine, "landscape");
+    await holdsStill(mine);
+    await expectFitsScreen(mine);
+    const rail = (await mine.locator("[data-floating-bar]").boundingBox())!;
+    const lava = (await mine.getByRole("img", { name: /^Lava in/ }).boundingBox())!;
+    expect(lava.x).toBeGreaterThan(rail.x + rail.width);
   });
 
   test("a game: the turn in the rail, the menu, and the card", async ({ phones }) => {

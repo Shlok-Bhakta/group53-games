@@ -97,8 +97,30 @@ export const HEXHAVEN = {
 };
 
 export const GOLF = {
-  grass: { ice: "#86aec2", hills: "#5c9a4b", desert: "#b9744c" },
-  mow: { ice: "#91b7c9", hills: "#67a455", desert: "#c17e55" },
+  grass: {
+    ice: "#86aec2",
+    hills: "#5c9a4b",
+    desert: "#b9744c",
+    forest: "#7c8a4a",
+    volcano: "#4a4048",
+    swamp: "#6b7f3f",
+    city: "#6ba357",
+    orbit: "#8a86a6",
+    arcade: "#2b1b5a",
+    server: "#26323b",
+  },
+  mow: {
+    ice: "#91b7c9",
+    hills: "#67a455",
+    desert: "#c17e55",
+    forest: "#859350",
+    volcano: "#50464e",
+    swamp: "#738845",
+    city: "#75ad60",
+    orbit: "#918dad",
+    arcade: "#311f66",
+    server: "#2a3741",
+  },
   railShadow: "inset 0 0 0 14px #ece4d0, 0 18px 40px rgba(0,0,0,0.4)",
   cup: "#1d2a1a",
   ink: "#fbf9f3",

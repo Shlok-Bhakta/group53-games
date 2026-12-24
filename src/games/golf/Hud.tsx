@@ -6,18 +6,22 @@ import {
   CornersInIcon,
   CornersOutIcon,
   FlagPennantIcon,
+  FlameIcon,
   GolfIcon,
+  KeyReturnIcon,
   ListIcon,
   XIcon,
 } from "@phosphor-icons/react";
-import { BAG_SIZE, rarityOf, type Course, type Power, type Wind } from "../../../convex/golf/engine";
+import { BAG_SIZE, tierOf, type Course, type Power, type Wind } from "../../../convex/golf/engine";
 import type { Ball } from "../../../convex/golf/world";
 import { Button, IconButton } from "@/components/ui/button";
 import { AvatarStack, type Face } from "@/components/PlayerAvatar";
 import { FloatButton, FloatingTopBar, FloatPill } from "@/components/game/floating";
 import { useHold } from "@/components/game/hold";
 import { cn } from "@/lib/utils";
-import { ITEMS, RARITY_NAMES, whenOf } from "./items";
+import { plural } from "@/lib/text";
+import { ConfirmButton } from "@/components/ConfirmButton";
+import { itemOf, RARITY_NAMES, whenOf } from "./items";
 import { RARITY_COLORS } from "./palette";
 import type { Target } from "./useGolfLoop";
 import type { Round } from "./GolfWorld";
@@ -41,6 +45,9 @@ export type Hud = {
   endTurn: boolean;
   wind: Wind | null;
   era: number;
+  kit: number;
+  drop: boolean;
+  lava: number | null;
 };
 
 export function TopBar({
@@ -138,29 +145,43 @@ const WIND_NAMES: [number, string][] = [
   [0, "Breeze"],
 ];
 const COMPASS = ["east", "south-east", "south", "south-west", "west", "north-west", "north", "north-east"];
-export function WindVane({ wind, lowered }: { wind: Wind; lowered: boolean }) {
-  const turn = Math.atan2(wind.dir.y, wind.dir.x);
-  const name = WIND_NAMES.find(([from]) => wind.strength >= from)![1];
-  const toward = COMPASS[((Math.round(turn / (Math.PI / 4)) % 8) + 8) % 8];
+export function Weather({ wind, lava, lowered }: { wind: Wind | null; lava: number | null; lowered: boolean }) {
+  if (!wind && lava === null) return null;
   return (
-    <FloatPill
-      role="img"
-      aria-label={`${name}, blowing ${toward}`}
+    <div
       className={cn(
-        "absolute left-3 z-10 gap-1.5 py-1.5 pl-2.5 pr-3 font-display text-footnote transition-[top] duration-200",
+        "pointer-events-none absolute left-3 z-10 flex gap-2 transition-[top] duration-200",
         "phone-landscape:left-[calc(max(12px,var(--safe-left))+var(--rail-width)+8px)]",
         lowered
           ? "top-[calc(var(--safe-top)+148px)] phone-landscape:top-[calc(max(12px,var(--safe-top))+56px)]"
           : "top-[calc(var(--safe-top)+92px)] phone-landscape:top-[max(12px,var(--safe-top))]",
       )}
     >
+      {wind && <WindVane wind={wind} />}
+      {lava !== null && (
+        <FloatPill role="img" aria-label={lavaText(lava)} className="gap-1.5 py-1.5 pl-2.5 pr-3 font-display text-footnote">
+          <FlameIcon size={18} weight="fill" />
+          {lavaText(lava)}
+        </FloatPill>
+      )}
+    </div>
+  );
+}
+const lavaText = (shots: number) => (shots === 0 ? "Lava is up" : `Lava in ${plural(shots, "shot")}`);
+
+function WindVane({ wind }: { wind: Wind }) {
+  const turn = Math.atan2(wind.dir.y, wind.dir.x);
+  const name = WIND_NAMES.find(([from]) => wind.strength >= from)![1];
+  const toward = COMPASS[((Math.round(turn / (Math.PI / 4)) % 8) + 8) % 8];
+  return (
+    <FloatPill role="img" aria-label={`${name}, blowing ${toward}`} className="gap-1.5 py-1.5 pl-2.5 pr-3 font-display text-footnote">
       <ArrowRightIcon size={18} weight="bold" style={{ transform: `rotate(${turn}rad)` }} />
       {name}
     </FloatPill>
   );
 }
 
-export function TargetHint({ target, onCancel }: { target: Target | null; onCancel: () => void }) {
+export function TargetHint({ target, kit, onCancel }: { target: Target | null; kit: number; onCancel: () => void }) {
   return (
     <AnimatePresence>
       {target && (
@@ -172,7 +193,7 @@ export function TargetHint({ target, onCancel }: { target: Target | null; onCanc
           className={cn("absolute inset-x-0 top-[calc(var(--safe-top)+92px)] z-20 flex justify-center", BESIDE_RAIL)}
         >
           <FloatPill className="py-1 pl-4 pr-1 font-display text-callout">
-            {ITEMS[target.kind].hint}
+            {itemOf(target.kind, kit).hint}
             <IconButton label="Cancel" variant="bare" size="float" onClick={onCancel} className="-m-1">
               <span className="grid size-9 place-items-center rounded-full bg-muted">
                 <XIcon weight="bold" />
@@ -209,6 +230,7 @@ function Slot({
   on,
   can,
   era,
+  kit,
   onItem,
   onInfo,
 }: {
@@ -217,13 +239,14 @@ function Slot({
   on: boolean;
   can: boolean;
   era: number;
+  kit: number;
   onItem: (i: number) => void;
   onInfo: (p: Power) => void;
 }) {
   const hold = useHold(() => p && onInfo(p));
-  const item = p ? ITEMS[p] : null;
+  const item = p ? itemOf(p, kit) : null;
   const Ico = item?.icon;
-  const ring = p && era === 2 ? RARITY_COLORS[rarityOf(p)] : undefined;
+  const ring = p && era === 2 ? RARITY_COLORS[tierOf(p, kit)] : undefined;
   return (
     <FloatButton
       {...hold}
@@ -252,10 +275,10 @@ function Slot({
   );
 }
 
-function ItemInfo({ p, era, onClose }: { p: Power; era: number; onClose: () => void }) {
-  const item = ITEMS[p];
-  const when = era === 2 ? whenOf(p) : null;
-  const tier = rarityOf(p);
+function ItemInfo({ p, era, kit, onClose }: { p: Power; era: number; kit: number; onClose: () => void }) {
+  const item = itemOf(p, kit);
+  const when = era === 2 ? whenOf(p, kit) : null;
+  const tier = tierOf(p, kit);
   return (
     <motion.div
       initial={{ opacity: 0, y: 8 }}
@@ -297,6 +320,7 @@ export function Dock({
   onOverview,
   onReset,
   onEndTurn,
+  onDrop,
 }: {
   ref: Ref<HTMLDivElement>;
   hud: Hud;
@@ -310,6 +334,7 @@ export function Dock({
   onOverview: () => void;
   onReset: () => void;
   onEndTurn: () => void;
+  onDrop: () => void;
 }) {
   const found = useFound(hud.bag);
   const [info, setInfo] = useState<Power | null>(null);
@@ -327,21 +352,53 @@ export function Dock({
         "phone-landscape:right-[max(12px,var(--safe-right))] phone-landscape:left-[calc(max(12px,var(--safe-left))+var(--rail-width)+8px)] phone-landscape:px-0 phone-landscape:pb-[max(12px,var(--safe-bottom))]",
       )}
     >
+      {hud.drop && !info && (
+        <div className="absolute right-3 bottom-full phone-landscape:right-0">
+          <ConfirmButton
+            trigger={
+              <FloatButton aria-label="Drop at your checkpoint">
+                <KeyReturnIcon size={22} weight="bold" />
+              </FloatButton>
+            }
+            title="Drop at your checkpoint?"
+            detail="Your ball goes back to the last checkpoint you lit, or the tee. It costs a stroke and this shot."
+            keep="Play it from here"
+            confirm="Drop"
+            tone="default"
+            onConfirm={onDrop}
+          />
+        </div>
+      )}
       {tip && (
         <span
-          className="pointer-events-none absolute inset-x-3 bottom-full pb-1 text-center font-display text-footnote text-foreground [text-shadow:0_1px_3px_var(--background)]"
+          className={cn(
+            "pointer-events-none absolute inset-x-3 bottom-full pb-1 text-center font-display text-footnote text-foreground [text-shadow:0_1px_3px_var(--background)]",
+            hud.drop && "px-12",
+          )}
           aria-live="polite"
         >
-          {ITEMS[tip].name}: {ITEMS[tip].does}
+          {itemOf(tip, hud.kit).name}: {itemOf(tip, hud.kit).does}
         </span>
       )}
-      <AnimatePresence>{info && <ItemInfo key={info} p={info} era={hud.era} onClose={() => setInfo(null)} />}</AnimatePresence>
+      <AnimatePresence>
+        {info && <ItemInfo key={info} p={info} era={hud.era} kit={hud.kit} onClose={() => setInfo(null)} />}
+      </AnimatePresence>
       <div className="flex gap-2">
         {Array.from({ length: BAG_SIZE }, (_, i) => {
           const p = hud.bag[i];
           const on = target?.i === i || (!!p && hud.armed === p && i === hud.bag.indexOf(p));
           return (
-            <Slot key={`${i}-${p ?? "empty"}`} p={p} i={i} on={on} can={!!hud.can[i]} era={hud.era} onItem={onItem} onInfo={setInfo} />
+            <Slot
+              key={`${i}-${p ?? "empty"}`}
+              p={p}
+              i={i}
+              on={on}
+              can={!!hud.can[i]}
+              era={hud.era}
+              kit={hud.kit}
+              onItem={onItem}
+              onInfo={setInfo}
+            />
           );
         })}
       </div>
@@ -351,7 +408,7 @@ export function Dock({
       >
         {hud.slow && <span className="block truncate">Slow connection</span>}
         {hud.status && <span className="block truncate">{hud.status}</span>}
-        {hud.armed && <span className="block truncate">{ITEMS[hud.armed].name} next shot</span>}
+        {hud.armed && <span className="block truncate">{itemOf(hud.armed, hud.kit).name} next shot</span>}
       </span>
       {hud.endTurn ? (
         <Button size="xl" onClick={onEndTurn} className="border-0 px-5 font-display text-callout shadow-md">

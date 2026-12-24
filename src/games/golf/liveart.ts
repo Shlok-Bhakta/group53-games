@@ -1,14 +1,15 @@
-import { rng, type Course, type Theme, type Vec } from "../../../convex/golf/engine";
+import { inPoly, rng, type Course, type Theme, type Vec } from "../../../convex/golf/engine";
 import { cleared } from "../../../convex/golf/live";
 import { footAt, footWalks, KEG, roadPace, SURGE, surging, type Live } from "../../../convex/golf/wild";
-import { at, disk, faded, oval, path, slab, TAU, type View } from "./brush";
+import { at, disk, faded, inView, oval, path, polyInView, slab, TAU, type View } from "./brush";
 import { FOG, PLAIN_FOG, TOYS as T } from "./palette";
 import { lavaPool } from "./wildart";
 
 type Ctx = CanvasRenderingContext2D;
 
-export function drawKegs(ctx: Ctx, c: Course, live: Live | undefined, clock: number, t: number) {
+export function drawKegs(ctx: Ctx, c: Course, live: Live | undefined, clock: number, t: number, view: View) {
   c.wild!.kegs?.forEach((p, i) => {
+    if (!inView(view, p, 1.5)) return;
     const blow = live?.kegs[i] ?? KEG.whole;
     if (blow === KEG.gone) {
       faded(ctx, 0.55, () => {
@@ -52,42 +53,56 @@ export function drawKegs(ctx: Ctx, c: Course, live: Live | undefined, clock: num
   });
 }
 
-export function drawDarkStone(ctx: Ctx, c: Course, live: Live | undefined, clock: number, t: number) {
-  const up = surging(live, clock);
-  const glow = live?.surge && live.surge.at >= 0 ? Math.min(1, (clock - live.surge.at) / SURGE.glow) : 0;
-  c.wild!.surge?.forEach((poly, i) => {
-    if (up) {
-      lavaPool(ctx, poly, t);
-      return;
+type Vein = Vec[];
+const veins = new WeakMap<Vec[], Vein[]>();
+function veinsOf(poly: Vec[], i: number) {
+  const had = veins.get(poly);
+  if (had) return had;
+  const m = poly.reduce((a, p) => ({ x: a.x + p.x / poly.length, y: a.y + p.y / poly.length }), { x: 0, y: 0 });
+  const r = rng(i * 31 + 5);
+  const made = Array.from({ length: 6 }, (_, k) => {
+    let a = (k / 6) * TAU + r();
+    const vein = [m];
+    for (let j = 0; j < 4; j++) {
+      a += (r() - 0.5) * 1.3;
+      const p = { x: vein[j].x + Math.cos(a) * 0.75, y: vein[j].y + Math.sin(a) * 0.75 };
+      if (!inPoly(p, poly)) break;
+      vein.push(p);
     }
+    return vein;
+  });
+  veins.set(poly, made);
+  return made;
+}
+function cracks(ctx: Ctx, poly: Vec[], i: number) {
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  for (const vein of veinsOf(poly, i)) vein.forEach((p, k) => (k ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+  ctx.stroke();
+}
+
+export function drawDarkStone(ctx: Ctx, c: Course, view: View) {
+  c.wild!.surge?.forEach((poly, i) => {
+    if (!polyInView(view, poly)) return;
     path(ctx, poly);
     ctx.fillStyle = T.darkStone;
     ctx.fill();
-    ctx.save();
-    ctx.clip();
-    const m = poly.reduce((a, p) => ({ x: a.x + p.x / poly.length, y: a.y + p.y / poly.length }), { x: 0, y: 0 });
-    const r = rng(i * 31 + 5);
-    ctx.beginPath();
-    for (let k = 0; k < 6; k++) {
-      let a = (k / 6) * TAU + r(),
-        p = m;
-      ctx.moveTo(p.x, p.y);
-      for (let j = 0; j < 4; j++) {
-        a += (r() - 0.5) * 1.3;
-        p = { x: p.x + Math.cos(a) * 0.75, y: p.y + Math.sin(a) * 0.75 };
-        ctx.lineTo(p.x, p.y);
-      }
-    }
     ctx.strokeStyle = T.darkStoneCrack;
     ctx.lineWidth = 0.13;
-    ctx.stroke();
-    const warm = 0.35 + 0.15 * Math.sin(t * 2 + i) + glow * 0.6;
-    faded(ctx, Math.min(1, warm), () => {
+    cracks(ctx, poly, i);
+  });
+}
+export function drawSurge(ctx: Ctx, c: Course, live: Live | undefined, clock: number, t: number, view: View) {
+  const up = surging(live, clock);
+  const glow = live?.surge && live.surge.at >= 0 ? Math.min(1, (clock - live.surge.at) / SURGE.glow) : 0;
+  c.wild!.surge?.forEach((poly, i) => {
+    if (!polyInView(view, poly)) return;
+    if (up) return lavaPool(ctx, poly, t);
+    faded(ctx, Math.min(1, 0.35 + 0.15 * Math.sin(t * 2 + i) + glow * 0.6), () => {
       ctx.strokeStyle = glow > 0.5 ? T.lavaHot : T.lava;
       ctx.lineWidth = 0.09 + glow * 0.16;
-      ctx.stroke();
+      cracks(ctx, poly, i);
     });
-    ctx.restore();
   });
 }
 
@@ -258,16 +273,24 @@ function puff(theme: Theme, k: number) {
   const r = rng(k * 77 + 3);
   g.translate(PUFF_PX / 2, PUFF_PX / 2);
   g.scale(PUFF_PX / 2, PUFF_PX / 2);
-  g.filter = "blur(3px)";
+  const soft = (x: number, y: number, r: number, color: string) => {
+    const shade = g.createRadialGradient(x, y, r * 0.6, x, y, r * 1.12);
+    shade.addColorStop(0, color);
+    shade.addColorStop(1, `${color}00`);
+    g.beginPath();
+    g.arc(x, y, r * 1.12, 0, TAU);
+    g.fillStyle = shade;
+    g.fill();
+  };
   for (let j = 0; j < 9; j++) {
     const a = (j / 9) * TAU + r();
-    disk(g, Math.cos(a) * 0.44, Math.sin(a) * 0.4, 0.34 + r() * 0.12, low);
+    soft(Math.cos(a) * 0.44, Math.sin(a) * 0.4, 0.34 + r() * 0.12, low);
   }
-  disk(g, 0, 0, 0.62, low);
+  soft(0, 0, 0.62, low);
   for (let j = 0; j < 6; j++) {
     const a = (j / 6) * TAU + r() * 2;
     g.globalAlpha = 0.6;
-    disk(g, Math.cos(a) * 0.3 - 0.08, Math.sin(a) * 0.26 - 0.12, 0.22 + r() * 0.12, high);
+    soft(Math.cos(a) * 0.3 - 0.08, Math.sin(a) * 0.26 - 0.12, 0.22 + r() * 0.12, high);
   }
   sprites.set(key, cv);
   return cv;

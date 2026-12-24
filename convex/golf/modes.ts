@@ -145,7 +145,7 @@ export const GOLF_MODES = {
     board: "golf",
     slug: "turns",
     blurb:
-      "One course, one shot at a time: whoever's farthest from the cup goes next. Knock each other about, and keep your items from hole to hole.",
+      "One course, one shot at a time: whoever's farthest from the cup goes next. Every course is new: moving platforms, portals, shortcuts and a mega map to finish.",
     wants: "a round of golf",
     settings: [...golf(HOLES_FOR_A_DAY_OF_TURNS), SHOT_TIME],
   },
@@ -172,8 +172,7 @@ export const GOLF_MODES = {
     minPlayers: 2,
     board: "golf",
     slug: "live",
-    blurb:
-      "Everyone on the same hole at once. Shoot whenever you like, knock each other into the water, and sink it before the hole clock runs out.",
+    blurb: "Everyone on the same hole at once. Shoot whenever you like, blow each other up, and sink it before the hole clock runs out.",
     wants: "a live round of golf",
     settings: [
       ...golf(HOLES_LIVE),

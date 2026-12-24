@@ -53,6 +53,11 @@ describe("the generator", () => {
     const shapes = WILD_BIOMES.map((b) => JSON.stringify(draft(3, b.key, "spiral", 1)!.course.greens));
     expect(new Set(shapes).size).toBe(WILD_BIOMES.length);
   }, 30_000);
+  it("gives every small hole at least five boxes", () => {
+    for (const b of WILD_BIOMES)
+      for (const plan of ["trail", "islands", "warp", "spiral"] as const)
+        expect(draft(2, b.key, plan, 1)?.course.boxes.length ?? 5, `${b.key} ${plan}`).toBeGreaterThanOrEqual(5);
+  }, 60_000);
   it.each(PLANS)(
     "%s can be won from the edge of the circle round every checkpoint",
     (plan) => {

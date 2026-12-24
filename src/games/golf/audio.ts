@@ -325,6 +325,55 @@ export function fizzle() {
   tone(c, t, 660, 0.15, 0.05, 330, 0.5, 0.005);
 }
 
+export function warp() {
+  const c = live();
+  if (!c) return;
+  const t = now(c);
+  tone(c, t, 330, 0.28, 0.14, 990, 0.8, 0.01);
+  tone(c, t + 0.05, 495, 0.3, 0.07, 1480, 0.9, 0.01);
+  burst(c, t, 0.3, "bandpass", 700, 1.4, 0.1, 2600, 0.6);
+}
+
+export function roar() {
+  const c = live();
+  if (!c) return;
+  const t = now(c);
+  tone(c, t, 120, 0.5, 0.26, 72, 0.6, 0.05);
+  tone(c, t + 0.03, 181, 0.42, 0.12, 108, 0.6, 0.05);
+  burst(c, t, 0.5, "lowpass", 520, 1.6, 0.26, 200, 0.6);
+}
+
+export function rumble() {
+  const c = live();
+  if (!c) return;
+  const t = now(c);
+  tone(c, t, 48, 1.5, 0.4, 62, 0.5, 0.25);
+  burst(c, t, 1.6, "lowpass", 220, 0.8, 0.4, 480, 0.6);
+}
+
+export function fuse() {
+  const c = live();
+  if (!c) return;
+  burst(c, now(c), 0.9, "highpass", 3200, 0.8, 0.14, 5200, 0.3);
+}
+
+export function crossing() {
+  const c = live();
+  if (!c) return;
+  const t = now(c);
+  [0, 0.14].forEach((d) => tone(c, t + d, 880, 0.09, 0.09, undefined, 0.5, 0.004));
+}
+
+export function baa() {
+  const c = live();
+  if (!c) return;
+  const t = now(c);
+  for (let i = 0; i < 6; i++) {
+    tone(c, t + i * 0.065, i % 2 ? 392 : 430, 0.075, 0.1, i % 2 ? 380 : 415, 0.4, 0.008);
+    tone(c, t + i * 0.065, i % 2 ? 784 : 860, 0.075, 0.045, undefined, 0.4, 0.008);
+  }
+}
+
 let lastRoll = -1;
 export function rolling(speed: number, ground: Ground | null) {
   const s = ground ? Math.min(1, speed / 22) : 0;

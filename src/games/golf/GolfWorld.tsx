@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from "react-router";
 import { useQuery } from "convex/react";
 import { AnimatePresence, motion } from "motion/react";
 import { api } from "../../../convex/_generated/api";
-import { INSTANT, TARGETED, canShoot, preview, type Course } from "../../../convex/golf/engine";
+import { INSTANT, TARGETED, canShoot, phaseOf, preview, type Course } from "../../../convex/golf/engine";
 import { worldOf } from "../../../convex/golf/holes";
 import { useGoBack } from "@/components/AppHeader";
 import { FullscreenStage } from "@/components/game/floating";
@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 import { usePlayingIn } from "@/presence";
 import * as sound from "./audio";
 import type { Camera } from "./toy";
-import { BESIDE_RAIL, Dock, RoundBar, TargetHint, TopBar, WindVane, type Hud } from "./Hud";
+import { BESIDE_RAIL, Dock, RoundBar, TargetHint, TopBar, Weather, type Hud } from "./Hud";
 import { HoleResult } from "./HoleResult";
 import { useGolfLoop, type Aim, type Box, type History, type Target } from "./useGolfLoop";
 import { useGolfNet } from "./useGolfNet";
@@ -105,6 +105,9 @@ export default function GolfWorld({ course: COURSE, hole, round }: { course: Cou
     endTurn: false,
     wind: null,
     era: 0,
+    kit: 0,
+    drop: false,
+    lava: null,
   });
 
   useEffect(() => {
@@ -358,7 +361,7 @@ export default function GolfWorld({ course: COURSE, hole, round }: { course: Cou
   const tapItem = (i: number) => {
     const p = hud.bag[i];
     if (!p || !hud.can[i]) return;
-    if (TARGETED.includes(p)) {
+    if (TARGETED.includes(p) && phaseOf(p, hud.kit) !== "before") {
       setTarget(target?.i === i ? null : { i, kind: p });
       return;
     }
@@ -391,10 +394,8 @@ export default function GolfWorld({ course: COURSE, hole, round }: { course: Cou
       ) : (
         <TopBar ref={top} course={COURSE} hole={hole} others={others} hud={hud} onBack={goBack} />
       )}
-      {(hud.ready ? hud.wind : COURSE.wind) && (
-        <WindVane wind={(hud.ready ? hud.wind : COURSE.wind)!} lowered={!!aimingWith || !!round?.banner} />
-      )}
-      <TargetHint target={aimingWith} onCancel={() => setTarget(null)} />
+      <Weather wind={(hud.ready ? hud.wind : COURSE.wind) ?? null} lava={hud.lava} lowered={!!aimingWith || !!round?.banner} />
+      <TargetHint target={aimingWith} kit={hud.kit} onCancel={() => setTarget(null)} />
       {round?.banner && (
         <div className={cn("absolute inset-x-0 top-[calc(var(--safe-top)+92px)] z-20 flex justify-center", BESIDE_RAIL)}>
           {round.banner}
@@ -413,6 +414,7 @@ export default function GolfWorld({ course: COURSE, hole, round }: { course: Cou
         onOverview={() => setOverview((o) => !o)}
         onReset={() => send("reset")}
         onEndTurn={() => send("end")}
+        onDrop={() => send("drop")}
       />
 
       <div

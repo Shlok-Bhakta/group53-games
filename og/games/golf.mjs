@@ -9,13 +9,14 @@ export const golf = {
   paths: ["/golf"],
   page: {
     title: "Golf",
-    description: "Handmade and generated courses, up to 8 of you. Knock each other into the water and keep your items from hole to hole.",
+    description:
+      "Ten biomes, moving platforms, portals and Bigfoot, up to 8 of you. Blow each other up and keep your items from hole to hole.",
   },
   card: {
     word: "GOLF",
     states: ["green", "green", "yellow", "green"],
     tileSize: 118,
-    blurb: "One ball at a time, farthest from the cup first. Knock each other into the water.",
+    blurb: "One ball at a time, farthest from the cup first. Ride the platforms, take the shortcuts, blow each other up.",
   },
   modeTitles: { "golf:turns": "Golf", "golf:live": "Live golf", "golf:marathon": "Golf marathon" },
   text(m, { names, title }) {
@@ -35,7 +36,7 @@ export const golf = {
   },
   board(m, { side }) {
     const g = m.golf;
-    const theme = g?.theme === "ice" || g?.theme === "desert" ? g.theme : "hills";
+    const theme = g?.theme in GOLF.grass ? g.theme : "hills";
     const grass = GOLF.grass[theme];
     const mow = GOLF.mow[theme];
     return h(
