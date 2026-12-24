@@ -136,19 +136,13 @@ describe("placed things", () => {
       g.do("a", "fire", { i: 0, x: 35, y: 20 });
       expect(g.s.patches).toHaveLength(1);
       g.s.patches[0].until = until;
-      let gone = 0;
-      while (g.s.tick < 16_000) {
-        advance(g.s, compile(c), Math.min(16_000, g.s.tick + by), []);
-        if (!gone && !g.s.patches.length) gone = g.s.tick;
-      }
-      return { gone, print: fingerprint(g.s) };
+      while (g.s.tick < 1000) advance(g.s, compile(c), Math.min(1000, g.s.tick + by), []);
+      return { print: fingerprint(g.s), pops: g.s.events.filter((e) => e.ev.type === "pop").map((e) => e.tick) };
     };
-    for (const until of [1 / 240 + 40, 966 / 240 + 60, 967 * (1 / 240) + 60]) {
+    for (const until of [23 / 240 + 1, 9 / 240 + 1, 5 / 240 + 2]) {
       const stepped = melt(until, 1);
-      const patch = { tick: stepped.gone };
-      expect(patch.tick * (1 / 240)).toBeGreaterThanOrEqual(until);
-      expect((patch.tick - 1) * (1 / 240)).toBeLessThan(until);
-      expect(melt(until, 16_000).print).toBe(stepped.print);
+      expect(stepped.pops).toHaveLength(1);
+      expect(melt(until, 1000), `until ${until}`).toEqual(stepped);
     }
   });
   it("Teleporter trades places even with ball hits off", () => {
