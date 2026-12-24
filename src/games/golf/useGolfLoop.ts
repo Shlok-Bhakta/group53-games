@@ -2,16 +2,19 @@ import { useEffect, useRef, type Dispatch, type RefObject, type SetStateAction }
 import { toast } from "sonner";
 import {
   activeWind,
+  BALL_R,
   canShoot,
   dartPath,
   groundUnder,
   newSim,
-  rarityOf,
+  tierOf,
   usable,
   type Course,
   type Power,
 } from "../../../convex/golf/engine";
 import type { worldOf } from "../../../convex/golf/holes";
+import { scaleOf, surgePips } from "../../../convex/golf/live";
+import { surging } from "../../../convex/golf/wild";
 import {
   advance,
   afterPhase,
@@ -27,9 +30,9 @@ import {
 } from "../../../convex/golf/world";
 import { SEAT_COLORS } from "@/games/seats";
 import * as sound from "./audio";
-import { FX, LAST_BALL_COLOR, PALETTE, RARITY_COLORS } from "./palette";
-import { ITEMS } from "./items";
-import { allCups, drawFrame, refreshTheme, type Camera, type Fx, type Juice, type Other } from "./toy";
+import { FX, LAST_BALL_COLOR, PALETTE, RARITY_COLORS, TOYS } from "./palette";
+import { itemOf } from "./items";
+import { allCups, drawFrame, forgetSheets, refreshTheme, type Camera, type Fx, type Juice, type Other } from "./toy";
 import type { Hud } from "./Hud";
 import type { GolfNet } from "./useGolfNet";
 import type { HoleInfo, Round } from "./GolfWorld";
@@ -53,13 +56,16 @@ const CALM_FRAME_MS = 1000 / 30 - 2;
 const CALM_AFTER_S = 2;
 const CAMERA_STILL_PX = 0.05;
 export type History = { start: Packed; cmds: Cmd[] };
-const ACTS = new Set<Cmd["kind"]>(["shot", "use", "fire", "hop", "brake", "reset", "end"]);
+const ACTS = new Set<Cmd["kind"]>(["shot", "use", "fire", "hop", "brake", "reset", "end", "drop"]);
+const SCALED = new Set<Power>(["laser", "freeze", "honey"]);
 const LEAD = Math.round(TPS * 0.6);
 type Replay = { s: WorldState; cmds: Cmd[]; acts: Cmd[]; k: number; t: number; by: string | null; endAt: number | null; trail: Vec[] };
 
 function statusOf(b: Ball) {
   if (b.t < b.frozenUntil) return "Frozen";
-  if (b.chill) return "Iced: half carry";
+  if (b.chill) return b.kit ? "Iced: 1/5 carry" : "Iced: half carry";
+  if (b.slimed) return "Slimed: half carry";
+  if (b.adrift) return "Drifting";
   if (b.t < b.stunUntil) return "Stunned";
   if (b.rattled) return "Rattled";
   if (b.t < b.blindUntil) return "Blinded";
@@ -67,6 +73,13 @@ function statusOf(b: Ball) {
   if (b.t < b.coffeeUntil) return "Caffeinated";
   return null;
 }
+function lavaIn(s: WorldState) {
+  if (!s.live?.surge) return null;
+  const { lit, of } = surgePips(s);
+  return surging(s.live, s.tick / TPS) ? 0 : Math.max(1, of - lit);
+}
+const animated = ({ movers, wild }: Course) =>
+  movers.length > 0 || (!!wild && (wild.platforms.length > 0 || wild.traffic.length > 0 || wild.tides.length > 0));
 type Vec = { x: number; y: number };
 
 export type Box = {
@@ -169,6 +182,7 @@ export function useGolfLoop(props: LoopProps) {
         mines: s.mines,
         strikes: s.strikes,
         patches: s.patches,
+        live: s.live,
         t: s.tick / TPS,
         x: COURSE.cup.x,
         y: COURSE.cup.y,
@@ -178,7 +192,13 @@ export function useGolfLoop(props: LoopProps) {
     };
 
     const targetShape = (kind: Power, me: Ball, at: Vec | null) => {
-      const aimAt = ITEMS[kind].aim!;
+      const shape = itemOf(kind, me.kit ?? 0).aim!;
+      const far = me.kit ? scaleOf(COURSE) : 1;
+      const aimAt = {
+        ...shape,
+        ...(shape.range ? { range: shape.range * far } : {}),
+        ...(shape.r ? { r: SCALED.has(kind) ? shape.r * far : shape.r } : {}),
+      };
       if (aimAt.kind !== "dart" || !at) return { ...aimAt, at };
       const d = Math.hypot(at.x - me.x, at.y - me.y) || 1;
       return { ...aimAt, at, path: dartPath(WORLD, me, { x: (at.x - me.x) / d, y: (at.y - me.y) / d }, aimAt.range ?? 14) };
@@ -256,13 +276,13 @@ export function useGolfLoop(props: LoopProps) {
             }
             break;
           case "box": {
-            const tier = rarityOf(ev.item);
+            const tier = tierOf(ev.item, mine?.kit);
             const color = mine?.era === 2 ? RARITY_COLORS[tier] : undefined;
             if (isMe) sound.pickup();
             if (isMe && color && tier === 3) sound.legendary();
             fx.current.push({ kind: "boxpop", x: ev.x, y: ev.y, t, seed, color }, { kind: "spark", x: ev.x, y: ev.y, t, seed, color });
             if (color && tier >= 2) fx.current.push({ kind: "ring", x: ev.x, y: ev.y, t, seed, big: tier === 3 ? 2.6 : 1.6, color });
-            if (isMe) fx.current.push({ kind: "label", x: ev.x, y: ev.y, t, seed, text: ITEMS[ev.item].name, color });
+            if (isMe) fx.current.push({ kind: "label", x: ev.x, y: ev.y, t, seed, text: itemOf(ev.item, mine?.kit ?? 0).name, color });
             break;
           }
           case "reflect":
@@ -288,10 +308,10 @@ export function useGolfLoop(props: LoopProps) {
           case "steal":
             if (isMe) sound.pickup();
             fx.current.push({ kind: "spark", x: ev.x, y: ev.y, t, seed });
-            if (isMe) fx.current.push({ kind: "label", x: ev.x, y: ev.y, t, seed, text: `Stole ${ITEMS[ev.item].name}` });
+            if (isMe) fx.current.push({ kind: "label", x: ev.x, y: ev.y, t, seed, text: `Stole ${itemOf(ev.item, mine?.kit ?? 0).name}` });
             break;
           case "robbed":
-            if (isMe) fx.current.push({ kind: "label", x: ev.x, y: ev.y, t, seed, text: `Lost ${ITEMS[ev.item].name}` });
+            if (isMe) fx.current.push({ kind: "label", x: ev.x, y: ev.y, t, seed, text: `Lost ${itemOf(ev.item, mine?.kit ?? 0).name}` });
             break;
           case "launch":
             if (near) sound.whoosh();
@@ -379,7 +399,57 @@ export function useGolfLoop(props: LoopProps) {
             if (near) sound.fizzle();
             fx.current.push({ kind: "puff", x: ev.x, y: ev.y, t, seed });
             break;
+          case "warp":
+            if (near) sound.warp();
+            fx.current.push(
+              { kind: "ring", x: ev.x, y: ev.y, t, seed, big: 1.6, color: TOYS.portals[0] },
+              { kind: "spark", x: ev.x, y: ev.y, t, seed, color: TOYS.portals[0] },
+            );
+            break;
+          case "slime":
+            if (near) sound.honey();
+            fx.current.push({ kind: "puff", x: ev.x, y: ev.y, t, seed, color: TOYS.slime });
+            if (isMe) fx.current.push({ kind: "label", x: ev.x, y: ev.y, t, seed, text: "Slimed" });
+            break;
+          case "float":
+            if (near) sound.whoosh();
+            if (isMe) fx.current.push({ kind: "label", x: ev.x, y: ev.y, t, seed, text: "Drifting" });
+            break;
+          case "burst":
+            if (near) sound.land(1);
+            fx.current.push(
+              { kind: "puff", x: ev.x, y: ev.y, t, seed, color: TOYS.powder },
+              { kind: "ring", x: ev.x, y: ev.y, t, seed, big: 1.8, color: TOYS.powder },
+              { kind: "spark", x: ev.x, y: ev.y, t, seed, color: TOYS.powder },
+            );
+            break;
+          case "roar":
+            if (near) sound.roar();
+            fx.current.push({ kind: "horn", x: ev.x, y: ev.y, t, seed, big: 3 });
+            break;
+          case "light":
+            sound.crossing();
+            break;
+          case "surge":
+            sound.rumble();
+            shake.current = { t, power: 0.35, a: seed };
+            break;
+          case "fuse":
+            if (near) sound.fuse();
+            fx.current.push({ kind: "spark", x: ev.x, y: ev.y, t, seed, color: TOYS.spark });
+            break;
+          case "hitch":
+            if (near) sound.baa();
+            if (isMe) fx.current.push({ kind: "label", x: ev.x, y: ev.y, t, seed, text: "Hitched a ride" });
+            break;
+          case "drop":
+            if (isMe) fx.current.push({ kind: "label", x: ev.x, y: ev.y, t, seed, text: "Dropped" });
+            break;
           case "pop":
+            if (s.events.some((o) => o.id === id && o.tick === tick && o.ev.type === "drop")) {
+              fx.current.push({ kind: "puff", x: ev.x, y: ev.y, t, seed });
+              break;
+            }
             if (near) sound.blast(1);
             fx.current.push(
               { kind: "boom", x: ev.x, y: ev.y, t, seed, color: "big" },
@@ -625,7 +695,7 @@ export function useGolfLoop(props: LoopProps) {
         h !== shown.h ||
         Math.max(Math.abs(now.x - shown.x), Math.abs(now.y - shown.y), Math.abs(now.s - shown.s)) * now.s > CAMERA_STILL_PX ||
         Math.max(Math.abs(now.ox - shown.ox), Math.abs(now.oy - shown.oy)) > CAMERA_STILL_PX;
-      const moving = !quiet(s, COURSE) || n.off.size > 0 || fx.current.length > 0 || COURSE.movers.length > 0;
+      const moving = !quiet(s, COURSE) || n.off.size > 0 || fx.current.length > 0 || animated(COURSE);
       if (rp || moving || reframed || aim.current || tg) busyAt = t;
       if (t - busyAt < CALM_AFTER_S || nowMs - drawnAt >= CALM_FRAME_MS) {
         drawnAt = nowMs;
@@ -645,7 +715,7 @@ export function useGolfLoop(props: LoopProps) {
           hits: hits.current,
           aim: rp ? null : aim.current && me.t < me.blindUntil ? { ...aim.current, line: [] } : aim.current,
           air: { missiles: s.missiles, storms: s.storms },
-          target: tg && ITEMS[tg.kind].aim ? targetShape(tg.kind, me, targetAt.current) : null,
+          target: tg && itemOf(tg.kind, me.kit ?? 0).aim ? targetShape(tg.kind, me, targetAt.current) : null,
           inset: { top: bx.top, bottom: bx.bottom, left: bx.left, right: bx.right },
           others,
           myColor: lead ? ballColor(lead) : undefined,
@@ -664,10 +734,19 @@ export function useGolfLoop(props: LoopProps) {
         (p) => !rp && !!mine && (era === 2 ? usable(mine, p, !!r?.turns, onTurn) : mine.mode === "aim" && onTurn),
       );
       const endTurn = !rp && !!mine && afterPhase(s, mine);
+      const kit = mine?.kit ?? 0;
+      const drop =
+        shootable &&
+        !!mine &&
+        kit > 0 &&
+        mine.mode === "aim" &&
+        !!mine.home &&
+        Math.hypot(mine.x - mine.home.x, mine.y - mine.home.y) > BALL_R;
+      const lava = lavaIn(s);
       const wind = mine ? activeWind(mine, COURSE) : (COURSE.wind ?? null);
       const slow = n.pending.some((p) => !p.acked && nowMs - (p.at ?? nowMs) > SLOW_MS);
       const mode = mine ? mine.mode : null;
-      const hudNow = `${mode}|${mine?.bag.join()}|${mine?.armed}|${mine?.shot}|${mine?.holes}|${mine?.strokes}|${status}|${shootable}|${slow}|${focus?.id}|${can.join()}|${endTurn}|${wind?.dir.x},${wind?.dir.y},${wind?.strength}|${era}`;
+      const hudNow = `${mode}|${mine?.bag.join()}|${mine?.armed}|${mine?.shot}|${mine?.holes}|${mine?.strokes}|${status}|${shootable}|${slow}|${focus?.id}|${can.join()}|${endTurn}|${wind?.dir.x},${wind?.dir.y},${wind?.strength}|${era}|${kit}|${drop}|${lava}`;
       if (hudNow !== lastHud) {
         lastHud = hudNow;
         setHud({
@@ -685,6 +764,9 @@ export function useGolfLoop(props: LoopProps) {
           endTurn,
           wind,
           era,
+          kit,
+          drop,
+          lava,
         });
       }
     };
@@ -704,6 +786,7 @@ export function useGolfLoop(props: LoopProps) {
     };
     return () => {
       cancelAnimationFrame(raf);
+      forgetSheets(COURSE);
       sound.rolling(0, null);
     };
   }, [clock]);

@@ -33,7 +33,7 @@ export function GolfHoles({
   }, [generated, s.seed]);
   const args = {
     mode,
-    settings: { course: s.course, holes: s.holes, terrain: s.terrain, style: s.style, hazards: s.hazards, seed: s.seed, boxes: s.boxes },
+    settings: { course: s.course, holes: s.holes, biome: s.biome, mega: s.mega, seed: s.seed, boxes: s.boxes },
   };
   const key = JSON.stringify(args);
   const data = useQuery(api.golf.preview, generated && !s.seed ? "skip" : args);
@@ -45,7 +45,7 @@ export function GolfHoles({
     return () => clearTimeout(id);
   }, [key, generated, s.seed]);
   const [open, setOpen] = useState<number | null>(null);
-  const total = data?.total ?? s.holes ?? 9;
+  const total = data?.total ?? s.holes ?? 3;
   const holes = data?.holes ?? Array.from({ length: total }, () => null);
   const shown = open !== null ? holes[open] : null;
   return (

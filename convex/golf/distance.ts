@@ -1,5 +1,6 @@
 import { closest, groundAt, HAZARDS, nearSegs, type Course, type World } from "./engine";
 import { hyp } from "./dmath";
+import type { Leg } from "./wild";
 
 const S = 1;
 const TOLL = 40;
@@ -111,3 +112,24 @@ function walk(c: Course, w: World): Walk {
 }
 
 export const reachable = (c: Course, w: World, x: number, y: number) => walk(c, w).onFoot(x, y) || hyp(x - c.cup.x, y - c.cup.y) < 1.5;
+
+export function alongLine(line: Leg[]): Field {
+  const rest = line.map(() => 0);
+  for (let i = line.length - 2; i >= 0; i--) rest[i] = rest[i + 1] + lengthOf(line[i + 1]);
+  return (x, y) => {
+    let off = Infinity,
+      left = 0;
+    line.forEach((g, i) => {
+      if (g.kind === "portal" || g.kind === "cannon") return;
+      const at = closest({ x, y }, g.from, g.to),
+        d = hyp(x - at.x, y - at.y);
+      if (d >= off) return;
+      off = d;
+      left = rest[i] + hyp(g.to.x - at.x, g.to.y - at.y);
+    });
+    return left + off;
+  };
+}
+const lengthOf = (g: Leg) => (g.kind === "portal" || g.kind === "cannon" ? 0 : hyp(g.to.x - g.from.x, g.to.y - g.from.y));
+
+export const toGo = (c: Course, w: World): Field => (c.line?.length ? alongLine(c.line) : distanceField(c, w));

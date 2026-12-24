@@ -131,6 +131,18 @@ export const golfWorld = internalQuery({
   },
 });
 
+export const golfHole = internalQuery({
+  args: { matchId: v.id("matches"), n: v.number() },
+  handler: async (ctx, { matchId, n }) => {
+    assertTestDeployment();
+    const row = await ctx.db
+      .query("golfCourses")
+      .withIndex("by_match", (q) => q.eq("matchId", matchId).eq("n", n))
+      .unique();
+    return row?.course;
+  },
+});
+
 export const golfStall = internalMutation({
   args: {},
   handler: async (ctx) => {

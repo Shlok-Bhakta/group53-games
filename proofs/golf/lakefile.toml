@@ -1,0 +1,10 @@
+name = "golf"
+defaultTargets = ["Golf"]
+
+[[require]]
+name = "mathlib"
+scope = "leanprover-community"
+rev = "v4.26.0"
+
+[[lean_lib]]
+name = "Golf"

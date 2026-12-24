@@ -1,6 +1,7 @@
 import { compile, rng, type Course, type Power } from "./engine";
 import { worldOf } from "./holes";
 import { SANDBOX } from "./sandbox";
+import { draft, type Plan } from "./wilds/compose";
 import { advance, applyCmd, cmdOrder, fingerprint, newWorld, pack, TPS, unpack, type Cmd, type Packed, type Rules } from "./world";
 
 export function chaos(seed = 1): { cmds: Cmd[]; checkpoints: number[] } {
@@ -56,8 +57,28 @@ export function play(
 
 const V2: Rules = { cap: 99, turns: false, knockFree: true, markR: 0, respawn: true, v: 2 };
 
+const KIT: Rules = { ...V2, kit: 1, markR: 3.2 };
+const WILD: [string, Plan, Power[]][] = [
+  ["hills", "trail", ["laser", "mine", "rocket"]],
+  ["forest", "warp", ["shove", "gust", "phase"]],
+  ["ice", "trail", ["freeze", "jumbo", "pad"]],
+  ["desert", "spiral", ["laser", "honey", "bumper"]],
+  ["volcano", "trail", ["freeze", "shield", "teleport"]],
+  ["swamp", "islands", ["honey", "magnet", "mine"]],
+  ["city", "trail", ["pad", "teleport", "laser"]],
+  ["orbit", "warp", ["phase", "gust", "shove"]],
+  ["arcade", "trail", ["jumbo", "bumper", "rocket"]],
+  ["server", "mega", ["pickpocket", "laser", "mulligan"]],
+];
+const opening = ({ cmds, checkpoints }: ReturnType<typeof chaos>) => ({ cmds, checkpoints: checkpoints.slice(0, 2) });
+const wildFingerprints = () =>
+  Object.fromEntries(
+    WILD.map(([biome, plan, bag], i) => [`wild-${biome}`, play(opening(chaos(20 + i)), bag, KIT, draft(3, biome, plan, 1)!.course)]),
+  );
+
 export function allFingerprints() {
   return {
+    ...wildFingerprints(),
     chaos1: play(chaos(1)),
     chaos2: play(chaos(2), ["bouncy", "jumbo", "spring"]),
     chaos3: play(chaos(3), ["cart", "rocket", "laser"]),

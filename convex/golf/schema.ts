@@ -34,6 +34,7 @@ export const golfTables = {
       v.literal("turn"),
       v.literal("pickup"),
       v.literal("end"),
+      v.literal("drop"),
     ),
     a: v.optional(v.number()),
     p: v.optional(v.number()),

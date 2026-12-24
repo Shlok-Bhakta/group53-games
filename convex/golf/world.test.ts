@@ -16,7 +16,6 @@ import {
   type Power,
 } from "./engine";
 import { datan, datan2, dcos, dexp, dlog, dpow, dsin, hyp } from "./dmath";
-import { buildHole } from "./build";
 import { courseOf, worldOf } from "./holes";
 import { SANDBOX } from "./sandbox";
 import {
@@ -793,43 +792,6 @@ describe("playing a hole", () => {
     Object.assign(at(s, "a"), { x: spin.at.x + 2 });
     expect(quiet(s, SANDBOX)).toBe(false);
   });
-
-  const settles = (seed: number, n: number, a: number, p: number) => {
-    const c = buildHole({ course: 0, terrain: 2, style: 0, hazards: 1, seed }, n, "k");
-    const s = newWorld(c);
-    applyCmd(s, c, { tick: 0, by: "a", seq: 0, kind: "join" });
-    advance(s, compile(c), TPS * 12, [{ tick: 0, by: "a", seq: 1, kind: "shot", a, p }]);
-    return { c, s };
-  };
-
-  test("a ball that stops just past the tip of a sweeper's swing lets the world sleep", () => {
-    const { c, s } = settles(3, 4, Math.PI / 2, 0.96);
-    expect(c.movers.map((m) => m.kind)).toEqual(["sweeper"]);
-    expect(at(s, "a").mode).toBe("aim");
-    expect(quiet(s, c)).toBe(true);
-  }, 120_000);
-
-  test("a ball that stops just short of a windmill's mouth lets the world sleep", () => {
-    const { c, s } = settles(2, 1, (15 * Math.PI) / 16, 0.89);
-    expect(c.movers.map((m) => m.kind)).toEqual(["windmill"]);
-    expect(at(s, "a").mode).toBe("aim");
-    expect(quiet(s, c)).toBe(true);
-  }, 120_000);
-
-  test("a ball resting by a marathon door plays the same stepped as fast-forwarded", () => {
-    const c = buildHole({ course: 0, chain: 1, terrain: 0, style: 0, hazards: 1, seed: 3 }, 1, "k");
-    expect(c.movers.map((m) => m.kind)).toEqual(["door"]);
-    const w = compile(c);
-    const s = newWorld(c);
-    applyCmd(s, c, { tick: 0, by: "a", seq: 0, kind: "join" });
-    advance(s, w, TPS * 12, [{ tick: 0, by: "a", seq: 1, kind: "shot", a: -1.780235837, p: 0.676 }]);
-    expect(quiet(s, c)).toBe(true);
-    const fast = unpack(pack(s)),
-      slow = unpack(pack(s));
-    advance(fast, w, TPS * 32, []);
-    while (slow.tick < TPS * 32) stepWorld(slow, w);
-    expect([at(fast, "a").x, at(fast, "a").y]).toEqual([at(slow, "a").x, at(slow, "a").y]);
-  }, 120_000);
 
   test("a Ghost shot that stops in the crate's run goes back like any bad Ghost stop, and the next shot plays from there", () => {
     const s = crowd(["a"]);

@@ -138,14 +138,14 @@ for (const scheme of ["dark", "light"] as const) {
       await page.screenshot({ path: `e2e/.state/screens/${scheme}-golfgame-${name}.png`, animations: "allow", fullPage: full });
     };
     const seed = process.env.SEED ?? "4242";
-    const style = process.env.STYLE ?? "Both";
+    const biome = process.env.BIOME ?? "Mixed";
     await a.goto("/golf/mode/turns");
     await a.getByRole("button", { name: "Settings" }).click();
-    await a.getByRole("radiogroup", { name: "Holes like" }).getByRole("radio", { name: style, exact: true }).click();
+    await a.getByRole("radiogroup", { name: "Biome" }).getByRole("radio", { name: biome, exact: true }).click();
     await a.getByRole("textbox", { name: "Seed" }).fill(seed);
     await a.getByRole("textbox", { name: "Seed" }).press("Enter");
     await shot("mode", a, true);
-    await expect(a.getByRole("list", { name: "The holes" }).getByRole("button", { name: /^Hole \d+, / })).toHaveCount(6, {
+    await expect(a.getByRole("list", { name: "The holes" }).getByRole("button", { name: /^Hole \d+, / })).toHaveCount(3, {
       timeout: 120_000,
     });
     await a.getByRole("textbox", { name: "Seed" }).scrollIntoViewIfNeeded();
@@ -185,8 +185,8 @@ for (const scheme of ["dark", "light"] as const) {
     await shot("item-info", first);
     await first.getByRole("dialog", { name: "Teleporter" }).click();
     await slot.click();
-    await shot("item-aim", first);
-    await first.getByRole("button", { name: "Cancel" }).click();
+    await expect(first.getByText("Teleporter next shot")).toBeVisible();
+    await shot("item-armed", first);
     const holeCard = a.getByRole("list", { name: /Hole 1 scores/ });
     for (let k = 0; k < 40 && !(await holeCard.isVisible()); k++) {
       const p = await up();

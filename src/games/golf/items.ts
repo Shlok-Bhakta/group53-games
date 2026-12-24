@@ -33,7 +33,7 @@ import {
   TargetIcon,
   type Icon,
 } from "@phosphor-icons/react";
-import { LASER_R, PAD, PHASES, placedBumperR, PLACED_BUMPER, POWERS, type Phase, type Power } from "../../../convex/golf/engine";
+import { LASER_R, PAD, phaseOf, placedBumperR, PLACED_BUMPER, POWERS, type Phase, type Power } from "../../../convex/golf/engine";
 import { maskOn, type Settings } from "../../../convex/modes";
 import { ELEPHANT, FREEZE_R, PICKPOCKET, PISTOL, SHOVE, STORM, TELEPORT } from "../../../convex/golf/world";
 
@@ -62,12 +62,12 @@ const WHEN: Record<Phase, string> = {
   both: "Before or after your shot",
   any: "Any time, even on someone else's turn",
 };
-export const whenOf = (p: Power) => {
-  const ph = PHASES[p];
+export const whenOf = (p: Power, kit: number) => {
+  const ph = phaseOf(p, kit);
   return ph ? WHEN[ph] : null;
 };
 
-export const ITEMS: Record<Power, ItemUI> = {
+const ITEMS: Record<Power, ItemUI> = {
   rocket: {
     name: "Rocket Driver",
     does: "Your next shot hits nearly twice as hard.",
@@ -258,3 +258,58 @@ export const ITEMS: Record<Power, ItemUI> = {
     aim: { kind: "area", r: placedBumperR(PLACED_BUMPER.uses) },
   },
 };
+
+const ON_NEW_HOLES: Partial<Record<Power, Partial<ItemUI>>> = {
+  rocket: {
+    does: "Your next shot hits nearly twice as hard and blows up any ball it touches.",
+    catch: "Easy to overcook when the ground runs out.",
+  },
+  jumbo: {
+    does: "Your ball is huge for one shot. It flattens bumpers, trees and whatever drives into it.",
+    catch: "It still has to fit across the bridge.",
+  },
+  laser: {
+    does: "Tap a spot. A beat later it blows up every ball, tree and machine under it and burns off the fog.",
+    catch: "It doesn't check whose ball it is. Hit a portal and the other end goes up too.",
+  },
+  mine: {
+    does: "Buried where you tap. The next ball over it blows up.",
+    catch: "Anyone's ball, yours included. Leave it on a platform and it rides along.",
+  },
+  freeze: {
+    does: "Tap a spot. Water and lava there turn to ice, and balls there are iced: their next shot goes about a fifth as far.",
+    catch: "The ice melts after anyone's second shot.",
+  },
+  honey: { catch: "Gone after anyone's second shot. Leave it on a platform and it rides along." },
+  shove: {
+    does: "Nudges the first ball on your line a few units.",
+    catch: "A wall in the way stops it. So does a pad or the ring round the cup.",
+  },
+  teleport: {
+    does: "Your next shot swaps places with the first ball it touches, even one by the cup.",
+    catch: "You swap checkpoints too. It passes balls still on a pad, and an Electromagnet stops it.",
+    aim: undefined,
+    hint: undefined,
+  },
+  pickpocket: {
+    does: "Takes a random item from the first ball on your line.",
+    catch: "A wall in the way stops it. So does a pad or the ring round the cup.",
+  },
+  gust: {
+    does: "A gale blows the way you point and clears the fog. Every ball's next shot feels it once.",
+    catch: "Yours too.",
+  },
+  pad: {
+    does: "Drop a pad that fires the next ball over it the way you pointed it.",
+    catch: "One ball, yours included. One pad at a time.",
+  },
+  bumper: {
+    does: "Drop a bumper where you tap. The next ball to hit it goes flying.",
+    catch: "One hit. Not by the cup or on a pad.",
+  },
+};
+const NEW_ITEMS = Object.fromEntries(Object.entries(ITEMS).map(([p, item]) => [p, { ...item, ...ON_NEW_HOLES[p as Power] }])) as Record<
+  Power,
+  ItemUI
+>;
+export const itemOf = (p: Power, kit: number) => (kit ? NEW_ITEMS : ITEMS)[p];

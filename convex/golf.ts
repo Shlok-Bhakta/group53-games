@@ -25,11 +25,13 @@ import {
   type Rules,
   type WorldState,
 } from "./golf/world";
-import { buildHole, chained, genKey, genOpts, holeCount, holeKey, roomOf } from "./golf/build";
-import { asPlayed } from "./golf/chain";
-import { generateHole } from "./golf/gen";
+import { buildHole, genKey, holeCount, holeKey, roomOf, slotOf } from "./golf/build";
+import { MIXED } from "./golf/biomes";
+import { caddieShot } from "./golf/wilds/caddie";
+import { FINALE, wildRoom } from "./golf/wilds/room";
+import { scaleOf } from "./golf/live";
 import { bestShot } from "./golf/bot";
-import { distanceField } from "./golf/distance";
+import { toGo } from "./golf/distance";
 import { activeSeats, capOf, honors, IDLE_OUT, MARK_R, newRound, nextUp, standings, totals, type GolfState } from "./golf/round";
 import { ONLINE_WINDOW_MS } from "./presenceConfig";
 import { isMode, settingsOf, type ModeKey } from "./modes";
@@ -308,6 +310,7 @@ export const act = mutation({
       v.literal("brake"),
       v.literal("reset"),
       v.literal("end"),
+      v.literal("drop"),
     ),
     clientTick: v.number(),
     seq: v.number(),
@@ -480,8 +483,7 @@ async function giveTurn(
   now: number,
 ) {
   const seatOfId = (id: string) => match.players.findIndex((p) => p.userId === id);
-  const field = distanceField(course, worldOf(course));
-  const next = nextUp(s, field, seatOfId, st.order) as Id<"users"> | null;
+  const next = nextUp(s, toGo(course, worldOf(course)), seatOfId, st.order) as Id<"users"> | null;
   if (!next) {
     if (match.turn && s.balls.some((b) => b.mode === "sunk"))
       await insertCmd(ctx, w, { tick: Math.max(s.tick, tickAt(w, now)), by: match.turn, kind: "turn" });
@@ -556,15 +558,32 @@ export const caddie = internalAction({
     s.events.length = 0;
     const b = s.balls.find((o) => o.id === info.turn);
     if (!b || b.mode !== "aim" || (b.turnShots ?? 0) > 0) return;
-    const shot = bestShot(w, pack(s), info.turn, undefined, {
+    const shaky = (a: number, p: number, hands: number) => ({
+      a: a + (Math.random() - 0.5) * hands,
+      p: Math.min(1, Math.max(0.05, p * (1 + (Math.random() - 0.5) * hands * 1.3))),
+    });
+    const line = caddieShot(s, w, b);
+    if (line) {
+      const at = Math.max(line.tick, s.tick);
+      const wait = Math.max(0, info.startAt + (at * 1000) / TPS - Date.now() - CADDIE_EARLY_MS);
+      await ctx.scheduler.runAfter(wait, internal.golf.caddieShoot, {
+        id,
+        moveCount,
+        ...shaky(line.a, line.p, CADDIE_HANDS.line),
+        x: b.x,
+        y: b.y,
+        why,
+        at,
+      });
+      return;
+    }
+    const shot = bestShot(w, pack(s), info.turn, toGo(info.course, w), {
       angles: 24,
       powers: [0.15, 0.3, 0.45, 0.6, 0.8, 1],
       sinkWithin: CADDIE_SINK,
     });
     if (!shot) return;
-    const a = shot.a + (Math.random() - 0.5) * 0.12,
-      p = Math.min(1, Math.max(0.05, shot.p * (1 + (Math.random() - 0.5) * 0.16)));
-    await ctx.runMutation(internal.golf.caddieShoot, { id, moveCount, a, p, x: b.x, y: b.y, why });
+    await ctx.runMutation(internal.golf.caddieShoot, { id, moveCount, ...shaky(shot.a, shot.p, CADDIE_HANDS.open), x: b.x, y: b.y, why });
   },
 });
 
@@ -577,8 +596,9 @@ export const caddieShoot = internalMutation({
     x: v.number(),
     y: v.number(),
     why: v.union(v.literal("timeout"), v.literal("away")),
+    at: v.optional(v.number()),
   },
-  handler: async (ctx, { id, moveCount, a, p, x, y, why }) => {
+  handler: async (ctx, { id, moveCount, a, p, x, y, why, at }) => {
     const match = await ctx.db.get(id);
     if (!match || match.status !== "active" || match.moveCount !== moveCount || !match.turn) return;
     const st = match.state as GolfState;
@@ -588,10 +608,10 @@ export const caddieShoot = internalMutation({
     if (!w || !course || !snap) return;
     const s = await stateNow(ctx, w, course, unpack(snap.state as Packed), Date.now());
     const b = s.balls.find((o) => o.id === match.turn);
-    if (!b || b.mode !== "aim" || (b.turnShots ?? 0) > 0 || Math.hypot(b.x - x, b.y - y) > 0.01) return;
+    if (!b || b.mode !== "aim" || (b.turnShots ?? 0) > 0 || (!b.ride && Math.hypot(b.x - x, b.y - y) > 0.01)) return;
     const seat = seatOf(match, match.turn);
     if (why === "away" && st.idle[seat] < IDLE_OUT) return;
-    const tick = Math.max(s.tick, tickAt(w, Date.now()), st.turnTick + 1);
+    const tick = Math.max(s.tick, tickAt(w, Date.now()), st.turnTick + 1, at ?? 0);
     await insertCmd(ctx, w, { tick, by: match.turn, kind: "shot", a, p });
     await ctx.db.patch(match._id, { state: { ...st, idle: st.idle.map((n, k) => (k === seat ? n + 1 : n)) } });
     if (why === "timeout")
@@ -640,6 +660,8 @@ export const turnGrace = internalMutation({
   },
 });
 const CADDIE_SINK = 4;
+const CADDIE_HANDS = { line: 0.05, open: 0.12 };
+const CADDIE_EARLY_MS = 400;
 
 export const here = mutation({
   args: { id: v.id("matches") },
@@ -660,7 +682,7 @@ export const here = mutation({
     }
   },
 });
-const BUILD_STALL_MS = 90_000;
+const BUILD_STALL_MS = 150_000;
 
 export const holeClock = internalMutation({
   args: { id: v.id("matches"), hole: v.number() },
@@ -746,8 +768,9 @@ async function startHole(ctx: MutationCtx, match: Doc<"matches">, n: number) {
   const last = behind.find((id) => sofar[match.players.findIndex((p) => p.userId === id)] === worst);
   const rules: Rules = {
     v: 2,
+    ...(st.kit || course.wild ? { kit: 1 } : {}),
     ...(last ? { last } : {}),
-    cap: capOf(course.par),
+    cap: capOf(course),
     turns,
     knockFree: true,
     respawn: true,
@@ -771,7 +794,7 @@ async function startHole(ctx: MutationCtx, match: Doc<"matches">, n: number) {
     await ctx.db.patch(match._id, { state: next });
     await giveTurn(ctx, w, { ...match, state: next }, next, course, s, now);
   } else {
-    const minutes = settings.holeTime ?? 3;
+    const minutes = (settings.holeTime ?? 3) * scaleOf(course);
     await ctx.db.patch(match._id, { state: { ...next, clockAt: now + minutes * 60_000 }, lastActivityAt: now });
     await ctx.scheduler.runAfter(minutes * 60_000, internal.golf.holeClock, { id: match._id, hole: n });
     if (n > 0)
@@ -790,13 +813,11 @@ export const build = internalAction({
     if (!info) return;
     const s = info.settings;
     const room = async (n: number) =>
-      s.course === 0 ? ((await ctx.runQuery(internal.golf.previewHole, { key: genKey(s), n })) ?? roomOf(s, n)) : undefined;
-    const last = chained(s, info.built) ? await room(info.built - 1) : undefined;
-    let before = last && info.last ? asPlayed(last, info.last) : last;
+      s.course === 0 ? ((await ctx.runQuery(internal.golf.previewHole, { key: genKey(s), n: slotOf(s, n) })) ?? roomOf(s, n)) : undefined;
+    let before = info.last;
     for (let n = info.built; n < info.total; n++) {
-      const made = await room(n);
-      const course = buildHole(s, n, holeKey(id, n), made, before);
-      before = made && asPlayed(made, course);
+      const course = buildHole(s, n, holeKey(id, n), await room(n), before);
+      before = course;
       if (!(await ctx.runMutation(internal.golf.addHole, { id, n, course }))) return;
     }
   },
@@ -903,6 +924,7 @@ export const golfHooks: GameHooks = {
   timeoutWarning: "or your caddie takes the shot",
 };
 
+const PREVIEW_LANES = 2;
 const PREVIEW_KEEP_MS = 2 * 24 * 60 * 60 * 1000;
 const golfSettings = (mode: string, raw: Record<string, number>) =>
   isMode(mode) && mode.startsWith("golf:") ? settingsOf(mode, raw) : null;
@@ -925,7 +947,10 @@ export const preview = query({
     const made = new Map(rows.map((r) => [r.n, r.course as Course]));
     return {
       total,
-      holes: Array.from({ length: total }, (_, n) => (made.has(n) ? buildHole(rooms, n, `preview-${key}-${n}`, made.get(n)) : null)),
+      holes: Array.from({ length: total }, (_, n) => {
+        const room = made.get(slotOf(s, n));
+        return room ? buildHole(rooms, n, `preview-${key}-${n}`, room) : null;
+      }),
     };
   },
 });
@@ -946,7 +971,8 @@ export const requestPreview = mutation({
     if (job && job.total >= total && now - job.at < 3 * 60_000) return;
     if (job) await ctx.db.patch(job._id, { total: Math.max(total, job.total), at: now });
     else await ctx.db.insert("golfPreviewJobs", { key, total, at: now });
-    await ctx.scheduler.runAfter(0, internal.golf.makePreview, { key, total, ...genOpts(s, 0) });
+    for (let lane = 0; lane < PREVIEW_LANES; lane++)
+      await ctx.scheduler.runAfter(0, internal.golf.makePreview, { key, total, n: lane, seed: s.seed, biome: s.biome, mega: s.mega });
   },
 });
 
@@ -956,15 +982,18 @@ export const makePreview = internalAction({
     total: v.number(),
     seed: v.number(),
     n: v.number(),
-    terrain: v.number(),
-    style: v.number(),
-    hazards: v.number(),
+    biome: v.optional(v.number()),
+    mega: v.optional(v.number()),
+    terrain: v.optional(v.number()),
+    style: v.optional(v.number()),
+    hazards: v.optional(v.number()),
   },
-  handler: async (ctx, { key, total, seed, terrain, style, hazards }) => {
-    for (let n = 0; n < total; n++) {
-      if (await ctx.runQuery(internal.golf.previewHole, { key, n })) continue;
-      const course = generateHole({ seed, n, terrain, style, hazards });
-      await ctx.runMutation(internal.golf.savePreview, { key, n, course });
+  handler: async (ctx, { key, total, seed, n: lane, biome = MIXED, mega = 1 }) => {
+    for (let k = lane; k < total; k += PREVIEW_LANES) {
+      const slot = mega !== 0 && k > 0 && k === total - 1 ? FINALE : k;
+      if (await ctx.runQuery(internal.golf.previewHole, { key, n: slot })) continue;
+      const course = wildRoom({ seed, biome, slot });
+      await ctx.runMutation(internal.golf.savePreview, { key, n: slot, course });
     }
   },
 });

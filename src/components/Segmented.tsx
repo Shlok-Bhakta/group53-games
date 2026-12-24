@@ -3,6 +3,9 @@ import { RadioGroup } from "radix-ui";
 import { motion } from "motion/react";
 import { cn } from "@/lib/utils";
 
+const MOST_IN_A_ROW = 6;
+const WRAPPED_COLUMNS = 3;
+
 export function Segmented<T extends string>({
   value,
   onChange,
@@ -21,7 +24,7 @@ export function Segmented<T extends string>({
       value={value}
       onValueChange={(v) => onChange(v as T)}
       className="grid rounded-md bg-muted p-1"
-      style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
+      style={{ gridTemplateColumns: `repeat(${options.length > MOST_IN_A_ROW ? WRAPPED_COLUMNS : options.length}, minmax(0, 1fr))` }}
     >
       {options.map((o) => (
         <RadioGroup.Item

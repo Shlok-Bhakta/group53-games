@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
+import type { FunctionArgs } from "convex/server";
 import type { Course, Power } from "./engine";
 import { bestShot } from "./bot";
+import { genKey, roomOf } from "./build";
 import { courseOf, worldOf } from "./holes";
 import type { GolfState } from "./round";
 import { advance, applyCmd, newWorld, pack, TPS, unpack, type Packed } from "./world";
@@ -143,6 +145,17 @@ describe("a turn-based round", () => {
     expect((await pushes(t)).some((p) => p.userId === seats[0].userId && p.title === "Your shot")).toBe(true);
   });
 
+  test("a game from before the kit plays out under the rules it started with", async () => {
+    const t = setup();
+    const { id } = await game(t, 2, "golf:turns", { course: 1, holes: 3 }, false);
+    const { kit, ...before } = await stateOf(t, id);
+    expect(kit).toBe(1);
+    await t.run((ctx) => ctx.db.patch(id, { state: before }));
+    await t.action(internal.golf.build, { id });
+    const { s } = await worldNow(t, id);
+    expect(s.rules).toMatchObject({ v: 2, cap: 6 });
+    expect([s.rules?.kit, ...s.balls.map((b) => b.kit)]).toEqual([undefined, undefined, undefined]);
+  });
   test("only the player on turn can shoot, and only once", async () => {
     const t = setup();
     const { id, seats } = await game(t, 2, "golf:turns", { course: 1, holes: 3 });
@@ -448,8 +461,9 @@ describe("a marathon", () => {
     const m = await get(t, id);
     expect(seats.map((p) => p.userId)).toContain(m.turn);
     const holes = await Promise.all([0, 1, 2].map((n) => courseOfHole(t, id, n)));
-    expect(holes.map((c) => c.gates?.length ?? 0)).toEqual([0, 1, 1]);
-    expect(holes.every((c) => c.greens.every((g) => g.rim !== false))).toBe(true);
+    expect(holes.map((c) => c.areas?.length ?? 0)).toEqual([0, 1, 1]);
+    for (const [n, c] of holes.entries()) if (n) expect(c.areas![0].theme).toBe(holes[n - 1].theme);
+    expect(holes[2].wild!.scale).toBe(2);
     const st = await stateOf(t, id);
     expect(st.total).toBe(3);
     expect(st.holes.map((h) => h?.par)).toEqual(holes.map((c) => c.par));
@@ -457,20 +471,75 @@ describe("a marathon", () => {
     expect(s.rules?.turns).toBe(true);
     const shown = (await seats[0].as.query(api.golf.preview, { mode: "golf:marathon", settings: { holes: 3, seed: 3 } }))!;
     expect(shown.total).toBe(3);
-    expect(shown.holes.every((c) => c === null || c.gates === undefined)).toBe(true);
+    expect(shown.holes.every((c) => c === null || c.areas === undefined)).toBe(true);
   }, 240_000);
+});
+
+describe("a generated round", () => {
+  const settings = { holes: 3, seed: 41, mega: 0 };
+  const rooms: Course[] = [];
+  async function onMadeHoles(t: T) {
+    for (const n of [0, 1, 2])
+      await t.mutation(internal.golf.savePreview, { key: genKey(settings), n, course: (rooms[n] ??= roomOf(settings, n)) });
+  }
+
+  test("starts under the new item rules with a wild hole's cap, and the caddie follows the proven line at the right moment", async () => {
+    const t = setup();
+    await onMadeHoles(t);
+    const { id, seats } = await game(t, 2, "golf:turns", { ...settings, shotTime: 60 });
+    const c = await courseOfHole(t, id, 0);
+    const { s } = await worldNow(t, id);
+    expect(s.rules).toMatchObject({ kit: 1, cap: Math.round(c.par * 1.6) + 2 });
+    expect(s.balls.every((b) => b.kit === 1)).toBe(true);
+    const m = await get(t, id);
+    expect(m.turn).toBe(seats[0].userId);
+    await t.action(internal.golf.caddie, { id, moveCount: m.moveCount, why: "timeout" });
+    const jobs = await t.run(async (ctx) =>
+      (await ctx.db.system.query("_scheduled_functions").collect()).filter((j) => /golf(\.js)?:caddieShoot$/.test(j.name)),
+    );
+    expect(jobs).toHaveLength(1);
+    await t.mutation(internal.golf.caddieShoot, jobs[0].args[0] as FunctionArgs<typeof internal.golf.caddieShoot>);
+    await settle(t, id, 60);
+    const after = await get(t, id);
+    expect(after.turn).toBe(seats[1].userId);
+  }, 120_000);
+
+  test("Drop sends a stuck ball back to its checkpoint for a stroke and passes the turn", async () => {
+    const t = setup();
+    await onMadeHoles(t);
+    const { id, seats } = await game(t, 2, "golf:turns", settings);
+    const w = await worldOfMatch(t, id);
+    const now = () => Math.floor(((Date.now() - w.startAt) * TPS) / 1000);
+    const c = await courseOfHole(t, id, 0);
+    const line = c.line![0];
+    const a = Math.atan2(line.to.y - line.from.y, line.to.x - line.from.x);
+    await seats[0].as.mutation(api.golf.act, { worldId: w._id, kind: "shot", clientTick: now(), seq: 1, a, p: 0.12 });
+    await settle(t, id, 15);
+    expect((await get(t, id)).turn).toBe(seats[1].userId);
+    await seats[1].as.mutation(api.golf.act, { worldId: w._id, kind: "shot", clientTick: now(), seq: 1, a, p: 0.05 });
+    await settle(t, id, 15);
+    expect((await get(t, id)).turn).toBe(seats[1].userId);
+    const moves = (await get(t, id)).moveCount;
+    await seats[1].as.mutation(api.golf.act, { worldId: w._id, kind: "drop", clientTick: now(), seq: 2 });
+    await settle(t, id, 8);
+    const { s } = await worldNow(t, id);
+    const b = s.balls.find((x) => x.id === seats[1].userId)!;
+    expect(b.strokes).toBe(2);
+    expect(Math.hypot(b.x - b.home!.x, b.y - b.home!.y)).toBeLessThan(1);
+    expect((await get(t, id)).moveCount).toBeGreaterThan(moves);
+  }, 120_000);
 });
 
 describe("seeds", () => {
   test("a game's seed is rolled when it's made, shown, and a rematch rolls a new one", async () => {
     const t = setup();
-    const { id, players } = await game(t, 2, "golf:turns", { holes: 3 }, false);
+    const { id, players } = await game(t, 2, "golf:turns", { holes: 6 }, false);
     const m = await get(t, id);
     expect(m.settings?.seed).toBeGreaterThan(0);
     await players[0].as.mutation(api.matches.resign, { id });
     await players[0].as.mutation(api.matches.rematch, { id });
     const next = await get(t, (await players[1].as.mutation(api.matches.rematch, { id }))!);
-    expect(next).toMatchObject({ status: "active", rematchOf: id, settings: { holes: 3, seed: expect.any(Number) } });
+    expect(next).toMatchObject({ status: "active", rematchOf: id, settings: { holes: 6, seed: expect.any(Number) } });
     expect(next.settings?.seed).toBeGreaterThan(0);
     expect(next.settings?.seed).not.toBe(m.settings?.seed);
     expect((await get(t, id)).settings?.seed, "the old one stays, to replay").toBe(m.settings?.seed);
@@ -494,7 +563,7 @@ describe("previews", () => {
     await me.as.mutation(api.golf.requestPreview, { mode: "golf:turns", settings });
     const jobs = await t.run((ctx) => ctx.db.query("golfPreviewJobs").collect());
     expect(jobs).toHaveLength(1);
-    await t.action(internal.golf.makePreview, { key: jobs[0].key, total: 3, seed: 778, n: 0, terrain: 0, style: 2, hazards: 1 });
+    for (const lane of [0, 1]) await t.action(internal.golf.makePreview, { key: jobs[0].key, total: 3, seed: 778, n: lane });
     const shown = (await me.as.query(api.golf.preview, { mode: "golf:turns", settings }))!.holes;
     expect(shown.every((h) => h !== null)).toBe(true);
     const { id } = await game(t, 2, "golf:turns", settings);
