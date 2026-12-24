@@ -629,7 +629,7 @@ test("opening a turn-based game again plays back the shots you missed, then goes
 test("a generated hole: its weather, an armed Teleporter, and Drop back to the checkpoint for a stroke", async ({ phones }) => {
   test.setTimeout(180_000);
   const [pa, pb] = await twoPhones(phones);
-  const id = await openLobby(pa, "golf", "turns", { Holes: "3", Biome: "Volcano", Seed: "9" });
+  const id = await openLobby(pa, "golf", "turns", { Holes: "3", Biome: "Volcano", Seed: "10" });
   await fillLobby(pa, [pb]);
   for (const p of [pa, pb]) {
     await expect(p.getByLabel(/hole 1 of 3/)).toBeVisible({ timeout: 60_000 });
@@ -660,13 +660,14 @@ test("a generated hole: its weather, an armed Teleporter, and Drop back to the c
   await expect(mine.getByLabel(/hole 1 of 3/)).toHaveAttribute("data-turn", "mine", { timeout: 20_000 });
   const ball = async () => (await balls(mine)).find((b) => b.id === me)!;
   const before = await ball();
+  const moves = (await getMatch(id)).moveCount;
   await mine.getByRole("button", { name: "Drop at your checkpoint" }).click();
   await mine.getByRole("alertdialog").getByRole("button", { name: "Drop", exact: true }).click();
   await expect.poll(async () => (await ball()).strokes, { timeout: 15_000 }).toBe(before.strokes + 1);
   await expect
     .poll(async () => Math.hypot((await ball()).x - course.tee.x, (await ball()).y - course.tee.y), { timeout: 15_000 })
     .toBeLessThan(4);
-  await expect(theirs.getByLabel(/hole 1 of 3/)).toHaveAttribute("data-turn", "mine", { timeout: 20_000 });
+  await handsOver(mine, id, moves);
 });
 
 test("a generated course shows its seed, and the same seed plays the same holes", async ({ phones }) => {
@@ -698,16 +699,16 @@ test("a marathon has its own page and settings, and plays in turns", async ({ ph
   await pa.getByRole("button", { name: "Settings" }).click();
   await expect(pa.getByRole("radiogroup", { name: "Course" })).toHaveCount(0);
   await expect(pa.getByRole("radiogroup", { name: "Biome" }).getByRole("radio", { name: "Mixed" })).toBeChecked();
-  await pa.getByRole("radiogroup", { name: "Rooms" }).getByRole("radio", { name: "3", exact: true }).click();
+  await pa.getByRole("radiogroup", { name: "Rooms" }).getByRole("radio", { name: "6", exact: true }).click();
   await pa.getByRole("textbox", { name: "Seed" }).fill("3");
   await pa.getByRole("textbox", { name: "Seed" }).press("Enter");
   await pa.getByRole("button", { name: "Open a game" }).click();
   await expect(pa.getByRole("heading", { name: "Waiting for players" })).toBeVisible();
   await expect(pa.getByRole("list", { name: "The holes" }).getByRole("button", { name: /^Hole 1, / })).toBeVisible({ timeout: 60_000 });
   await pb.goto(`/golf/${matchIdOf(pa)}?accept=1`);
-  await expect(pb.getByText("3 rooms").first()).toBeVisible();
+  await expect(pb.getByText("6 rooms").first()).toBeVisible();
   await pa.getByRole("button", { name: "Start with 2" }).click();
-  const course = pa.getByLabel(/hole 1 of 3/);
+  const course = pa.getByLabel(/hole 1 of 6/);
   await expect(course).toBeVisible({ timeout: 90_000 });
   await expect(course).toHaveAttribute("data-turn", /mine|theirs/);
 });
@@ -807,7 +808,7 @@ test.describe("landscape", () => {
   test("a generated hole keeps its weather and Drop clear of the rail and the dock", async ({ phones }) => {
     test.setTimeout(150_000);
     const [pa, pb] = await twoPhones(phones);
-    const id = await openLobby(pa, "golf", "turns", { Holes: "3", Biome: "Volcano", Seed: "9" });
+    const id = await openLobby(pa, "golf", "turns", { Holes: "3", Biome: "Volcano", Seed: "10" });
     await fillLobby(pa, [pb]);
     for (const p of [pa, pb]) await expect(p.getByLabel(/hole 1 of 3/)).toBeVisible({ timeout: 60_000 });
     for (const p of [pa, pb]) await expect(p.getByText("Teeing up")).toHaveCount(0, { timeout: COURSE_UP_MS });

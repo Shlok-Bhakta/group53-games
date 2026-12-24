@@ -2,7 +2,7 @@ import type { ModeKey, Settings } from "../../../convex/modes";
 import { BIOMES, MIXED } from "../../../convex/golf/biomes";
 
 const hours = (m: number) => (m === 60 ? "an hour" : m === 1440 ? "a day" : `${m / 60} hours`);
-const COURSE = ["holes generated from the seed", "Bumper Plains, made by hand", "Cold Start, made by hand on ice"];
+const COURSE = ["generated holes", "holes of Bumper Plains, made by hand", "holes of Cold Start, made by hand on ice"];
 
 type BiomeKey = (typeof BIOMES)[number]["key"];
 const TWIST: Record<BiomeKey, string> = {
@@ -29,8 +29,8 @@ export function golfRules(mode: ModeKey, s: Settings): string[] {
   const twists = generated ? BIOMES.filter((_, i) => biome === MIXED || biome === i + 1).map((b) => TWIST[b.key]) : [];
   return [
     marathon
-      ? `2 to 8 players, ${s.holes ?? 3} rooms in a row, generated from the seed. Fewest strokes over the lot wins.`
-      : `2 to 8 players, ${s.holes ?? 3} holes on ${COURSE[s.course ?? 0]}. Fewest strokes over the round wins.`,
+      ? `2 to 8 players, ${s.holes ?? 3} generated rooms in a row. Fewest strokes over the lot wins.`
+      : `2 to 8 players, ${s.holes ?? 3} ${COURSE[s.course ?? 0]}. Fewest strokes over the round wins.`,
     ...(marathon
       ? [
           "When everyone's in, the wall by the cup opens. The next hole starts right where the last one ended: play through the gap into the next room and find its cup.",
@@ -53,7 +53,7 @@ export function golfRules(mode: ModeKey, s: Settings): string[] {
       : []),
     "Your shot from the tee rolls straight through other balls, so starting in the back of the pack never boxes you in. Nothing can blow you up inside the dashed ring round the cup.",
     "Chevrons on the ground point downhill. A ball rolls back down a slope it can't climb, and one going fast over the top takes off, sometimes clean over the wall.",
-    "Some holes have wind, shown by the arrow under the top bar. It nudges a rolling ball a little and shoves one in the air a lot more.",
+    "The arrow under the top bar shows the wind when somebody uses a Gust. It nudges a rolling ball a little and shoves one in the air a lot more.",
     live
       ? `Everyone plays the hole at once. You've ${s.holeTime ?? 3} minutes: whoever's still out when the clock runs out picks up on the most strokes the hole allows.`
       : "One shot at a time. Whoever's farthest from the cup goes next, like real golf; on the tee, whoever did best on the last hole goes first.",
