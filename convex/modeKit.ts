@@ -28,6 +28,7 @@ export type ModeDef = {
   blurb: string;
   settings: readonly Setting[];
   draws?: boolean;
+  turnless?: boolean;
   wants?: string;
   reasons?: Record<string, Reason>;
 };

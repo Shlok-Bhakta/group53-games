@@ -32,7 +32,7 @@ for (const scheme of ["dark", "light"] as const) {
       await readyForShot(page);
       await page.screenshot({ path: `e2e/.state/screens/${scheme}-uma-${name}.png`, fullPage: full, animations: "allow" });
     };
-    for (const path of ["", "games", "crew", "chess", "chess/mode/classic", "stonks"]) {
+    for (const path of ["", "games", "crew", "chess", "chess/mode/classic", "stonks", "stonks/market"]) {
       await page.goto(`/${path}`);
       await shot(path.replaceAll("/", "-") || "home");
     }

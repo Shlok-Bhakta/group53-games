@@ -6,7 +6,7 @@ import { ArrowsClockwiseIcon, SwordIcon } from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import type { MatchView } from "../../convex/matches";
-import { GAMES, MODES, flexibleSeats, matchPath, modesOf, seedSummary, type ModeKey } from "../../convex/modes";
+import { GAMES, MODES, flexibleSeats, isTurnless, matchPath, modesOf, seedSummary, type ModeKey } from "../../convex/modes";
 import { AvatarStack, PlayerAvatar } from "@/components/PlayerAvatar";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
@@ -92,7 +92,7 @@ function detail(match: MatchView) {
   if (match.status === "active") {
     const last = lastMove(match);
     if (last) parts.push(last);
-    if (MODES[match.mode as ModeKey]?.kind === "async") parts.push(ago(Date.now() - match.lastActivityAt));
+    if (MODES[match.mode as ModeKey]?.kind === "async" && !isTurnless(match.mode)) parts.push(ago(Date.now() - match.lastActivityAt));
   }
   if (match.status === "finished") {
     const seed = seedSummary(match.mode, match.settings);
@@ -125,7 +125,7 @@ export function MatchRow({ match, meId, status, vs }: { match: MatchView; meId?:
 }
 
 export function TurnChip({ match, meId }: { match: MatchView; meId?: Id<"users"> }) {
-  if (MODES[match.mode as ModeKey]?.kind === "realtime") return <Chip tone="live">Live</Chip>;
+  if (MODES[match.mode as ModeKey]?.kind === "realtime" || isTurnless(match.mode)) return <Chip tone="live">Live</Chip>;
   if (match.turn === meId || (meId && match.waitingOn?.includes(meId))) return <Chip>Your move</Chip>;
   const waiting = match.waitingOn ?? [];
   if (waiting.length > 1) return <Chip tone="quiet">Waiting on {waiting.length}</Chip>;

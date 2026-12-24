@@ -83,6 +83,16 @@ export function nextOpen(ms: number): number {
   throw new Error("no trading day in ten days");
 }
 
+export function nextClose(ms: number): number {
+  const w = wall(ms);
+  for (let i = 0; i < 10; i++) {
+    const [y, m, d] = shift(w.y, w.m, w.d, i);
+    const day = tradingDay(y, m, d);
+    if (day && day.close > ms) return day.close;
+  }
+  throw new Error("no trading day in ten days");
+}
+
 export type Clock = { state: "open" | "pre" | "post" | "closed"; day: Day; nextOpen: number };
 export function marketClock(ms: number): Clock {
   const day = sessionDay(ms);

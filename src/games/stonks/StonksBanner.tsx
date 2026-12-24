@@ -44,3 +44,11 @@ export function StonksBanner() {
     </div>
   );
 }
+
+export function StonksModeArt() {
+  return (
+    <svg viewBox="0 0 240 70" className="size-20 p-2" aria-hidden="true">
+      <path d={LINE} fill="none" stroke="var(--up)" strokeWidth={10} strokeLinejoin="round" strokeLinecap="round" />
+    </svg>
+  );
+}

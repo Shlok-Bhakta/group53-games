@@ -216,7 +216,7 @@ test.describe.configure({ mode: "default", retries: 0 });
 
 test.beforeEach(() => test.setTimeout(60_000 + STEPS * 3000));
 
-for (const home of ["/", "/games", "/crew", "/you", "/stonks", "/daily", "/cungeon", "/golf/practice"]) {
+for (const home of ["/", "/games", "/crew", "/you", "/stonks", "/stonks/market", "/daily", "/cungeon", "/golf/practice"]) {
   test(`fuzz ${home}`, async ({ phones }) => {
     const drawnInSoftware = home === "/cungeon";
     const { pages } = await table(phones, drawnInSoftware ? 1 : 2);
@@ -232,6 +232,7 @@ for (const [game, mode, seats] of [
   ["golf", "live", 2],
   ["monopoly", "classic", 3],
   ["catan", "classic", 3],
+  ["stonks", "classic", 3],
   ["uno", "classic", 3],
   ["uno", "nomercy", 3],
 ] as const) {

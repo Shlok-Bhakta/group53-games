@@ -49,11 +49,21 @@ export const stonksTables = {
     statsAt: v.optional(v.number()),
     newsAt: v.optional(v.number()),
   }).index("by_symbol", ["symbol"]),
-  stockAccounts: defineTable({ userId: v.id("users"), cash: v.number() }).index("by_user", ["userId"]),
-  stockPositions: defineTable({ userId: v.id("users"), symbol: v.string(), shares: v.number(), avg: v.number() })
-    .index("by_user", ["userId"])
+  stockAccounts: defineTable({ game: v.optional(v.id("matches")), userId: v.id("users"), cash: v.number() }).index("by_game_user", [
+    "game",
+    "userId",
+  ]),
+  stockPositions: defineTable({
+    game: v.optional(v.id("matches")),
+    userId: v.id("users"),
+    symbol: v.string(),
+    shares: v.number(),
+    avg: v.number(),
+  })
+    .index("by_game_user", ["game", "userId"])
     .index("by_symbol", ["symbol"]),
   stockOrders: defineTable({
+    game: v.optional(v.id("matches")),
     userId: v.id("users"),
     symbol: v.string(),
     side: v.union(v.literal("buy"), v.literal("sell"), v.literal("short"), v.literal("cover")),
@@ -69,9 +79,14 @@ export const stonksTables = {
     realized: v.optional(v.number()),
     reason: v.optional(v.string()),
     submission: v.optional(v.string()),
+    trigger: v.optional(v.number()),
+    above: v.optional(v.boolean()),
+    fee: v.optional(v.number()),
+    forced: v.optional(v.boolean()),
   })
     .index("by_symbol_status", ["symbol", "status"])
-    .index("by_user_status", ["userId", "status"])
+    .index("by_game_user_status", ["game", "userId", "status"])
+    .index("by_game_status_filled", ["game", "status", "filledAt"])
     .index("by_user_submission", ["userId", "submission"])
     .index("by_status_filled", ["status", "filledAt"]),
   stockSymbols: defineTable({
@@ -87,7 +102,13 @@ export const stonksTables = {
     .index("by_q", ["q"])
     .index("by_done", ["done"]),
   stockViews: defineTable({ symbol: v.string(), level: v.string(), until: v.number() }).index("by_symbol", ["symbol"]),
-  stockWorth: defineTable({ t: v.number(), worths: v.array(v.object({ u: v.id("users"), w: v.number() })) }).index("by_t", ["t"]),
+  stockWorth: defineTable({
+    game: v.optional(v.id("matches")),
+    t: v.number(),
+    worths: v.array(v.object({ u: v.id("users"), w: v.number() })),
+  })
+    .index("by_t", ["t"])
+    .index("by_game_t", ["game", "t"]),
   stockFeeds: defineTable({ source: v.string(), state: v.string(), detail: v.optional(v.string()), at: v.number() }).index("by_source", [
     "source",
   ]),

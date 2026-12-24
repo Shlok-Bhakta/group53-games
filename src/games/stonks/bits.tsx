@@ -5,6 +5,7 @@ import { CaretDownIcon, CaretUpIcon } from "@phosphor-icons/react";
 import { Group } from "@/components/parts";
 import { cn } from "@/lib/utils";
 import { INDEX } from "../../../convex/stonks/market";
+import { useBook } from "./book";
 import type { Dir } from "./Chart";
 import { moveInk } from "./colors";
 import { percent, price, signed } from "./format";
@@ -16,6 +17,7 @@ export const ink = (d: Dir) => `var(--${d})`;
 
 export function useWarmWhileSeen<T extends Element>(symbol: string) {
   const convex = useConvex();
+  const { game } = useBook();
   const ref = useRef<T>(null);
   useEffect(() => {
     const el = ref.current;
@@ -25,8 +27,8 @@ export function useWarmWhileSeen<T extends Element>(symbol: string) {
       ([e]) => {
         clearInterval(timer);
         if (!e.isIntersecting) return;
-        warmStock(convex, symbol);
-        timer = setInterval(() => warmStock(convex, symbol), 45_000);
+        warmStock(convex, symbol, game);
+        timer = setInterval(() => warmStock(convex, symbol, game), 45_000);
       },
       { rootMargin: "120px 0px" },
     );
@@ -35,7 +37,7 @@ export function useWarmWhileSeen<T extends Element>(symbol: string) {
       io.disconnect();
       clearInterval(timer);
     };
-  }, [convex, symbol]);
+  }, [convex, symbol, game]);
   return ref;
 }
 

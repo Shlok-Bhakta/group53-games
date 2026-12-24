@@ -383,6 +383,7 @@ export function CrewChart({
   timeLabel,
   onScrub,
   money,
+  over,
 }: {
   series: Series[];
   base: number;
@@ -391,6 +392,7 @@ export function CrewChart({
   timeLabel: (t: number) => string;
   onScrub?: (t: number | null) => void;
   money: (n: number) => string;
+  over?: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
@@ -556,7 +558,7 @@ export function CrewChart({
       {geo && (
         <div className="pointer-events-none absolute inset-x-1 bottom-0 flex justify-between text-caption font-medium text-muted-foreground tabular-nums">
           <span>{axisDay.format(geo.t0)}</span>
-          <span>Now</span>
+          <span>{over ? "Closing bell" : "Now"}</span>
         </div>
       )}
       {at !== null && (

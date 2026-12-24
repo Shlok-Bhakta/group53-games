@@ -106,7 +106,16 @@ export const GOLF = {
   pill: "rgba(0,0,0,0.25)",
 };
 
-export const STONKS = { up: "#5fae57", down: "#e5484d", previousClose: "#cfe9dd" };
+export const STONKS = {
+  up: "#5fae57",
+  down: "#e5484d",
+  previousClose: "#cfe9dd",
+  board: "#121a17",
+  row: "#1c2723",
+  ink: "#eef6f1",
+  muted: "#93a79d",
+  unknownSeat: "#9aa0a6",
+};
 
 export const WORDLE = { board: "#123b2d", played: "#3c5a4e", empty: "#1c4a3a" };
 

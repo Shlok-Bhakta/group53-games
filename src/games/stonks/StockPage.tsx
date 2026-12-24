@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { useParams } from "react-router";
 import { useConvex, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { AnimatePresence, motion } from "motion/react";
@@ -14,6 +13,7 @@ import { plural } from "@/lib/text";
 import { useNow } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { ink, Pairs, RangeRow, Stat } from "./bits";
+import { useBook } from "./book";
 import { CrewTrades } from "./Crew";
 import { big, count, dayOf, frac, price, pts, RATING, ratio, sourceName, tradeTime, unitOf, weight } from "./format";
 import { News } from "./News";
@@ -25,32 +25,32 @@ import { useFillNotice } from "./Trade";
 import { TradeDock } from "./TradeDock";
 import { report, warmBoard, warmRanges } from "./warm";
 
-export function StockPage() {
-  const { symbol = "" } = useParams();
+export function StockPage({ symbol }: { symbol: string }) {
   const convex = useConvex();
+  const { game, home } = useBook();
   const quote = useQuery(api.stonks.quote, { symbol });
   const profile = useQuery(api.stonks.profile, { symbol });
   const dayChart = useQuery(api.stonks.chart, { symbol, range: "1D" });
-  const me = useQuery(api.stonks.portfolio);
-  const holders = useQuery(api.stonks.holders, { symbol });
-  const trades = useQuery(api.stonks.trades, { symbol });
+  const me = useQuery(api.stonks.portfolio, { game });
+  const holders = useQuery(api.stonks.holders, { symbol, game });
+  const trades = useQuery(api.stonks.trades, { symbol, game });
   useFillNotice(me);
   const [pro] = usePro();
   const now = useNow(5_000);
   useEffect(() => {
     warmRanges(convex, symbol);
-    warmBoard(convex);
+    warmBoard(convex, game);
     report(convex, symbol, "open");
     const i = setInterval(() => report(convex, symbol, "open"), 45_000);
     return () => clearInterval(i);
-  }, [convex, symbol]);
+  }, [convex, symbol, game]);
   const [opened] = useState(() => Date.now());
   const givenUp = quote === null && now - opened > 8_000;
-  if (quote === undefined || !me || (quote === null && !givenUp)) return <StockSkeleton />;
+  if (quote === undefined || me === undefined || (quote === null && !givenUp)) return <StockSkeleton symbol={symbol} />;
   if (quote === null)
     return (
       <div className="flex flex-col gap-6">
-        <NavBar title={display(symbol)} back="/stonks" />
+        <NavBar title={display(symbol)} back={home} />
         <p className="px-1 text-callout text-muted-foreground">No prices for {display(symbol)}</p>
       </div>
     );
@@ -60,14 +60,14 @@ export function StockPage() {
   const unit = unitOf(quote);
   const session = market.day;
   const open = session ? dayChart?.points.find((p) => p[0] >= session.open && p[0] < session.close)?.[1] : undefined;
-  const held = me.positions.find((p) => p.symbol === symbol);
+  const held = me?.positions.find((p) => p.symbol === symbol);
 
   return (
     <div data-wide className="flex flex-col gap-6">
       <NavBar
         title={display(symbol)}
         subtitle={quote.name ?? display(symbol)}
-        back="/stonks"
+        back={home}
         action={<ProToggle />}
         className={WIDE_NAV_BAR}
       />
@@ -75,7 +75,7 @@ export function StockPage() {
         <div className="flex flex-col gap-6">
           <StockChart symbol={symbol} quote={quote} title={quote.name ?? display(symbol)} stats={stats} />
           {held && <YourPosition p={held} />}
-          <Waiting orders={me.waiting.filter((o) => o.symbol === symbol)} now={now} />
+          {me && <Waiting orders={me.waiting.filter((o) => o.symbol === symbol)} now={now} extended={me.rules.extended} />}
         </div>
         <div className="flex flex-col gap-6">
           <StockStats quote={quote} stats={stats} unit={unit} open={open} now={now} />
@@ -98,7 +98,7 @@ export function StockPage() {
           {profile && profile.news.length > 0 && <News title="News" items={profile.news} now={now} />}
         </div>
       </div>
-      <TradeDock symbol={symbol} last={quote.price} unit={unit} rate={quote.rate} me={me} market={market} />
+      {me?.trading && <TradeDock symbol={symbol} quote={quote} me={me} market={market} />}
     </div>
   );
 }

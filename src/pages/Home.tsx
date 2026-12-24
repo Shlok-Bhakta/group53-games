@@ -4,7 +4,7 @@ import { useQuery } from "convex/react";
 import { AnimatePresence } from "motion/react";
 import { GameControllerIcon } from "@phosphor-icons/react";
 import { api } from "../../convex/_generated/api";
-import { MODES, modeBySlug, modePath } from "../../convex/modes";
+import { isTurnless, MODES, modeBySlug, modePath } from "../../convex/modes";
 import { Chip, InviteCard, MatchRow, Section, TurnChip } from "@/components/parts";
 import { Tiles } from "@/Tiles";
 import { DailyStrip } from "@/games";
@@ -22,12 +22,14 @@ export function Home() {
   const meId = me?._id;
   useLegacyNewGameLink();
 
-  const yourTurn = inbox ? [...inbox.myTurn, ...inbox.live] : [];
+  const yourTurn = inbox ? [...inbox.myTurn, ...inbox.live.filter((m) => !isTurnless(m.mode))] : [];
+  const running = inbox ? inbox.live.filter((m) => isTurnless(m.mode)) : [];
   const waiting = inbox ? [...inbox.theirTurn, ...inbox.waiting] : [];
   const nothing =
     inbox &&
     inbox.invites.length === 0 &&
     yourTurn.length === 0 &&
+    running.length === 0 &&
     inbox.open.length === 0 &&
     waiting.length === 0 &&
     inbox.ended.length === 0;
@@ -55,6 +57,13 @@ export function Home() {
           {yourTurn.length > 0 && (
             <Section title="Your turn">
               {yourTurn.map((m) => (
+                <MatchRow key={m._id} match={m} meId={meId} status={<TurnChip match={m} meId={meId} />} />
+              ))}
+            </Section>
+          )}
+          {running.length > 0 && (
+            <Section title="Running">
+              {running.map((m) => (
                 <MatchRow key={m._id} match={m} meId={meId} status={<TurnChip match={m} meId={meId} />} />
               ))}
             </Section>
