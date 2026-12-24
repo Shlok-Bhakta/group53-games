@@ -17,8 +17,11 @@ import { golfRules } from "./golf/rules";
 import { MereddiaBanner } from "./mereddia/card";
 import { DailyBanner } from "./daily/DailyBanner";
 import { CungeonBanner } from "./cungeon/CungeonBanner";
-import { StonksBanner } from "./stonks/StonksBanner";
-import { prefetchStonks } from "./stonks/load";
+import { StonksBanner, StonksModeArt } from "./stonks/StonksBanner";
+import { prefetchStonks, StonksGameScreen } from "./stonks/load";
+import { PracticeCard } from "./stonks/PracticeCard";
+import { stonksRules } from "./stonks/rules";
+import { stonksSummary } from "./stonks/summary";
 import type { ConvexReactClient } from "convex/react";
 import { PokerBanner, PokerModeArt } from "./poker/art";
 import { PokerGame } from "./poker/PokerGame";
@@ -57,6 +60,7 @@ export type GameUI = {
   summary: GameSummary;
   fullscreen?: (match: MatchView) => boolean;
   extra?: () => ReactNode;
+  prefetch?: (convex: ConvexReactClient) => void;
   themes?: readonly [GameTheme, ...GameTheme[]];
   setup?: (p: { mode: ModeKey; settings: Settings; onChange: (next: Settings) => void; editable?: boolean }) => ReactNode;
 };
@@ -168,6 +172,19 @@ export const GAME_UI: Record<GameKey, GameUI> = {
     Game: UnoGame,
     summary: unoSummary,
   },
+  stonks: {
+    key: "stonks",
+    path: GAMES.stonks.path,
+    name: GAMES.stonks.name,
+    banner: () => <StonksBanner />,
+    modeArt: () => <StonksModeArt />,
+    rules: stonksRules,
+    Game: StonksGameScreen,
+    summary: stonksSummary,
+    fullscreen: (m) => m.status === "active" || m.status === "finished",
+    extra: () => <PracticeCard />,
+    prefetch: prefetchStonks,
+  },
   crunch: {
     key: "crunch",
     path: GAMES.crunch.path,
@@ -189,12 +206,6 @@ export type GameCard = {
   shareOnCard?: boolean;
   prefetch?: (convex: ConvexReactClient) => void;
 };
-const STONKS: GameCard = {
-  path: "/stonks",
-  name: "Stonks",
-  banner: () => <StonksBanner />,
-  prefetch: prefetchStonks,
-};
 const MEREDDIA: GameCard = {
   path: "/mereddia",
   name: "Journey Across Mereddia",
@@ -215,5 +226,5 @@ const CUNGEON: GameCard = {
   shelf: "wip",
 };
 const matchGames: GameCard[] = Object.values(GAME_UI).map((g) => (isRetired(g.key) ? { ...g, shelf: "retired" } : g));
-export const games: GameCard[] = [...matchGames, STONKS, DAILY, CUNGEON, MEREDDIA];
+export const games: GameCard[] = [...matchGames, DAILY, CUNGEON, MEREDDIA];
 export { DailyStrip } from "./daily/DailyStrip";

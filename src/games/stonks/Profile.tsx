@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router";
 import { useConvex, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { motion } from "motion/react";
+import { LockSimpleIcon } from "@phosphor-icons/react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import type { Point } from "../../../convex/stonks/board";
@@ -12,6 +13,7 @@ import { Section } from "@/components/parts";
 import { PlayerCard } from "@/components/PlayerCard";
 import { ago, useNow } from "@/lib/time";
 import { Change, Pairs, useHereNow } from "./bits";
+import { useBook } from "./book";
 import { cardColor, gainColor, playerColors } from "./colors";
 import { PriceChart } from "./Chart";
 import { worthLine } from "./Crew";
@@ -20,7 +22,7 @@ import { PositionRow, Waiting } from "./Positions";
 import { PlayerSkeleton, S } from "./skeletons";
 import { Ticker } from "./Ticker";
 import type { Portfolio } from "./Trade";
-import { stockPath, warmBoard, warmStock } from "./warm";
+import { warmBoard, warmStock } from "./warm";
 
 type Profile = NonNullable<FunctionReturnType<typeof api.stonks.player>>;
 const DID: Record<string, string> = { buy: "Bought", sell: "Sold", short: "Shorted", cover: "Covered" };
@@ -29,33 +31,40 @@ const whenFull = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeri
 export function PlayerPage() {
   const { id = "" } = useParams();
   const convex = useConvex();
+  const book = useBook();
+  const { game } = book;
   const userId = id as Id<"users">;
-  const p = useQuery(api.stonks.player, { userId });
-  const crew = useQuery(api.stonks.crew);
-  const history = useQuery(api.stonks.worthHistory);
+  const p = useQuery(api.stonks.player, { userId, game });
+  const crew = useQuery(api.stonks.crew, { game });
+  const history = useQuery(api.stonks.worthHistory, { game });
   const now = useNow(15_000);
   const [scrub, setScrub] = useState<Point | null>(null);
   useHereNow();
   useEffect(() => {
-    warmBoard(convex);
-  }, [convex]);
+    warmBoard(convex, game);
+  }, [convex, game]);
   const color = useMemo(() => (crew ? playerColors(crew).get(id)?.color : undefined), [crew, id]);
   const worth = p?.worth;
+  const start = p?.start;
+  const over = p?.over;
   const line = useMemo(
-    () => (history && worth !== undefined ? worthLine(history, id, { t: Math.max(now, (history.at(-1)?.t ?? 0) + 1), worth }) : []),
-    [history, id, now, worth],
+    () =>
+      history && worth !== undefined && start !== undefined
+        ? worthLine(history, id, over ? null : { t: Math.max(now, (history.at(-1)?.t ?? 0) + 1), worth }, start)
+        : [],
+    [history, id, now, worth, start, over],
   );
   const domain = useMemo<[number, number] | undefined>(
     () => (line.length > 1 ? [line[0][0], line[line.length - 1][0]] : undefined),
     [line],
   );
   if (p === undefined || history === undefined) return <PlayerSkeleton />;
-  if (p === null) return <NavBar title="Stonks" back="/stonks" />;
+  if (p === null) return <NavBar title="Stonks" back={book.home} />;
   const shown = scrub?.[1] ?? p.worth;
   const tint = cardColor(p.card.frame, p.card.frameColor);
   return (
     <div className="flex flex-col gap-6">
-      <NavBar title={p.me ? "You" : p.card.name} subtitle={`#${p.place} of ${p.of}`} back="/stonks" />
+      <NavBar title={p.me ? "You" : p.card.name} subtitle={`#${p.place} of ${p.of}`} back={book.home} />
       <section aria-label={`${p.card.name}'s money`} className="flex gap-4">
         <div
           className="w-[132px] shrink-0 rounded-lg"
@@ -68,7 +77,12 @@ export function PlayerPage() {
           <span className="font-display text-title">
             <Ticker value={shown} text={price(shown)} instant={!!scrub} />
           </span>
-          <Change change={shown - p.start} base={p.start} label={scrub ? whenFull.format(scrub[0]) : "All time"} instant={!!scrub} />
+          <Change
+            change={shown - p.start}
+            base={p.start}
+            label={scrub ? whenFull.format(scrub[0]) : game ? "This game" : "All time"}
+            instant={!!scrub}
+          />
         </div>
       </section>
       {line.length > 1 && (
@@ -89,6 +103,11 @@ export function PlayerPage() {
           {p.card.effect !== "none" && <div className="pcard-fx chart-fx" data-effect={p.card.effect} />}
         </div>
       )}
+      {p.secret && (
+        <p className="flex items-center justify-center gap-2 text-callout font-semibold text-muted-foreground">
+          <LockSimpleIcon weight="bold" aria-hidden /> Secret until the closing bell
+        </p>
+      )}
       <GainPie p={p} />
       {p.positions.length > 0 && (
         <Section title={p.me ? "Your positions" : "Positions"}>
@@ -97,7 +116,7 @@ export function PlayerPage() {
           ))}
         </Section>
       )}
-      <Waiting orders={p.waiting as Portfolio["waiting"]} now={now} readOnly={!p.me} />
+      <Waiting orders={p.waiting as Portfolio["waiting"]} now={now} extended={p.extended} readOnly={!p.me} />
       {p.record.trades > 0 && (
         <Section title="Record" bare>
           <Pairs
@@ -130,8 +149,8 @@ export function PlayerPage() {
           {p.history.map((h) => (
             <Link
               key={h.id}
-              to={stockPath(h.symbol)}
-              onPointerDown={() => warmStock(convex, h.symbol, "open")}
+              to={book.stock(h.symbol)}
+              onPointerDown={() => warmStock(convex, h.symbol, game, "open")}
               className={`flex ${S.crew} items-center justify-between gap-3 px-4 transition-transform duration-100 active:scale-[0.97]`}
             >
               <span className="min-w-0 flex-1">

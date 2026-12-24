@@ -9,9 +9,10 @@ import { Group, Section } from "@/components/parts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Change, useWarmWhileSeen } from "./bits";
+import { useBook } from "./book";
 import { kindOf, price, unitOf } from "./format";
 import { S } from "./skeletons";
-import { stockPath, warmStock } from "./warm";
+import { warmStock } from "./warm";
 
 const LET_A_RESULT_TAP_LAND_MS = 150;
 
@@ -108,6 +109,7 @@ type RowData = { symbol: string; name: string; type?: string; exchange?: string;
 
 const Row = memo(function Row({ r }: { r: RowData }) {
   const convex = useConvex();
+  const book = useBook();
   const ref = useWarmWhileSeen<HTMLDivElement>(r.symbol);
   const live = useQuery(api.stonks.quote, { symbol: r.symbol });
   const last = live?.price ?? r.price;
@@ -117,8 +119,8 @@ const Row = memo(function Row({ r }: { r: RowData }) {
   return (
     <div ref={ref}>
       <Link
-        to={stockPath(r.symbol)}
-        onPointerDown={() => warmStock(convex, r.symbol, "open")}
+        to={book.stock(r.symbol)}
+        onPointerDown={() => warmStock(convex, r.symbol, book.game, "open")}
         aria-label={`${display(r.symbol)}, ${live?.name ?? r.name}`}
         className={`flex ${S.row} items-center gap-3 px-4 transition-transform duration-100 active:scale-[0.97]`}
       >

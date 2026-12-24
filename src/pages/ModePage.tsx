@@ -108,6 +108,7 @@ function ModeScreen({ game, mode }: { game: GameUI; mode: ModeKey }) {
       )}
       {!retired && <Challenge mode={mode} meId={me?._id} settings={settings} sent={waiting} />}
       {!retired && joining && <div>{settingsSection}</div>}
+      {modesOf(game.key).length === 1 && game.extra?.()}
 
       {ratings && <Rules rules={game.rules(mode, settings)} defaultOpen={!retired && !ratings[mode]?.games} />}
 

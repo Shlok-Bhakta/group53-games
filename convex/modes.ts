@@ -6,6 +6,7 @@ import { LANDLORD_GAME, LANDLORD_MODES } from "./landlord/modes";
 import { everyOptionOn, type GameDef, type ModeDef, type Reason, type Setting } from "./modeKit";
 import { POKER_GAME, POKER_MODES } from "./poker/modes";
 import { SCRABBLE_GAME, SCRABBLE_MODES } from "./scrabble/modes";
+import { STONKS_GAME, STONKS_MODES } from "./stonks/modes";
 import { WORDLE_GAME, WORDLE_MODES } from "./wordle/modes";
 import { UNO_GAME, UNO_MODES } from "./uno/modes";
 
@@ -27,6 +28,7 @@ export const GAMES = {
   hexhaven: HEXHAVEN_GAME,
   wordle: WORDLE_GAME,
   uno: UNO_GAME,
+  stonks: STONKS_GAME,
   crunch: CRUNCH_GAME,
 } as const satisfies Record<string, GameDef>;
 export type GameKey = keyof typeof GAMES;
@@ -43,6 +45,7 @@ export const MODES = {
   ...HEXHAVEN_MODES,
   ...WORDLE_MODES,
   ...UNO_MODES,
+  ...STONKS_MODES,
   ...CRUNCH_MODES,
 } as const satisfies Record<string, ModeDef>;
 
@@ -56,6 +59,7 @@ export function gameOf(mode: string): GameKey {
 }
 export const isRetired = (game: GameKey) => (GAMES[game] as GameDef).retired === true;
 export const retiredMode = (mode: string) => isMode(mode) && isRetired(MODES[mode].game);
+export const isTurnless = (mode: string) => isMode(mode) && modeDef(mode).turnless === true;
 export const allowsDraws = (mode: string) => isMode(mode) && modeDef(mode).draws === true;
 export const modesOf = (game: string) => MODE_KEYS.filter((k) => MODES[k].game === game);
 export const modeBySlug = (game: string, slug: string) => modesOf(game).find((k) => MODES[k].slug === slug) ?? null;

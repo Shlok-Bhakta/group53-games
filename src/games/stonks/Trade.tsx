@@ -11,7 +11,7 @@ import { Change } from "./bits";
 import { opensAt, price } from "./format";
 import { MONEY_CARD, S } from "./skeletons";
 import { Ticker } from "./Ticker";
-import { playerPath } from "./warm";
+import { useBook } from "./book";
 
 export type Portfolio = NonNullable<FunctionReturnType<typeof api.stonks.portfolio>>;
 export type Crew = FunctionReturnType<typeof api.stonks.crew>;
@@ -21,8 +21,11 @@ export type Holders = FunctionReturnType<typeof api.stonks.holders>;
 export const VERB: Record<Side, string> = { buy: "Buy", sell: "Sell", short: "Short", cover: "Cover" };
 export const DID: Record<Side, string> = { buy: "bought", sell: "sold", short: "shorted", cover: "covered" };
 
-export function whenFills(m: Market) {
-  if (m.open) return m.late ? `Next trade, about ${m.late} min` : "Next trade";
+export const reaches = (trigger: number, above: boolean, unit: string) => `When it ${above ? "rises" : "falls"} to ${price(trigger, unit)}`;
+
+export function whenFills(m: Market, extended: boolean) {
+  const afterHours = extended && (m.clock?.state === "pre" || m.clock?.state === "post");
+  if (m.open || afterHours) return m.late ? `Next trade, about ${m.late} min` : "Next trade";
   return m.clock ? `At the open, ${opensAt(m.clock.nextOpen)}` : "When it next trades";
 }
 
@@ -44,6 +47,7 @@ export function useFillNotice(me: Portfolio | null | undefined) {
 }
 
 export function Money({ me, crew }: { me: Portfolio; crew: Crew }) {
+  const book = useBook();
   const place = crew.findIndex((c) => c.me) + 1;
   const mine = crew.find((c) => c.me);
   return (
@@ -52,7 +56,7 @@ export function Money({ me, crew }: { me: Portfolio; crew: Crew }) {
         <span className="text-callout font-semibold text-muted-foreground">Your money</span>
         {mine && (
           <Link
-            to={playerPath(mine.userId)}
+            to={book.player(mine.userId)}
             aria-label="Your profile"
             className="-mr-1 flex h-11 items-center gap-0.5 pl-3 text-footnote font-medium text-muted-foreground active:scale-[0.97]"
           >
@@ -65,10 +69,11 @@ export function Money({ me, crew }: { me: Portfolio; crew: Crew }) {
         <Ticker value={me.worth} text={price(me.worth)} />
       </div>
       <div className={`flex ${S.heroLine} items-center`}>
-        <Change change={me.gain} base={me.start} label="All time" />
+        <Change change={me.gain} base={me.start} label={me.name ? "This game" : "All time"} />
       </div>
       <div className={`flex ${S.heroLine} items-center text-footnote text-muted-foreground`}>
-        {price(Math.max(0, me.free))} free to invest
+        {me.trading ? `${price(Math.max(0, me.free))} free to invest` : "Cashed out"}
+        {me.cash < 0 && me.rules.leverage > 1 ? ` · ${price(-me.cash)} borrowed` : ""}
       </div>
     </section>
   );

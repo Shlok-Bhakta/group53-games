@@ -103,7 +103,7 @@ test("stonks crew screens", async ({ browser }) => {
       await readyForShot(page);
       await page.screenshot({ path: `e2e/.state/screens/${scheme}-stonks-${name}.png`, animations: "allow" });
     };
-    await page.goto("/stonks");
+    await page.goto("/stonks/market");
     const crew = page.getByRole("region", { name: "Crew", exact: true });
     await crew.scrollIntoViewIfNeeded();
     await shot("crew-chart");
@@ -112,7 +112,7 @@ test("stonks crew screens", async ({ browser }) => {
     await page.mouse.move(box.x + box.width * 0.45, box.y + box.height / 2);
     await shot("crew-scrub");
     await page.getByRole("button", { name: "Menu" }).click();
-    await expect(page.getByRole("dialog", { name: "Stonks" })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Practice" })).toBeVisible();
     await shot("menu");
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -126,7 +126,7 @@ test("stonks crew screens", async ({ browser }) => {
     await shot("profile-me-rows");
     await page.mouse.wheel(0, 900);
     await shot("profile-me-history");
-    await page.goto("/stonks");
+    await page.goto("/stonks/market");
     await page.getByRole("link", { name: "samwise's profile" }).click();
     await expect(page.getByRole("heading", { name: "samwise", level: 1 })).toBeVisible();
     await shot("profile-friend");

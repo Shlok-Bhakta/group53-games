@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, type ReactNode } from "react";
-import { Navigate, Route, Routes, useLocation } from "react-router";
+import { Navigate, Route, Routes, useLocation, useParams } from "react-router";
 import { Authenticated, AuthLoading, Unauthenticated, useQuery } from "convex/react";
 import { AnimatePresence, MotionConfig } from "motion/react";
 import { canonicalGamePath, modesOf } from "../convex/modes";
@@ -29,7 +29,7 @@ import { CrashBoundary } from "@/components/CrashBoundary";
 import { ConnectionLost } from "@/connection";
 import { wantMusic } from "@/sound";
 import { useDeepLinks } from "@/deepLinks";
-import { BoardSkeleton, PlayerRoute, PlayerSkeleton, StockRoute, StockSkeleton, StonksBoardRoute } from "./games/stonks/load";
+import { GamePlayerRoute, GameStockRoute, isGameId, PlayerRoute, PracticeRoute, StockRoute } from "./games/stonks/load";
 
 const CungeonDrawler = lazy(() => import("./games/cungeon/Cungeon").then((m) => ({ default: m.CungeonDrawler })));
 const GolfHub = lazy(() => import("./games/golf/GolfHub").then((m) => ({ default: m.GolfHub })));
@@ -149,36 +149,15 @@ function SignedIn() {
                     <GolfHole />
                   </>,
                 )}
-                <Route
-                  path="/stonks"
-                  element={
-                    <NotificationsRequired>
-                      <Suspense fallback={<BoardSkeleton />}>
-                        <StonksBoardRoute />
-                      </Suspense>
-                    </NotificationsRequired>
-                  }
-                />
-                <Route
-                  path="/stonks/u/:id"
-                  element={
-                    <NotificationsRequired>
-                      <Suspense fallback={<PlayerSkeleton />}>
-                        <PlayerRoute />
-                      </Suspense>
-                    </NotificationsRequired>
-                  }
-                />
-                <Route
-                  path="/stonks/:symbol"
-                  element={
-                    <NotificationsRequired>
-                      <Suspense fallback={<StockSkeleton />}>
-                        <StockRoute />
-                      </Suspense>
-                    </NotificationsRequired>
-                  }
-                />
+                {[
+                  { path: "/stonks/market", element: <PracticeRoute /> },
+                  { path: "/stonks/u/:id", element: <PlayerRoute /> },
+                  { path: "/stonks/:id", element: <StockOrGame /> },
+                  { path: "/stonks/:game/u/:id", element: <GamePlayerRoute /> },
+                  { path: "/stonks/:game/:symbol", element: <GameStockRoute /> },
+                ].map(({ path, element }) => (
+                  <Route key={path} path={path} element={<NotificationsRequired>{element}</NotificationsRequired>} />
+                ))}
                 {Object.values(GAME_UI).flatMap((g) => [
                   <Route
                     key={g.key}
@@ -219,6 +198,11 @@ function SignedIn() {
       <ArrivalPills />
     </>
   );
+}
+
+function StockOrGame() {
+  const { id = "" } = useParams();
+  return isGameId(id) ? <MatchScreen game={GAME_UI.stonks} /> : <StockRoute symbol={id} />;
 }
 
 function NotFound() {

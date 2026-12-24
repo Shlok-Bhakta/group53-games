@@ -173,6 +173,19 @@ for (const [k, symbol, base, name] of [
   });
 }
 
+const kid = await admin.mutation(anyApi.testing.openLobbyAs, { userId: a.userId, mode: "stonks:classic" });
+for (const p of four.slice(1)) await p.client.mutation(anyApi.matches.join, { id: kid });
+await a.client.mutation(anyApi.matches.startGame, { id: kid });
+await a.client.mutation(anyApi.stonks.order, { game: kid, symbol: "AAPL", side: "buy", dollars: 9000 });
+await c.client.mutation(anyApi.stonks.order, { game: kid, symbol: "AAPL", side: "short", dollars: 6000 });
+for (const [i, price] of [270, 291].entries()) {
+  const time = Date.now() + 1000 + i;
+  await admin.mutation(anyApi.stonks.ingest, {
+    ticks: [{ symbol: "AAPL", price, time, recv: time, source: "yahoo", session: "regular" }],
+  });
+}
+await admin.mutation(anyApi.stonks.recordWorth, {});
+
 mkdirSync("e2e/.state", { recursive: true });
 writeFileSync("e2e/.state/admin_key", b.adminKey);
 const pieces = spawn("python3", ["-m", "http.server", "8789", "-d", "public"], { stdio: "ignore" });
@@ -284,8 +297,22 @@ try {
     "e2e/.state/og-scrabble.png",
     Buffer.from(await (await fetch("http://127.0.0.1:8788/og/image/scrabble.png")).arrayBuffer()),
   );
+  const htmlK = await (await fetch(`http://127.0.0.1:8788/stonks/${kid}`)).text();
+  console.log(
+    htmlK
+      .split("\n")
+      .filter((l) => /og:(title|description)"/.test(l))
+      .join("\n"),
+  );
+  const imgK = htmlK.match(/og\/match\/[a-z0-9]+\.png\?v=[a-z0-9]+/)[0];
+  writeFileSync("e2e/.state/og-stonks-match.png", Buffer.from(await (await fetch(`http://127.0.0.1:8788/${imgK}`)).arrayBuffer()));
+  writeFileSync(
+    "e2e/.state/og-stonks-page.png",
+    Buffer.from(await (await fetch("http://127.0.0.1:8788/og/image/stonks.png")).arrayBuffer()),
+  );
   for (const [path, file] of [
-    ["/stonks", "og-stonks.png"],
+    ["/stonks/market", "og-stonks.png"],
+    [`/stonks/${kid}/NVDA`, "og-stonks-in-game.png"],
     ["/stonks/NVDA", "og-stonks-nvda.png"],
   ]) {
     const htmlT = await (await fetch(`http://127.0.0.1:8788${path}`)).text();

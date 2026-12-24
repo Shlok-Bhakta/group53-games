@@ -3,6 +3,7 @@ import { getFunctionName, type FunctionReference } from "convex/server";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { INDEX, RANGES, type Range } from "../../../convex/stonks/market";
+import type { GameId } from "./book";
 
 const until = new Map<string, number>();
 
@@ -20,13 +21,13 @@ export const savedRange = (): Range => {
   return (RANGES as readonly string[]).includes(saved ?? "") ? (saved as Range) : "1D";
 };
 
-export function warmBoard(convex: ConvexReactClient, ms = 120_000) {
+export function warmBoard(convex: ConvexReactClient, game: GameId, ms = 120_000) {
   warm(convex, api.stonks.board, {}, ms);
   warm(convex, api.stonks.sparks, {}, ms);
-  warm(convex, api.stonks.portfolio, {}, ms);
-  warm(convex, api.stonks.crew, {}, ms);
-  warm(convex, api.stonks.trades, {}, ms);
-  warm(convex, api.stonks.worthHistory, {}, ms);
+  warm(convex, api.stonks.portfolio, { game }, ms);
+  warm(convex, api.stonks.crew, { game }, ms);
+  warm(convex, api.stonks.trades, { game }, ms);
+  warm(convex, api.stonks.worthHistory, { game }, ms);
   warm(convex, api.stonks.quote, { symbol: INDEX }, ms);
   warm(convex, api.stonks.profile, { symbol: INDEX }, ms);
   warm(convex, api.stonks.chart, { symbol: INDEX, range: savedRange() }, ms);
@@ -53,22 +54,18 @@ export function report(convex: ConvexReactClient, symbol: string, level: Level) 
   }, 60);
 }
 
-export const stockPath = (symbol: string) => `/stonks/${encodeURIComponent(symbol)}`;
-
-export function warmStock(convex: ConvexReactClient, symbol: string, level: Level = "seen") {
+export function warmStock(convex: ConvexReactClient, symbol: string, game: GameId, level: Level = "seen") {
   report(convex, symbol, level);
   warm(convex, api.stonks.quote, { symbol });
   warm(convex, api.stonks.profile, { symbol });
-  warm(convex, api.stonks.holders, { symbol });
-  warm(convex, api.stonks.trades, { symbol });
+  warm(convex, api.stonks.holders, { symbol, game });
+  warm(convex, api.stonks.trades, { symbol, game });
   warm(convex, api.stonks.chart, { symbol, range: savedRange() });
   warm(convex, api.stonks.chart, { symbol, range: "1D" });
 }
 
-export const playerPath = (userId: string) => `/stonks/u/${userId}`;
-
-export function warmPlayer(convex: ConvexReactClient, userId: string) {
-  warm(convex, api.stonks.player, { userId: userId as Id<"users"> });
+export function warmPlayer(convex: ConvexReactClient, userId: string, game: GameId) {
+  warm(convex, api.stonks.player, { userId: userId as Id<"users">, game });
 }
 
 export function warmRanges(convex: ConvexReactClient, symbol: string) {

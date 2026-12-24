@@ -1,12 +1,18 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
-import { requireUser } from "./lib/seats";
+import { isPlayer, requireUser, seated, SEAT_COLORS } from "./lib/seats";
 import { v } from "convex/values";
+import { internal } from "./_generated/api";
 import { internalMutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { mutation } from "./lib/refusals";
 import type { Doc, Id } from "./_generated/dataModel";
-import { notify } from "./notify";
+import { notify, notifyMatch } from "./notify";
 import { earsOf } from "./ears";
 import { card } from "./profiles";
+import type { GameHooks } from "./games";
+import { displayName } from "./lib/people";
+import { startPushes } from "./lib/turns";
+import { finishBySeats, ordinal } from "./matches";
+import { gameOf, isMode, settingsOf } from "./modes";
 import {
   buyingPower,
   fill,
@@ -15,15 +21,19 @@ import {
   netWorth,
   opens,
   refusal,
-  START_CASH,
+  toCallIn,
   toUsd,
+  triggered,
   type Ask,
   type Book,
   type Side,
 } from "./stonks/trade";
 import { contribution, downsample, liveWeight, minuteOf, withMinute, type Point } from "./stonks/board";
-import { INDEX, RANGES } from "./stonks/market";
+import { INDEX, marketOf, nextClose, RANGES, sessionDay } from "./stonks/market";
 import { newsItem, statsValidator } from "./stonks/profile";
+import { nameFor } from "./stonks/names";
+import { maintenance, PRACTICE, roomFor, ruledOut, rulesFrom, type Rules } from "./stonks/rules";
+import { placings, type Final, type FinalPosition, type StonksState } from "./stonks/state";
 
 const BOARD_ROWS = 20;
 
@@ -314,7 +324,7 @@ export const ingest = internalMutation({
       const row = { ...t, minute, minuteClose: t.price, prevClose, ...(regular ? { regularPrice: t.price } : {}) };
       if (q) await ctx.db.patch(q._id, row);
       else await ctx.db.insert("stockQuotes", row);
-      if (regular) await fillWaiting(ctx, t.symbol, t.price, t.time);
+      await fillWaiting(ctx, t.symbol, t.price, t.time, regular);
     }
     for (const f of feeds ?? []) {
       const row = await ctx.db
@@ -393,7 +403,7 @@ export const snapshot = internalMutation({
       const patch = Object.fromEntries(Object.entries(meta).filter(([, x]) => x !== undefined));
       if (q) await ctx.db.patch(q._id, { ...patch, ...(newer ? { price, time, recv: Date.now(), source: "snapshot" } : {}) });
       else await ctx.db.insert("stockQuotes", { symbol, price, time, recv: Date.now(), source: "snapshot", ...patch });
-      await fillWaiting(ctx, symbol, price, time);
+      await fillWaiting(ctx, symbol, price, time, true);
     }
   },
 });
@@ -565,7 +575,7 @@ export const hot = query({
       .query("stockOrders")
       .withIndex("by_status_filled", (q) => q.eq("status", "waiting"))
       .collect();
-    return [...new Set(waiting.map((o) => o.symbol))];
+    return [...new Set(waiting.filter((o) => o.trigger === undefined).map((o) => o.symbol))];
   },
 });
 
@@ -576,16 +586,53 @@ export const sweepViews = internalMutation({
   },
 });
 
-async function bookOf(ctx: QueryCtx, userId: Id<"users">): Promise<Book> {
-  const account = await ctx.db
+type GameId = Id<"matches"> | undefined;
+type Ledger = { game: GameId; match: Doc<"matches"> | null; state: StonksState | null; rules: Rules };
+const PRACTICE_LEDGER: Ledger = { game: undefined, match: null, state: null, rules: PRACTICE };
+const gameArg = v.optional(v.id("matches"));
+
+const rulesOf = (match: Doc<"matches">) => rulesFrom(settingsOf(match.mode, match.settings));
+const ledgerFor = (match: Doc<"matches">): Ledger => ({
+  game: match._id,
+  match,
+  state: match.state as StonksState | null,
+  rules: rulesOf(match),
+});
+
+async function ledgerOf(ctx: QueryCtx, game: GameId): Promise<Ledger | null> {
+  if (!game) return PRACTICE_LEDGER;
+  const match = await ctx.db.get(game);
+  return match && isMode(match.mode) && gameOf(match.mode) === "stonks" ? ledgerFor(match) : null;
+}
+
+const activeGames = async (ctx: QueryCtx) =>
+  (await ctx.db
+    .query("matches")
+    .withIndex("by_mode_status", (q) => q.eq("mode", "stonks:classic").eq("status", "active"))
+    .collect()) as Doc<"matches">[];
+
+const isIn = ({ match, state }: Ledger, userId: Id<"users">) => !match || (isPlayer(match, userId) && !state?.out.includes(userId));
+const isTrading = (l: Ledger, userId: Id<"users">) => isIn(l, userId) && (!l.match || l.match.status === "active");
+const hides = ({ rules, match }: Ledger, whose: Id<"users">, me: Id<"users">) => rules.secret && match?.status === "active" && whose !== me;
+
+const accountRow = (ctx: QueryCtx, userId: Id<"users">, game: GameId) =>
+  ctx.db
     .query("stockAccounts")
-    .withIndex("by_user", (q) => q.eq("userId", userId))
+    .withIndex("by_game_user", (q) => q.eq("game", game).eq("userId", userId))
     .unique();
+const waitingOf = (ctx: QueryCtx, userId: Id<"users">, game: GameId) =>
+  ctx.db
+    .query("stockOrders")
+    .withIndex("by_game_user_status", (q) => q.eq("game", game).eq("userId", userId).eq("status", "waiting"))
+    .collect();
+
+async function bookOf(ctx: QueryCtx, userId: Id<"users">, { game, rules }: Ledger) {
+  const account = await accountRow(ctx, userId, game);
   const positions = await ctx.db
     .query("stockPositions")
-    .withIndex("by_user", (q) => q.eq("userId", userId))
+    .withIndex("by_game_user", (q) => q.eq("game", game).eq("userId", userId))
     .collect();
-  return { cash: account?.cash ?? START_CASH, positions };
+  return { cash: account?.cash ?? rules.cash, positions };
 }
 
 const pricesOf = async (ctx: QueryCtx, symbols: string[]) => {
@@ -612,85 +659,181 @@ async function usdPrices(ctx: QueryCtx, symbols: string[]) {
   return { quotes, usd: out };
 }
 
+type Holdings = { book: Book; names: Map<string, string | undefined>; usd: Map<string, number> };
+
+const settled = (f: Final): Holdings => ({
+  book: f,
+  names: new Map(f.positions.map((p) => [p.symbol, p.name])),
+  usd: new Map(f.positions.map((p) => [p.symbol, p.price])),
+});
+
+async function holdingsOf(ctx: QueryCtx, userId: Id<"users">, ledger: Ledger): Promise<Holdings> {
+  const final = ledger.state?.final.find((f) => f.u === userId);
+  if (final) return settled(final);
+  const book = await bookOf(ctx, userId, ledger);
+  const { quotes, usd } = await usdPrices(
+    ctx,
+    book.positions.map((p) => p.symbol),
+  );
+  return { book, usd, names: new Map([...quotes].map(([s, q]) => [s, q.name])) };
+}
+
+const positionRows = ({ book, names, usd }: Holdings) =>
+  book.positions
+    .map((p) => {
+      const now = usd.get(p.symbol) ?? p.avg;
+      return {
+        symbol: p.symbol,
+        name: names.get(p.symbol),
+        shares: p.shares,
+        avg: p.avg,
+        price: now,
+        value: p.shares * now,
+        gain: p.shares * (now - p.avg),
+        gainPct: (Math.sign(p.shares) * (now - p.avg)) / p.avg,
+      };
+    })
+    .sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
+
+const waitingRows = (ctx: QueryCtx, orders: Doc<"stockOrders">[]) =>
+  Promise.all(
+    orders.map(async (o) => {
+      const q = await quoteOf(ctx, o.symbol);
+      return {
+        id: o._id,
+        symbol: o.symbol,
+        side: o.side,
+        dollars: o.dollars,
+        shares: o.shares,
+        at: o.at,
+        trigger: o.trigger,
+        above: o.above,
+        forced: o.forced,
+        quote: q && {
+          type: q.type,
+          exchange: q.exchange,
+          currency: q.currency,
+          state: q.state,
+          time: q.time,
+          recv: q.recv,
+          periodOpen: q.periodOpen,
+          periodClose: q.periodClose,
+        },
+      };
+    }),
+  );
+
+const setAside = (orders: Doc<"stockOrders">[]) => orders.reduce((n, o) => n + (o.dollars ?? 0), 0);
 const askOf = (o: Doc<"stockOrders">): Ask => ({ side: o.side, symbol: o.symbol, dollars: o.dollars, shares: o.shares });
-const money = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const money = (n: number) =>
+  `${n < 0 ? "-" : ""}$${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const DID: Record<Side, string> = { buy: "Bought", sell: "Sold", short: "Shorted", cover: "Covered" };
-const stockPath = (symbol: string) => `/stonks/${encodeURIComponent(symbol)}`;
+const stockPath = (symbol: string, game: GameId) => `/stonks/${game ? `${game}/` : ""}${encodeURIComponent(symbol)}`;
+const stockTag = (symbol: string, game: GameId) => `stonks-${game ? `${game}-` : ""}${symbol}`;
+const inGame = ({ state }: Ledger) => (state ? ` in ${state.name}` : "");
 
 const WATCHED_FILL_MS = 30_000;
 
-async function fillWaiting(ctx: MutationCtx, symbol: string, price: number, time: number) {
+async function fillWaiting(ctx: MutationCtx, symbol: string, price: number, time: number, regular: boolean) {
   const orders = await ctx.db
     .query("stockOrders")
     .withIndex("by_symbol_status", (q) => q.eq("symbol", symbol).eq("status", "waiting"))
     .collect();
-  if (!orders.some((o) => o.at < time)) return;
+  const reached = orders.filter((o) => o.at < time && triggered(o, price));
+  if (reached.length === 0) return;
   const currency = (await quoteOf(ctx, symbol))?.currency;
   const rate = await usdRate(ctx, currency);
   if (rate === undefined) return;
   const usdPrice = price * rate;
-  let filled = false;
-  for (const order of orders) {
-    if (order.at >= time) continue;
-    const book = await bookOf(ctx, order.userId);
-    const { usd } = await usdPrices(
-      ctx,
-      book.positions.map((p) => p.symbol),
-    );
-    const power = buyingPower(book, (s) => (s === symbol ? usdPrice : usd.get(s)));
-    const done = fill(book, askOf(order), usdPrice, power);
-    if ("refused" in done) {
-      await ctx.db.patch(order._id, { status: "refused", reason: done.refused, filledAt: time });
-      await notify(ctx, order.userId, {
-        title: `${symbol} order refused`,
-        body: done.refused,
-        url: stockPath(symbol),
-        tag: `stonks-${symbol}`,
-      });
-      continue;
-    }
-    const account = await ctx.db
-      .query("stockAccounts")
-      .withIndex("by_user", (q) => q.eq("userId", order.userId))
-      .unique();
-    if (account) await ctx.db.patch(account._id, { cash: done.cash });
-    else await ctx.db.insert("stockAccounts", { userId: order.userId, cash: done.cash });
-    const row = book.positions.find((p) => p.symbol === symbol) as Doc<"stockPositions"> | undefined;
-    if (done.position && row) await ctx.db.patch(row._id, { shares: done.position.shares, avg: done.position.avg });
-    else if (done.position) await ctx.db.insert("stockPositions", { userId: order.userId, ...done.position });
-    else if (row) await ctx.db.delete(row._id);
-    await ctx.db.patch(order._id, {
-      status: "filled",
-      filledAt: time,
-      price,
-      currency,
-      filledShares: done.shares,
-      amount: done.amount,
-      realized: done.realized,
-    });
-
-    if (time - order.at > WATCHED_FILL_MS)
-      await notify(ctx, order.userId, {
-        title: `${DID[order.side]} ${symbol}`,
-        body: `${money(done.amount)} at ${money(usdPrice)}`,
-        url: stockPath(symbol),
-        tag: `stonks-${symbol}`,
-      });
-    await tellTheOtherSide(ctx, order, symbol);
-    filled = true;
+  const ledgers = new Map<GameId, Ledger | null>();
+  const filledIn = new Set<Ledger>();
+  for (const order of reached) {
+    if (!ledgers.has(order.game)) ledgers.set(order.game, await ledgerOf(ctx, order.game));
+    const ledger = ledgers.get(order.game);
+    if (!ledger || !isTrading(ledger, order.userId)) continue;
+    if (!regular && !ledger.rules.extended) continue;
+    if (ledger.state && time > ledger.state.endsAt) continue;
+    const stillWaiting = (await ctx.db.get(order._id))?.status === "waiting";
+    if (stillWaiting && (await fillOne(ctx, ledger, order, { price, usdPrice, time, currency }))) filledIn.add(ledger);
   }
-  if (filled) await writeWorth(ctx);
+  for (const ledger of filledIn) {
+    if (ledger.match) await ctx.db.patch(ledger.match._id, { moveCount: ledger.match.moveCount + 1, lastActivityAt: Date.now() });
+    await writeWorth(ctx, ledger);
+  }
 }
 
-async function writeWorth(ctx: MutationCtx) {
-  const worths = (await standings(ctx)).filter((c) => c.traded).map((c) => ({ u: c.userId, w: Math.round(c.worth * 100) / 100 }));
+type Trade = { price: number; usdPrice: number; time: number; currency?: string };
+
+async function fillOne(ctx: MutationCtx, ledger: Ledger, order: Doc<"stockOrders">, { price, usdPrice, time, currency }: Trade) {
+  const { symbol, userId } = order;
+  const { game, rules } = ledger;
+  const { usd, book } = await holdingsOf(ctx, userId, ledger);
+  const priceOf = (s: string) => (s === symbol ? usdPrice : usd.get(s));
+  const row = book.positions.find((p) => p.symbol === symbol) as Doc<"stockPositions"> | undefined;
+  const done = fill(book, askOf(order), usdPrice, buyingPower(book, priceOf, rules.leverage, rules.fee), {
+    fee: rules.fee,
+    room: roomFor(rules, netWorth(book, priceOf), (row?.shares ?? 0) * usdPrice),
+  });
+  const tell = (title: string, body: string) =>
+    notify(ctx, userId, { title, body, url: stockPath(symbol, game), tag: stockTag(symbol, game) });
+  if ("refused" in done) {
+    await ctx.db.patch(order._id, { status: "refused", reason: done.refused, filledAt: time });
+    await tell(`${symbol} order refused`, done.refused);
+    return false;
+  }
+  const account = await accountRow(ctx, userId, game);
+  if (account) await ctx.db.patch(account._id, { cash: done.cash });
+  else await ctx.db.insert("stockAccounts", { game, userId, cash: done.cash });
+  if (done.position && row) await ctx.db.patch(row._id, { shares: done.position.shares, avg: done.position.avg });
+  else if (done.position) await ctx.db.insert("stockPositions", { game, userId, ...done.position });
+  else if (row) {
+    await ctx.db.delete(row._id);
+    await dropLeftoverTriggers(ctx, order);
+  }
+  await ctx.db.patch(order._id, {
+    status: "filled",
+    filledAt: time,
+    price,
+    currency,
+    filledShares: done.shares,
+    amount: done.amount,
+    realized: done.realized,
+    ...(done.fee ? { fee: done.fee } : {}),
+  });
+  if (time - order.at > WATCHED_FILL_MS)
+    await tell(`${DID[order.side]} ${symbol}`, `${money(done.amount)} at ${money(usdPrice)}${inGame(ledger)}`);
+  if (!rules.secret) await tellTheOtherSide(ctx, order, ledger);
+  return true;
+}
+
+async function dropLeftoverTriggers(ctx: MutationCtx, { _id, userId, game, symbol }: Doc<"stockOrders">) {
+  for (const o of await waitingOf(ctx, userId, game))
+    if (o._id !== _id && o.symbol === symbol && o.trigger !== undefined && !opens(o.side))
+      await ctx.db.patch(o._id, { status: "cancelled" });
+}
+
+async function writeWorth(ctx: MutationCtx, ledger: Ledger, t = Date.now()) {
+  const { game } = ledger;
+  const worths = (await standings(ctx, ledger))
+    .filter((c) => c.traded || game)
+    .map((c) => ({ u: c.userId, w: Math.round(c.worth * 100) / 100 }));
   if (worths.length === 0) return;
-  const last = await ctx.db.query("stockWorth").withIndex("by_t").order("desc").first();
+  const last = await ctx.db
+    .query("stockWorth")
+    .withIndex("by_game_t", (q) => q.eq("game", game))
+    .order("desc")
+    .first();
   const same = last && last.worths.length === worths.length && last.worths.every((x) => worths.find((y) => y.u === x.u)?.w === x.w);
-  if (!same) await ctx.db.insert("stockWorth", { t: Date.now(), worths });
+  if (!same) await ctx.db.insert("stockWorth", { game, t, worths });
 }
 
-export const recordWorth = internalMutation({ args: {}, handler: writeWorth });
+export const recordWorth = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    await writeWorth(ctx, PRACTICE_LEDGER);
+    for (const match of await activeGames(ctx)) await writeWorth(ctx, ledgerFor(match));
+  },
+});
 
 const HOURLY_AFTER = 3 * 86_400_000;
 const DAILY_AFTER = 14 * 86_400_000;
@@ -702,25 +845,29 @@ export const thinWorth = internalMutation({
       .query("stockWorth")
       .withIndex("by_t", (q) => q.lt("t", now - HOURLY_AFTER))
       .collect();
-    let bucket = -1;
+    const latest = new Map<GameId, number>();
     for (const row of old) {
       const size = now - row.t > DAILY_AFTER ? 86_400_000 : 3_600_000;
-      const b = Math.floor(row.t / size);
-      if (b === bucket) await ctx.db.delete(row._id);
-      bucket = b;
+      const bucket = Math.floor(row.t / size);
+      if (latest.get(row.game) === bucket) await ctx.db.delete(row._id);
+      latest.set(row.game, bucket);
     }
   },
 });
 
 export const worthHistory = query({
-  args: {},
-  handler: async (ctx) => {
-    const rows = await ctx.db.query("stockWorth").withIndex("by_t").collect();
+  args: { game: gameArg },
+  handler: async (ctx, { game }) => {
+    const rows = await ctx.db
+      .query("stockWorth")
+      .withIndex("by_game_t", (q) => q.eq("game", game))
+      .collect();
     return rows.map((r) => ({ t: r.t, worths: r.worths }));
   },
 });
 
-async function tellTheOtherSide(ctx: MutationCtx, order: Doc<"stockOrders">, symbol: string) {
+async function tellTheOtherSide(ctx: MutationCtx, order: Doc<"stockOrders">, ledger: Ledger) {
+  const { symbol, game } = order;
   const me = await ctx.db.get(order.userId);
   if (!me || me.isTest) return;
   const holders = await ctx.db
@@ -728,14 +875,14 @@ async function tellTheOtherSide(ctx: MutationCtx, order: Doc<"stockOrders">, sym
     .withIndex("by_symbol", (q) => q.eq("symbol", symbol))
     .collect();
   for (const h of holders) {
-    if (h.userId === order.userId) continue;
+    if (h.userId === order.userId || h.game !== game) continue;
     const against = order.side === "short" || order.side === "sell" ? h.shares > 0 : order.side === "buy" && h.shares < 0;
     if (!against) continue;
     await notify(ctx, h.userId, {
-      title: `${me.name ?? "Someone"} ${DID[order.side].toLowerCase()} ${symbol}`,
+      title: `${me.name ?? "Someone"} ${DID[order.side].toLowerCase()} ${symbol}${inGame(ledger)}`,
       body: h.shares > 0 ? "And you own it." : "And you're short it.",
-      url: stockPath(symbol),
-      tag: `stonks-${symbol}`,
+      url: stockPath(symbol, game),
+      tag: stockTag(symbol, game),
     });
   }
 }
@@ -743,15 +890,25 @@ async function tellTheOtherSide(ctx: MutationCtx, order: Doc<"stockOrders">, sym
 const DOUBLE_TAP_MS = 3000;
 const SIDE = v.union(v.literal("buy"), v.literal("sell"), v.literal("short"), v.literal("cover"));
 
+async function tradingLedger(ctx: MutationCtx, userId: Id<"users">, game: GameId): Promise<Ledger> {
+  if (!game) return PRACTICE_LEDGER;
+  const ledger = ledgerFor((await seated(ctx, game, { game: "stonks", as: userId })).match);
+  if (!isIn(ledger, userId)) throw new Error("You've left this game.");
+  if (ledger.state && Date.now() >= ledger.state.endsAt) throw new Error("The closing bell has rung on this game.");
+  return ledger;
+}
+
 export const order = mutation({
   args: {
+    game: gameArg,
     symbol: v.string(),
     side: SIDE,
     dollars: v.optional(v.number()),
     shares: v.optional(v.number()),
+    trigger: v.optional(v.number()),
     submission: v.optional(v.string()),
   },
-  handler: async (ctx, { symbol, side, dollars, shares, submission }) => {
+  handler: async (ctx, { game, symbol, side, dollars, shares, trigger, submission }) => {
     const userId = await requireUser(ctx);
     const sent =
       submission !== undefined &&
@@ -760,15 +917,16 @@ export const order = mutation({
         .withIndex("by_user_submission", (q) => q.eq("userId", userId).eq("submission", submission))
         .first());
     if (sent) return sent._id;
-    if (!(await quoteOf(ctx, symbol))) throw new Error("You can't trade that.");
+    const ledger = await tradingLedger(ctx, userId, game);
+    const { rules } = ledger;
+    const listed = await quoteOf(ctx, symbol);
+    if (!listed) throw new Error("You can't trade that.");
+    if (trigger !== undefined && !(trigger > 0 && Number.isFinite(trigger))) throw new Error("Pick a price.");
     const ask: Ask = { side, symbol, dollars, shares };
-    const book = await bookOf(ctx, userId);
-    const why = refusal(book, ask);
+    const { book, usd } = await holdingsOf(ctx, userId, ledger);
+    const why = refusal(book, ask) ?? ruledOut(rules, side, listed);
     if (why) throw new Error(why);
-    const waiting = await ctx.db
-      .query("stockOrders")
-      .withIndex("by_user_status", (q) => q.eq("userId", userId).eq("status", "waiting"))
-      .collect();
+    const waiting = await waitingOf(ctx, userId, game);
     const now = Date.now();
     const twin = waiting.find(
       (o) =>
@@ -777,19 +935,32 @@ export const order = mutation({
         o.side === side &&
         o.dollars === dollars &&
         o.shares === shares &&
+        o.trigger === trigger &&
         now - o.at < DOUBLE_TAP_MS,
     );
     if (twin) return twin._id;
     if (opens(side)) {
       if (dollars === undefined || !(dollars >= MIN_ORDER)) throw new Error(`The smallest order is ${money(MIN_ORDER)}.`);
-      const { usd } = await usdPrices(
-        ctx,
-        book.positions.map((p) => p.symbol),
-      );
-      const free = buyingPower(book, (s) => usd.get(s)) - waiting.reduce((n, o) => n + (o.dollars ?? 0), 0);
+      const priceOf = (s: string) => usd.get(s);
+      const free = buyingPower(book, priceOf, rules.leverage, rules.fee) - setAside(waiting);
       if (dollars > free + 0.005) throw new Error(`You have ${money(Math.max(0, free))} to invest.`);
+      const held = positionRows({ book, usd, names: new Map() }).find((p) => p.symbol === symbol)?.value ?? 0;
+      const room = roomFor(rules, netWorth(book, priceOf), held) - setAside(waiting.filter((o) => o.symbol === symbol));
+      if (dollars > room + 0.005) throw new Error(`You can put ${money(Math.max(0, room))} more in ${symbol}.`);
     } else if (shares !== undefined && !(shares > 0)) throw new Error("Pick how many.");
-    return ctx.db.insert("stockOrders", { userId, symbol, side, dollars, shares, submission, status: "waiting", at: now });
+    const atAPrice = trigger !== undefined && trigger !== listed.price ? { trigger, above: trigger > listed.price } : {};
+    return ctx.db.insert("stockOrders", {
+      game,
+      userId,
+      symbol,
+      side,
+      dollars,
+      shares,
+      submission,
+      status: "waiting",
+      at: now,
+      ...atAPrice,
+    });
   },
 });
 
@@ -799,74 +970,40 @@ export const cancelOrder = mutation({
     const userId = await getAuthUserId(ctx);
     const o = await ctx.db.get(id);
     if (!o || o.userId !== userId) throw new Error("That isn't your order.");
+    if (o.forced) throw new Error("Your broker isn't asking.");
     if (o.status === "waiting") await ctx.db.patch(id, { status: "cancelled" });
   },
 });
 
 export const portfolio = query({
-  args: {},
-  handler: async (ctx) => {
+  args: { game: gameArg },
+  handler: async (ctx, { game }) => {
     const userId = await getAuthUserId(ctx);
-    if (userId === null) return null;
-    const book = await bookOf(ctx, userId);
-    const { quotes, usd } = await usdPrices(
-      ctx,
-      book.positions.map((p) => p.symbol),
-    );
+    const ledger = await ledgerOf(ctx, game);
+    if (userId === null || !ledger || (ledger.match && !isPlayer(ledger.match, userId))) return null;
+    const { rules, state } = ledger;
+    const held = await holdingsOf(ctx, userId, ledger);
+    const { book, usd } = held;
     const price = (s: string) => usd.get(s);
-    const waiting = await ctx.db
-      .query("stockOrders")
-      .withIndex("by_user_status", (q) => q.eq("userId", userId).eq("status", "waiting"))
-      .collect();
+    const waiting = await waitingOf(ctx, userId, game);
     const filled = await ctx.db
       .query("stockOrders")
-      .withIndex("by_user_status", (q) => q.eq("userId", userId).eq("status", "filled"))
+      .withIndex("by_game_user_status", (q) => q.eq("game", game).eq("userId", userId).eq("status", "filled"))
       .order("desc")
       .first();
     const worth = netWorth(book, price);
     return {
+      name: state?.name ?? null,
+      endsAt: state?.endsAt ?? null,
+      trading: isTrading(ledger, userId),
+      rules,
       cash: book.cash,
       worth,
-      gain: worth - START_CASH,
-      start: START_CASH,
-      free: buyingPower(book, price) - waiting.reduce((n, o) => n + (o.dollars ?? 0), 0),
-      positions: book.positions
-        .map((p) => {
-          const now = usd.get(p.symbol) ?? p.avg;
-          return {
-            symbol: p.symbol,
-            name: quotes.get(p.symbol)?.name,
-            shares: p.shares,
-            avg: p.avg,
-            price: now,
-            value: p.shares * now,
-            gain: p.shares * (now - p.avg),
-            gainPct: (Math.sign(p.shares) * (now - p.avg)) / p.avg,
-          };
-        })
-        .sort((a, b) => Math.abs(b.value) - Math.abs(a.value)),
-      waiting: await Promise.all(
-        waiting.map(async (o) => {
-          const q = await quoteOf(ctx, o.symbol);
-          return {
-            id: o._id,
-            symbol: o.symbol,
-            side: o.side,
-            dollars: o.dollars,
-            shares: o.shares,
-            at: o.at,
-            quote: q && {
-              type: q.type,
-              exchange: q.exchange,
-              state: q.state,
-              time: q.time,
-              recv: q.recv,
-              periodOpen: q.periodOpen,
-              periodClose: q.periodClose,
-            },
-          };
-        }),
-      ),
+      gain: worth - rules.cash,
+      start: rules.cash,
+      free: buyingPower(book, price, rules.leverage, rules.fee) - setAside(waiting),
+      positions: positionRows(held),
+      waiting: await waitingRows(ctx, waiting),
       lastFill: filled && {
         id: filled._id,
         side: filled.side,
@@ -879,10 +1016,42 @@ export const portfolio = query({
   },
 });
 
-async function standings(ctx: QueryCtx) {
-  const users = await ctx.db.query("users").collect();
-  const positions = await ctx.db.query("stockPositions").collect();
-  const accounts = new Map((await ctx.db.query("stockAccounts").collect()).map((a) => [a.userId, a.cash]));
+export const books = query({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await getAuthUserId(ctx);
+    if (userId === null) return [];
+    const mine = (await activeGames(ctx)).map(ledgerFor).filter((l) => isTrading(l, userId));
+    return Promise.all(
+      [...mine, PRACTICE_LEDGER].map(async (ledger) => {
+        const { book, usd } = await holdingsOf(ctx, userId, ledger);
+        const price = (s: string) => usd.get(s);
+        const waiting = await waitingOf(ctx, userId, ledger.game);
+        return {
+          game: ledger.game ?? null,
+          name: ledger.state?.name ?? null,
+          endsAt: ledger.state?.endsAt ?? null,
+          worth: netWorth(book, price),
+          free: Math.max(0, buyingPower(book, price, ledger.rules.leverage, ledger.rules.fee) - setAside(waiting)),
+        };
+      }),
+    );
+  },
+});
+
+async function standings(ctx: QueryCtx, { game, match, state, rules }: Ledger) {
+  const users = match
+    ? (await Promise.all(match.players.map((p) => ctx.db.get(p.userId)))).filter((u) => u !== null)
+    : await ctx.db.query("users").collect();
+  const positions = await ctx.db
+    .query("stockPositions")
+    .withIndex("by_game_user", (q) => q.eq("game", game))
+    .collect();
+  const accountRows = await ctx.db
+    .query("stockAccounts")
+    .withIndex("by_game_user", (q) => q.eq("game", game))
+    .collect();
+  const accounts = new Map(accountRows.map((a) => [a.userId, a.cash]));
   const profiles = new Map((await ctx.db.query("profiles").collect()).map((p) => [p.userId, p]));
   const { usd } = await usdPrices(
     ctx,
@@ -890,8 +1059,9 @@ async function standings(ctx: QueryCtx) {
   );
   return users
     .map((u) => {
-      const book = { cash: accounts.get(u._id) ?? START_CASH, positions: positions.filter((p) => p.userId === u._id) };
-      const worth = netWorth(book, (s) => usd.get(s));
+      const final = state?.final.find((f) => f.u === u._id);
+      const book = final ?? { cash: accounts.get(u._id) ?? rules.cash, positions: positions.filter((p) => p.userId === u._id) };
+      const worth = final?.worth ?? netWorth(book, (s) => usd.get(s));
       const f = profiles.get(u._id);
       return {
         userId: u._id,
@@ -904,100 +1074,71 @@ async function standings(ctx: QueryCtx) {
         badge: f?.badge,
         ears: earsOf(f?.ears),
         worth,
-        gain: worth - START_CASH,
+        gain: worth - rules.cash,
         positions: book.positions.length,
         traded: accounts.has(u._id),
+        out: state?.out.includes(u._id) ?? false,
       };
     })
-    .sort((a, b) => b.worth - a.worth || a.name.localeCompare(b.name));
+    .sort((a, b) => Number(a.out) - Number(b.out) || b.worth - a.worth || a.name.localeCompare(b.name));
 }
 
 export const crew = query({
-  args: {},
-  handler: async (ctx) => {
+  args: { game: gameArg },
+  handler: async (ctx, { game }) => {
     const me = await getAuthUserId(ctx);
-    if (me === null) return [];
-    return (await standings(ctx)).map((c) => ({ ...c, me: c.userId === me }));
+    const ledger = await ledgerOf(ctx, game);
+    if (me === null || !ledger) return [];
+    return (await standings(ctx, ledger)).map((c) => ({
+      ...c,
+      positions: hides(ledger, c.userId, me) ? null : c.positions,
+      me: c.userId === me,
+    }));
   },
 });
 
 export const player = query({
-  args: { userId: v.id("users") },
-  handler: async (ctx, { userId }) => {
+  args: { userId: v.id("users"), game: gameArg },
+  handler: async (ctx, { userId, game }) => {
     const me = await getAuthUserId(ctx);
-    if (me === null) return null;
+    const ledger = await ledgerOf(ctx, game);
+    if (me === null || !ledger) return null;
     const user = await ctx.db.get(userId);
-    if (!user) return null;
+    if (!user || (ledger.match && !isPlayer(ledger.match, userId))) return null;
     const profile = await ctx.db
       .query("profiles")
       .withIndex("by_user", (q) => q.eq("userId", userId))
       .unique();
-    const book = await bookOf(ctx, userId);
-    const { quotes, usd } = await usdPrices(
-      ctx,
-      book.positions.map((p) => p.symbol),
-    );
-    const worth = netWorth(book, (s) => usd.get(s));
-    const ranks = await standings(ctx);
-    const positions = book.positions
-      .map((p) => {
-        const now = usd.get(p.symbol) ?? p.avg;
-        return {
-          symbol: p.symbol,
-          name: quotes.get(p.symbol)?.name,
-          shares: p.shares,
-          avg: p.avg,
-          price: now,
-          value: p.shares * now,
-          gain: p.shares * (now - p.avg),
-          gainPct: (Math.sign(p.shares) * (now - p.avg)) / p.avg,
-        };
-      })
-      .sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
-    const waiting = await ctx.db
-      .query("stockOrders")
-      .withIndex("by_user_status", (q) => q.eq("userId", userId).eq("status", "waiting"))
-      .collect();
-    const fills = await ctx.db
-      .query("stockOrders")
-      .withIndex("by_user_status", (q) => q.eq("userId", userId).eq("status", "filled"))
-      .order("desc")
-      .collect();
+    const held = await holdingsOf(ctx, userId, ledger);
+    const worth = netWorth(held.book, (s) => held.usd.get(s));
+    const ranks = await standings(ctx, ledger);
+    const secret = hides(ledger, userId, me);
+    const positions = secret ? [] : positionRows(held);
+    const waiting = secret ? [] : await waitingOf(ctx, userId, game);
+    const fills = secret
+      ? []
+      : await ctx.db
+          .query("stockOrders")
+          .withIndex("by_game_user_status", (q) => q.eq("game", game).eq("userId", userId).eq("status", "filled"))
+          .order("desc")
+          .collect();
     const closes = fills.filter((o) => o.realized !== undefined && o.realized !== 0);
     const best = closes.reduce<(typeof closes)[number] | null>((m, o) => (!m || o.realized! > m.realized! ? o : m), null);
     const worst = closes.reduce<(typeof closes)[number] | null>((m, o) => (!m || o.realized! < m.realized! ? o : m), null);
     return {
       card: card(user, profile),
       me: userId === me,
+      secret,
       worth,
-      gain: worth - START_CASH,
-      start: START_CASH,
-      idle: Math.max(0, worth - positions.reduce((n, p) => n + Math.abs(p.value), 0)),
+      gain: worth - ledger.rules.cash,
+      start: ledger.rules.cash,
+      extended: ledger.rules.extended,
+      over: ledger.match?.status === "finished",
+      idle: secret ? 0 : Math.max(0, worth - positions.reduce((n, p) => n + Math.abs(p.value), 0)),
       place: ranks.findIndex((r) => r.userId === userId) + 1,
       of: ranks.length,
       positions,
-      waiting: await Promise.all(
-        waiting.map(async (o) => {
-          const q = await quoteOf(ctx, o.symbol);
-          return {
-            id: o._id,
-            symbol: o.symbol,
-            side: o.side,
-            dollars: o.dollars,
-            shares: o.shares,
-            at: o.at,
-            quote: q && {
-              type: q.type,
-              exchange: q.exchange,
-              state: q.state,
-              time: q.time,
-              recv: q.recv,
-              periodOpen: q.periodOpen,
-              periodClose: q.periodClose,
-            },
-          };
-        }),
-      ),
+      waiting: await waitingRows(ctx, waiting),
       record: {
         trades: fills.length,
         wins: closes.filter((o) => o.realized! > 0).length,
@@ -1021,16 +1162,17 @@ export const player = query({
 });
 
 export const trades = query({
-  args: { symbol: v.optional(v.string()) },
-  handler: async (ctx, { symbol }) => {
+  args: { symbol: v.optional(v.string()), game: gameArg },
+  handler: async (ctx, { symbol, game }) => {
     const me = await getAuthUserId(ctx);
-    if (me === null) return [];
+    const ledger = await ledgerOf(ctx, game);
+    if (me === null || !ledger) return [];
     const recent = await ctx.db
       .query("stockOrders")
-      .withIndex("by_status_filled", (q) => q.eq("status", "filled"))
+      .withIndex("by_game_status_filled", (q) => q.eq("game", game).eq("status", "filled"))
       .order("desc")
-      .take(symbol ? 200 : 12);
-    const rows = (symbol ? recent.filter((o) => o.symbol === symbol) : recent).slice(0, 12);
+      .take(symbol || ledger.rules.secret ? 200 : 12);
+    const rows = recent.filter((o) => (!symbol || o.symbol === symbol) && !hides(ledger, o.userId, me)).slice(0, 12);
     return Promise.all(
       rows.map(async (o) => {
         const u = await ctx.db.get(o.userId);
@@ -1054,10 +1196,11 @@ export const trades = query({
 });
 
 export const holders = query({
-  args: { symbol: v.string() },
-  handler: async (ctx, { symbol }) => {
+  args: { symbol: v.string(), game: gameArg },
+  handler: async (ctx, { symbol, game }) => {
     const me = await getAuthUserId(ctx);
-    if (me === null) return [];
+    const ledger = await ledgerOf(ctx, game);
+    if (me === null || !ledger) return [];
     const { usd } = await usdPrices(ctx, [symbol]);
     const price = usd.get(symbol);
     const rows = await ctx.db
@@ -1065,21 +1208,210 @@ export const holders = query({
       .withIndex("by_symbol", (q) => q.eq("symbol", symbol))
       .collect();
     return Promise.all(
-      rows.map(async (p) => {
-        const u = await ctx.db.get(p.userId);
-        const now = price ?? p.avg;
-        return {
-          userId: p.userId,
-          me: p.userId === me,
-          name: u?.name ?? "Someone",
-          image: u?.image,
-          shares: p.shares,
-          value: p.shares * now,
-          gainPct: (Math.sign(p.shares) * (now - p.avg)) / p.avg,
-        };
-      }),
+      rows
+        .filter((p) => p.game === game && !hides(ledger, p.userId, me))
+        .map(async (p) => {
+          const u = await ctx.db.get(p.userId);
+          const now = price ?? p.avg;
+          return {
+            userId: p.userId,
+            me: p.userId === me,
+            name: u?.name ?? "Someone",
+            image: u?.image,
+            shares: p.shares,
+            value: p.shares * now,
+            gainPct: (Math.sign(p.shares) * (now - p.avg)) / p.avg,
+          };
+        }),
     );
   },
+});
+
+const HOUR_MS = 3600_000;
+const DAY_MS = 24 * HOUR_MS;
+const SETTLE_MS = 3 * 60_000;
+const RECAP_MS = 10 * 60_000;
+
+async function closingPrice(ctx: QueryCtx, symbol: string, rules: Rules) {
+  const q = await quoteOf(ctx, symbol);
+  const rate = q && (await usdRate(ctx, q.currency));
+  if (!q || rate === undefined || rate === null) return { name: q?.name };
+  const atTheBell = !rules.extended && q.regularPrice !== undefined && marketOf(q, Date.now()).kind === "newYork";
+  return { name: q.name, price: (atTheBell ? q.regularPrice! : q.price) * rate };
+}
+
+async function cashOut(ctx: MutationCtx, ledger: Ledger, userId: Id<"users">): Promise<Final> {
+  const { cash, positions } = await bookOf(ctx, userId, ledger);
+  const final: FinalPosition[] = [];
+  for (const { _id, symbol, shares, avg } of positions) {
+    const { name, price = avg } = await closingPrice(ctx, symbol, ledger.rules);
+    final.push({ symbol, shares, avg, price, name });
+    await ctx.db.delete(_id);
+  }
+  const account = await accountRow(ctx, userId, ledger.game);
+  if (account) await ctx.db.delete(account._id);
+  for (const o of await waitingOf(ctx, userId, ledger.game)) await ctx.db.patch(o._id, { status: "cancelled" });
+  return { u: userId, cash, positions: final, worth: final.reduce((n, p) => n + p.shares * p.price, cash) };
+}
+
+async function save(ctx: MutationCtx, match: Doc<"matches">, state: StonksState) {
+  const patch = { state, moveCount: match.moveCount + 1, lastActivityAt: Date.now() };
+  await ctx.db.patch(match._id, patch);
+  return { ...match, ...patch };
+}
+
+async function ringTheBell(ctx: MutationCtx, match: Doc<"matches">, reason: string) {
+  const ledger = ledgerFor(match);
+  const state = ledger.state!;
+  const stayed = match.players.filter((p) => isIn(ledger, p.userId));
+  const final = [...state.final];
+  for (const p of stayed) final.push(await cashOut(ctx, ledger, p.userId));
+  const after = await save(ctx, match, { ...state, final });
+  await writeWorth(ctx, ledgerFor(after), Math.min(Date.now(), state.endsAt));
+  const seat = (u: string) => match.players.findIndex((p) => p.userId === u);
+  await finishBySeats(
+    ctx,
+    after,
+    placings({ out: state.out, final }).map((group) => group.map(seat)),
+    reason,
+  );
+}
+
+export const closingBell = internalMutation({
+  args: { id: v.id("matches") },
+  handler: async (ctx, { id }) => {
+    const match = await ctx.db.get(id);
+    if (match?.status === "active") await ringTheBell(ctx, match, "bell");
+  },
+});
+
+const placeOf = (n: number, of: number) => (n === 1 ? "You're leading" : n === of ? "You're last" : `You're ${ordinal(n)}`);
+
+async function tellStandings(ctx: MutationCtx, match: Doc<"matches">, lead: string, today: boolean) {
+  const ledger = ledgerFor(match);
+  const ranks = (await standings(ctx, ledger)).filter((c) => !c.out);
+  const opened = sessionDay(Date.now()).open;
+  const before =
+    today &&
+    (await ctx.db
+      .query("stockWorth")
+      .withIndex("by_game_t", (q) => q.eq("game", match._id).lt("t", opened))
+      .order("desc")
+      .first());
+  for (const [i, c] of ranks.entries()) {
+    const was = (before && before.worths.find((w) => w.u === c.userId)?.w) || ledger.rules.cash;
+    const move = ((c.worth - was) / Math.abs(was)) * 100;
+    const day = today ? `, ${move < 0 ? "down" : "up"} ${Math.abs(move).toFixed(1)}% today` : "";
+    const rival = ranks[i === 0 ? 1 : 0];
+    const gap = money(Math.abs(rival.worth - c.worth));
+    const chase = i === 0 ? `${rival.name} is ${gap} behind.` : `${rival.name} is ${gap} ahead.`;
+    await notifyMatch(ctx, c.userId, match, {
+      title: `${lead} ${placeOf(i + 1, ranks.length)}`,
+      body: `${money(c.worth)}${day}. ${chase}`,
+    });
+  }
+}
+
+async function scheduleRecap(ctx: MutationCtx, id: Id<"matches">, endsAt: number) {
+  const close = nextClose(Date.now());
+  if (close < endsAt) await ctx.scheduler.runAt(close + RECAP_MS, internal.stonks.recap, { id });
+}
+
+export const recap = internalMutation({
+  args: { id: v.id("matches") },
+  handler: async (ctx, { id }) => {
+    const match = await ctx.db.get(id);
+    if (match?.status !== "active") return;
+    const { name, endsAt } = match.state as StonksState;
+    await tellStandings(ctx, match, `${name}:`, true);
+    await scheduleRecap(ctx, id, endsAt);
+  },
+});
+
+export const lastCall = internalMutation({
+  args: { id: v.id("matches") },
+  handler: async (ctx, { id }) => {
+    const match = await ctx.db.get(id);
+    if (match?.status === "active") await tellStandings(ctx, match, "One hour left.", false);
+  },
+});
+
+export const callInLoans = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    for (const match of await activeGames(ctx)) {
+      const ledger = ledgerFor(match);
+      const { rules, state } = ledger;
+      if (!state || Date.now() >= state.endsAt || (rules.leverage === 1 && !rules.shorts)) continue;
+      for (const { userId } of match.players) {
+        if (!isIn(ledger, userId)) continue;
+        const waiting = await waitingOf(ctx, userId, match._id);
+        if (waiting.some((o) => o.forced)) continue;
+        const { book, usd } = await holdingsOf(ctx, userId, ledger);
+        const position = toCallIn(book, (s) => usd.get(s), maintenance(rules.leverage));
+        if (!position) continue;
+        for (const o of waiting) await ctx.db.patch(o._id, { status: "cancelled" });
+        const side = position.shares > 0 ? "sell" : "cover";
+        await ctx.db.insert("stockOrders", {
+          game: match._id,
+          userId,
+          symbol: position.symbol,
+          side,
+          status: "waiting",
+          at: Date.now(),
+          forced: true,
+        });
+        await notifyMatch(ctx, userId, match, {
+          title: `Margin call in ${state.name}`,
+          body: `Your broker is ${side === "sell" ? "selling" : "covering"} your ${position.symbol}.`,
+        });
+      }
+    }
+  },
+});
+
+export const stonksHooks: GameHooks = {
+  seats: (_mode, n) => SEAT_COLORS.slice(0, n),
+  start: async (ctx, match) => {
+    const now = Date.now();
+    const taken = (await activeGames(ctx)).flatMap((m) => (m.state as StonksState | null)?.name ?? []);
+    const { days, cash } = settingsOf(match.mode, match.settings);
+    const endsAt = nextClose(now + days * DAY_MS);
+    const state: StonksState = { name: nameFor(taken, Math.random), endsAt, out: [], final: [] };
+    await ctx.db.patch(match._id, { state });
+    const started = { ...match, state };
+    await writeWorth(ctx, ledgerFor(started));
+    await ctx.scheduler.runAt(endsAt + SETTLE_MS, internal.stonks.closingBell, { id: match._id });
+    await ctx.scheduler.runAt(endsAt - HOUR_MS, internal.stonks.lastCall, { id: match._id });
+    await scheduleRecap(ctx, match._id, endsAt);
+    await startPushes(ctx, started, () => ({
+      title: `${state.name} is open`,
+      body: `$${cash.toLocaleString("en-US")} each. The highest net worth on ${BELL.format(endsAt)} ET wins.`,
+    }));
+  },
+  resign: async (ctx, match, userId) => {
+    const ledger = ledgerFor(match);
+    if (!ledger.state || !isIn(ledger, userId)) return;
+    const final = await cashOut(ctx, ledger, userId);
+    const state = { ...ledger.state, out: [...ledger.state.out, userId], final: [...ledger.state.final, final] };
+    const after = await save(ctx, match, state);
+    const left = match.players.filter((p) => !state.out.includes(p.userId));
+    if (left.length < 2) return ringTheBell(ctx, after, match.players.length === 2 ? "resign" : "last_player");
+    const name = await displayName(ctx, userId);
+    for (const p of left)
+      await notifyMatch(ctx, p.userId, match, { title: `${name} cashed out`, body: `${left.length} left in ${state.name}.` });
+  },
+  timeout: async () => {},
+  timeoutWarning: "",
+};
+
+const BELL = new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/New_York",
+  weekday: "short",
+  month: "short",
+  day: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
 });
 
 export const setProfile = internalMutation({

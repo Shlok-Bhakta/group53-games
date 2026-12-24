@@ -13,6 +13,7 @@ import {
   changedSettings,
   flexibleSeats,
   isMode,
+  isTurnless,
   matchPath,
   modeDef,
   modePath,
@@ -722,12 +723,12 @@ export const inbox = query({
     const views = async (ms: Doc<"matches">[]) =>
       Promise.all(ms.sort((a, b) => b.lastActivityAt - a.lastActivityAt).map((m) => withPeople(ctx, m)));
     const mineActive = active.filter((m) => isPlayer(m, userId));
-    const realtime = (m: Doc<"matches">) => modeOf(m)?.kind === "realtime";
+    const ongoing = (m: Doc<"matches">) => modeOf(m)?.kind === "realtime" || isTurnless(m.mode);
     return {
       invites: await views(waiting.filter((m) => m.invited.includes(userId) && !isPlayer(m, userId))),
-      myTurn: await views(mineActive.filter((m) => !realtime(m) && awaits(m, userId))),
-      live: await views(mineActive.filter(realtime)),
-      theirTurn: await views(mineActive.filter((m) => !realtime(m) && !awaits(m, userId))),
+      myTurn: await views(mineActive.filter((m) => !ongoing(m) && awaits(m, userId))),
+      live: await views(mineActive.filter(ongoing)),
+      theirTurn: await views(mineActive.filter((m) => !ongoing(m) && !awaits(m, userId))),
       open: await views(waiting.filter((m) => !m.invited.includes(userId) && canJoin(m, userId))),
       waiting: await views(waiting.filter((m) => isPlayer(m, userId))),
       watch: await views(active.filter((m) => !isPlayer(m, userId))),

@@ -1,8 +1,8 @@
-import { useParams } from "react-router";
 import { NavBar } from "@/components/AppHeader";
 import { Group } from "@/components/parts";
 import { Skeleton } from "@/components/ui/skeleton";
 import { display, INDEX } from "../../../convex/stonks/market";
+import { useBook } from "./book";
 
 export const S = {
   heroTop: "h-6",
@@ -90,10 +90,10 @@ function RowSkeleton() {
   );
 }
 
-export function BoardSkeleton() {
+export function BoardSkeleton({ title, subtitle, back }: { title: string; subtitle?: string; back: string }) {
   return (
     <div className="flex flex-col gap-6" aria-busy="true">
-      <NavBar title="Stonks" back="/games" className={BOARD_NAV_BAR} />
+      <NavBar title={title} subtitle={subtitle} back={back} className={BOARD_NAV_BAR} />
       <Skeleton className={`${S.search} w-full rounded-md`} />
       <div data-slot="card" className={MONEY_CARD}>
         <HeroSkeleton extended />
@@ -177,11 +177,11 @@ function StatsSkeleton() {
   );
 }
 
-export function StockSkeleton() {
-  const { symbol = "" } = useParams();
+export function StockSkeleton({ symbol }: { symbol: string }) {
+  const { home } = useBook();
   return (
     <div data-wide className="flex flex-col gap-6" aria-busy="true">
-      <NavBar title={display(symbol)} subtitle={BLANK_LINE} back="/stonks" className={WIDE_NAV_BAR} />
+      <NavBar title={display(symbol)} subtitle={BLANK_LINE} back={home} className={WIDE_NAV_BAR} />
       <div className={STOCK_COLUMNS}>
         <section data-slot="card" className={CHART_CARD}>
           <HeroSkeleton extended={symbol !== INDEX} />
@@ -199,9 +199,10 @@ export function StockSkeleton() {
 }
 
 export function PlayerSkeleton() {
+  const { home } = useBook();
   return (
     <div className="flex flex-col gap-6" aria-busy="true">
-      <NavBar title="" subtitle={BLANK_LINE} back="/stonks" />
+      <NavBar title="" subtitle={BLANK_LINE} back={home} />
       <div className="flex gap-4">
         <Skeleton className="aspect-[3/4] w-[132px] shrink-0 rounded-lg" />
         <div className="flex min-w-0 flex-1 flex-col justify-center gap-3">

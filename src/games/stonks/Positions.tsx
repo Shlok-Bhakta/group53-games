@@ -9,21 +9,23 @@ import { AsyncButton } from "@/components/AsyncButton";
 import { Section } from "@/components/parts";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { Change, Flash, useWarmWhileSeen } from "./bits";
-import { frac, price, shareCount } from "./format";
+import { useBook } from "./book";
+import { frac, price, shareCount, unitOf } from "./format";
 import { S } from "./skeletons";
 import { Ticker } from "./Ticker";
-import { VERB, whenFills, type Holders, type Portfolio } from "./Trade";
-import { playerPath, stockPath, warmStock } from "./warm";
+import { reaches, VERB, whenFills, type Holders, type Portfolio } from "./Trade";
+import { warmStock } from "./warm";
 
 export function PositionRow({ p, owner, swatch }: { p: Portfolio["positions"][number]; owner?: string; swatch?: string }) {
   const convex = useConvex();
+  const book = useBook();
   const ref = useWarmWhileSeen<HTMLDivElement>(p.symbol);
   const short = p.shares < 0;
   return (
     <motion.div ref={ref} layout="position" transition={{ type: "spring", bounce: 0, duration: 0.5 }}>
       <Link
-        to={stockPath(p.symbol)}
-        onPointerDown={() => warmStock(convex, p.symbol, "open")}
+        to={book.stock(p.symbol)}
+        onPointerDown={() => warmStock(convex, p.symbol, book.game, "open")}
         aria-label={`${owner ? `${owner}'s` : "Your"} position in ${display(p.symbol)}`}
         className={`flex ${S.row} items-center gap-3 px-4 transition-transform duration-100 active:scale-[0.97]`}
       >
@@ -57,14 +59,28 @@ export function Positions({ me }: { me: Portfolio }) {
   );
 }
 
-export function Waiting({ orders, now, readOnly }: { orders: Portfolio["waiting"]; now: number; readOnly?: boolean }) {
+export function Waiting({
+  orders,
+  now,
+  extended,
+  readOnly,
+}: {
+  orders: Portfolio["waiting"];
+  now: number;
+  extended: boolean;
+  readOnly?: boolean;
+}) {
+  const book = useBook();
   const cancel = useMutation(api.stonks.cancelOrder);
   if (orders.length === 0) return null;
   return (
     <Section title="Waiting to fill">
       {orders.map((o) => (
         <div key={o.id} className={`flex ${S.row} items-center gap-3 px-4`}>
-          <Link to={stockPath(o.symbol)} className="min-w-0 flex-1 transition-transform duration-100 active:scale-[0.97]">
+          <Link
+            to={book.stock(o.symbol)}
+            className="flex min-h-11 min-w-0 flex-1 flex-col justify-center transition-transform duration-100 active:scale-[0.97]"
+          >
             <span className="block truncate text-callout font-semibold">
               {VERB[o.side]}{" "}
               {o.dollars !== undefined
@@ -74,9 +90,14 @@ export function Waiting({ orders, now, readOnly }: { orders: Portfolio["waiting"
                   : "all of "}
               {display(o.symbol)}
             </span>
-            <span className="block text-footnote text-muted-foreground">{whenFills(marketOf(o.quote, now))}</span>
+            <span className="block text-footnote text-muted-foreground">
+              {o.trigger !== undefined
+                ? reaches(o.trigger, o.above ?? false, unitOf(o.quote))
+                : whenFills(marketOf(o.quote, now), extended)}
+              {o.forced ? " · margin call" : ""}
+            </span>
           </Link>
-          {!readOnly && (
+          {!readOnly && !o.forced && (
             <AsyncButton
               variant="ghost"
               size="icon"
@@ -116,6 +137,7 @@ export function YourPosition({ p }: { p: Portfolio["positions"][number] }) {
 }
 
 export function WhoHolds({ holders }: { holders: Holders }) {
+  const book = useBook();
   const others = holders.filter((h) => !h.me);
   if (others.length === 0) return null;
   return (
@@ -123,7 +145,7 @@ export function WhoHolds({ holders }: { holders: Holders }) {
       {others.map((h) => (
         <Link
           key={h.userId}
-          to={playerPath(h.userId)}
+          to={book.player(h.userId)}
           aria-label={`${h.name}'s profile`}
           className={`flex ${S.crew} items-center gap-3 px-4 transition-transform duration-100 active:scale-[0.97]`}
         >

@@ -7,12 +7,19 @@ import { CalendarBlankIcon, CaretDownIcon, CaretUpIcon } from "@phosphor-icons/r
 import { api } from "../../../convex/_generated/api";
 import type { Point } from "../../../convex/stonks/board";
 import { display, INDEX, marketClock } from "../../../convex/stonks/market";
+import { timeLeft, type StonksState } from "../../../convex/stonks/state";
+import type { MatchView } from "../../../convex/matches";
+import type { Id } from "../../../convex/_generated/dataModel";
+import { START_CASH } from "../../../convex/stonks/trade";
+import { settingsOf } from "../../../convex/modes";
 import { NavBar } from "@/components/AppHeader";
 import { MenuButton } from "@/components/GameMenu";
+import { Result } from "@/components/match";
 import { Group, Section } from "@/components/parts";
 import { ago, useNow } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { Change, Flash, ink, RangeRow, useHereNow, useWarmWhileSeen } from "./bits";
+import { useBook } from "./book";
 import { Sparkline, type Dir } from "./Chart";
 import { CrewBoard, CrewTrades } from "./Crew";
 import { asOfDay, price, pts, soon, sourceName, weight } from "./format";
@@ -20,25 +27,37 @@ import { News } from "./News";
 import { Positions, Waiting } from "./Positions";
 import { usePro, ProToggle } from "./pro";
 import { StockSearch } from "./Search";
-import { StonksMenu } from "./StonksMenu";
+import { PracticeMenu, StonksGameMenu } from "./StonksMenu";
 import { BOARD_NAV_BAR, BoardSkeleton, S } from "./skeletons";
 import { axisFor, dayDomain, dirOf, earningsSoon, HOUR, StockChart, withLive } from "./StockChart";
 import { Ticker } from "./Ticker";
 import { Money, useFillNotice } from "./Trade";
-import { stockPath, warmBoard, warmRanges, warmStock } from "./warm";
+import { warmBoard, warmRanges, warmStock } from "./warm";
 
 type Board = FunctionReturnType<typeof api.stonks.board>;
 type BoardRow = Board["rows"][number];
 
-export function StonksBoard() {
+type Playing = { match: MatchView; meId: Id<"users"> | undefined };
+
+export function PracticeBoard() {
+  return <OpenBoard />;
+}
+
+export function StonksGame({ match, meId }: Playing) {
+  if (match.status === "finished") return <FinishedBoard match={match} meId={meId} />;
+  return <OpenBoard playing={{ match, meId }} />;
+}
+
+function OpenBoard({ playing }: { playing?: Playing }) {
   const convex = useConvex();
-  const board = useQuery(api.stonks.board);
-  const sparks = useQuery(api.stonks.sparks);
+  const { game } = useBook();
+  const board = useQuery(api.stonks.board, {});
+  const sparks = useQuery(api.stonks.sparks, {});
   const market = useQuery(api.stonks.profile, { symbol: INDEX });
-  const me = useQuery(api.stonks.portfolio);
-  const crew = useQuery(api.stonks.crew);
-  const trades = useQuery(api.stonks.trades, {});
-  const history = useQuery(api.stonks.worthHistory);
+  const me = useQuery(api.stonks.portfolio, { game });
+  const crew = useQuery(api.stonks.crew, { game });
+  const trades = useQuery(api.stonks.trades, { game });
+  const history = useQuery(api.stonks.worthHistory, { game });
   useHereNow();
   useFillNotice(me);
   const [searching, setSearching] = useState(false);
@@ -47,16 +66,22 @@ export function StonksBoard() {
   const now = useNow(15_000);
   const clock = marketClock(now);
   useEffect(() => {
-    warmBoard(convex, 180_000);
+    warmBoard(convex, game, 180_000);
     warmRanges(convex, INDEX);
-  }, [convex]);
-  if (board === undefined || !me || crew === undefined || history === undefined) return <BoardSkeleton />;
+  }, [convex, game]);
+  const state = playing?.match.state as StonksState | undefined;
+  const title = state?.name ?? "Practice";
+  const subtitle = state && timeLeft(state.endsAt, now);
+  if (board === undefined || me === undefined || crew === undefined || history === undefined)
+    return <BoardSkeleton title={title} subtitle={subtitle} back={playing ? "/" : "/stonks"} />;
+  const start = playing ? startOf(playing.match) : START_CASH;
 
   return (
     <div className="flex flex-col gap-6">
       <NavBar
-        title="Stonks"
-        back="/games"
+        title={title}
+        subtitle={subtitle}
+        back={playing ? "/" : "/stonks"}
         className={BOARD_NAV_BAR}
         action={
           <span className="flex items-center gap-1">
@@ -65,14 +90,18 @@ export function StonksBoard() {
           </span>
         }
       />
-      <StonksMenu open={menu} onOpenChange={setMenu} crew={crew} />
+      {playing ? (
+        <StonksGameMenu open={menu} onOpenChange={setMenu} crew={crew} {...playing} />
+      ) : (
+        <PracticeMenu open={menu} onOpenChange={setMenu} crew={crew} />
+      )}
       <StockSearch onActive={setSearching} />
       {searching ? null : (
         <>
-          <Money me={me} crew={crew} />
-          <CrewBoard crew={crew} history={history} now={now} />
-          <Positions me={me} />
-          <Waiting orders={me.waiting} now={now} />
+          {me && <Money me={me} crew={crew} />}
+          <CrewBoard crew={crew} history={history} start={start} now={now} />
+          {me && <Positions me={me} />}
+          {me && <Waiting orders={me.waiting} now={now} extended={me.rules.extended} />}
           <CrewTrades trades={trades ?? []} now={now} />
           <StockChart symbol={INDEX} quote={board.index ?? undefined} title="S&P 500" />
           <Group>
@@ -96,6 +125,29 @@ export function StonksBoard() {
     </div>
   );
 }
+
+function FinishedBoard({ match, meId }: Playing) {
+  const { game } = useBook();
+  const me = useQuery(api.stonks.portfolio, { game });
+  const crew = useQuery(api.stonks.crew, { game });
+  const trades = useQuery(api.stonks.trades, { game });
+  const history = useQuery(api.stonks.worthHistory, { game });
+  const [menu, setMenu] = useState(false);
+  const now = useNow(60_000);
+  const { name } = match.state as StonksState;
+  return (
+    <div className="flex flex-col gap-6">
+      <NavBar title={name} back="/" action={<MenuButton onClick={() => setMenu(true)} />} />
+      <StonksGameMenu open={menu} onOpenChange={setMenu} crew={crew ?? []} match={match} meId={meId} />
+      <Result match={match} meId={meId} />
+      {crew && history && <CrewBoard crew={crew} history={history} start={startOf(match)} now={now} over />}
+      {me && <Positions me={me} />}
+      <CrewTrades trades={trades ?? []} now={now} />
+    </div>
+  );
+}
+
+const startOf = (match: MatchView) => settingsOf(match.mode, match.settings).cash;
 
 function Breadth({ up, down }: { up: number; down: number }) {
   return (
@@ -132,6 +184,7 @@ const Row = memo(
     now: number;
   }) {
     const convex = useConvex();
+    const book = useBook();
     const ref = useWarmWhileSeen<HTMLDivElement>(r.symbol);
     const points = useMemo(() => withLive(spark ?? [], r, dayDomain(open, close)), [spark, r, open, close]);
     const domain = useMemo(() => axisFor(open, close, points, r), [open, close, points, r]);
@@ -140,8 +193,8 @@ const Row = memo(
     return (
       <motion.div ref={ref} layout="position" transition={{ type: "spring", bounce: 0, duration: 0.5 }}>
         <Link
-          to={stockPath(r.symbol)}
-          onPointerDown={() => warmStock(convex, r.symbol, "open")}
+          to={book.stock(r.symbol)}
+          onPointerDown={() => warmStock(convex, r.symbol, book.game, "open")}
           className={`flex ${S.row} items-center gap-3 px-4 transition-transform duration-100 active:scale-[0.97]`}
           aria-label={`${display(r.symbol)}, ${r.name}`}
         >
@@ -213,6 +266,7 @@ const Row = memo(
 
 function Movers({ movers }: { movers: Board["movers"] }) {
   const convex = useConvex();
+  const book = useBook();
   const max = Math.max(...movers.map((m) => Math.abs(m.points)), 0.01);
   return (
     <Section title="Moving the S&P" action={<span className="pb-0.5 text-footnote font-medium text-muted-foreground">Index points</span>}>
@@ -221,8 +275,8 @@ function Movers({ movers }: { movers: Board["movers"] }) {
         return (
           <MoverRow key={m.symbol} symbol={m.symbol}>
             <Link
-              to={stockPath(m.symbol)}
-              onPointerDown={() => warmStock(convex, m.symbol, "open")}
+              to={book.stock(m.symbol)}
+              onPointerDown={() => warmStock(convex, m.symbol, book.game, "open")}
               className={`relative grid ${S.mover} grid-cols-[52px_minmax(0,1fr)_56px] items-center gap-2 px-4 transition-transform duration-100 after:absolute after:inset-x-0 after:-inset-y-1 active:scale-[0.97]`}
               aria-label={`${display(m.symbol)} moved the S&P ${pts(m.points)} points`}
             >

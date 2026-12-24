@@ -75,7 +75,7 @@ test("stonks screens", async ({ browser }) => {
       await page.getByRole("heading", { name: "Stonks" }).scrollIntoViewIfNeeded();
       await shot("games");
       await page.evaluate(() => localStorage.setItem("stonks-range", "1D"));
-      await page.goto("/stonks");
+      await page.goto("/stonks/market");
       await expect(page.getByRole("heading", { name: "Top 20" })).toBeVisible();
       await shot("board");
       await page.mouse.wheel(0, 460);
@@ -113,7 +113,7 @@ test("stonks screens", async ({ browser }) => {
         await shot("position");
       }
       if (scheme === "dark") {
-        await page.goto("/stonks");
+        await page.goto("/stonks/market");
         const box = page.getByRole("searchbox", { name: "Search anything" });
         await box.click();
         await shot("search-picks");

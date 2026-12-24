@@ -1,3 +1,3 @@
-export { StonksBoard } from "./Board";
+export { PracticeBoard, StonksGame } from "./Board";
 export { StockPage } from "./StockPage";
 export { PlayerPage } from "./Profile";
