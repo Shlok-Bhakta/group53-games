@@ -101,4 +101,34 @@ describe("a still ball", () => {
     },
     60_000,
   );
+
+  test.each(WILD_BIOMES.map((b) => b.key))(
+    "rides in %s exactly as if every tick had been stepped",
+    (biome) => {
+      const c = draft(2, biome, "mega", 1)!.course,
+        w = compile(c);
+      c.wild!.platforms.forEach((p, i) => {
+        const riders = () => {
+          const s = crowd(c, [c.tee]);
+          Object.assign(s.balls[0], { ride: { i, x: p.kind === "disc" ? p.r / 2 : 0, y: 0 } });
+          return s;
+        };
+        const jump = riders(),
+          step = riders();
+        advance(jump, w, TPS * 40, []);
+        while (step.tick < TPS * 40) stepWorld(step, w);
+        expect(fingerprint(jump), `${p.kind} ${i}`).toBe(fingerprint(step));
+      });
+    },
+    120_000,
+  );
+  test("on a ride lets the world sleep once its whole way is clear", () => {
+    const c = draft(2, "hills", "mega", 1)!.course,
+      w = compile(c),
+      s = crowd(c, [c.tee]);
+    const i = c.wild!.platforms.findIndex((p) => p.kind !== "disc");
+    Object.assign(s.balls[0], { ride: { i, x: 0, y: 0 } });
+    advance(s, w, TPS * 60, []);
+    expect(quiet(s, c)).toBe(true);
+  });
 });

@@ -871,7 +871,7 @@ export const quiet = (s: WorldState, c: Course) =>
 
 function firstTickAt(t: number) {
   const n = Math.ceil(t * TPS);
-  return n * DT < t ? n + 1 : n;
+  return (n - 1) * DT >= t ? n - 1 : n * DT < t ? n + 1 : n;
 }
 function nextTimer(s: WorldState) {
   let n = Number.MAX_SAFE_INTEGER;

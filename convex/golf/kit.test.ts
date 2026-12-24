@@ -130,16 +130,26 @@ describe("placed things", () => {
   });
   it("melts on the same tick however far the world is run at once", () => {
     const c = field({ ...island([0, 30], [40, 100]), off: "water" });
-    const melt = (by: number) => {
+    const melt = (until: number, by: number) => {
       const g = play(c, [{ at: v(20, 20), bag: ["freeze"] }, { at: v(35, 20) }]);
       advance(g.s, compile(c), 1, []);
       g.do("a", "fire", { i: 0, x: 35, y: 20 });
       expect(g.s.patches).toHaveLength(1);
-      g.s.patches[0].until = 1 / 240 + 40;
-      while (g.s.tick < 10_000) advance(g.s, compile(c), Math.min(10_000, g.s.tick + by), []);
-      return fingerprint(g.s);
+      g.s.patches[0].until = until;
+      let gone = 0;
+      while (g.s.tick < 16_000) {
+        advance(g.s, compile(c), Math.min(16_000, g.s.tick + by), []);
+        if (!gone && !g.s.patches.length) gone = g.s.tick;
+      }
+      return { gone, print: fingerprint(g.s) };
     };
-    expect(melt(10_000)).toBe(melt(1));
+    for (const until of [1 / 240 + 40, 966 / 240 + 60, 967 * (1 / 240) + 60]) {
+      const stepped = melt(until, 1);
+      const patch = { tick: stepped.gone };
+      expect(patch.tick * (1 / 240)).toBeGreaterThanOrEqual(until);
+      expect((patch.tick - 1) * (1 / 240)).toBeLessThan(until);
+      expect(melt(until, 16_000).print).toBe(stepped.print);
+    }
   });
   it("Teleporter trades places even with ball hits off", () => {
     const g = play(field(), [{ at: v(20, 20), bag: ["teleport"] }, { at: v(30, 20) }]);

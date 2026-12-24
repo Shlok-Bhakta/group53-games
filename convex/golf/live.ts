@@ -60,12 +60,23 @@ export function newLive(c: Course): Live {
 export const copyLive = (l: Live): Live => structuredClone(l);
 
 const REVEAL = { roll: 4, rest: 6, air: 8, blast: 3 };
+const RIDE_MISS = 0.05;
+function restGap(c: Course, b: Sim, q: Vec) {
+  if (!b.ride) return far(q, b);
+  const p = c.wild!.platforms[b.ride.i],
+    { x, y } = b.ride;
+  return (
+    RIDE_MISS +
+    (p.kind === "disc" ? Math.abs(far(q, p.at) - hyp(x, y)) : nearest(q, { x: p.a.x + x, y: p.a.y + y }, { x: p.b.x + x, y: p.b.y + y }))
+  );
+}
+const uncovers = (c: Course, b: Sim, q: Vec) => restGap(c, b, q) < REVEAL.rest;
 export const puffBit = (k: number) => (1 << k) >>> 0;
 export const cleared = (l: Live, bank: number, k: number) => (l.fog[bank] & puffBit(k)) >>> 0 > 0;
-function lift(s: Scene, c: Course, at: Vec, r: number) {
+function lift(s: Scene, c: Course, at: Vec, r: number, only: (q: Vec) => boolean = () => true) {
   (c.wild?.fog ?? []).forEach((bank, i) =>
     bank.forEach((q, k) => {
-      if (far(q, at) < r) s.live!.fog[i] = (s.live!.fog[i] | puffBit(k)) >>> 0;
+      if (far(q, at) < r && only(q)) s.live!.fog[i] = (s.live!.fog[i] | puffBit(k)) >>> 0;
     }),
   );
 }
@@ -148,7 +159,7 @@ export const stirring = (s: Scene, c: Course) => {
     (!!l.light && l.light.flip >= 0) ||
     (!!l.surge && (l.surge.at >= 0 || surgeDue(s))) ||
     (c.wild?.fog ?? []).some((bank, i) =>
-      bank.some((q, k) => !cleared(l, i, k) && s.balls.some((b) => b.mode === "aim" && far(q, b) < REVEAL.rest)),
+      bank.some((q, k) => !cleared(l, i, k) && s.balls.some((b) => b.mode === "aim" && uncovers(c, b, q))),
     ) ||
     s.mines.some((m) => m.live && m.laid && minedLanes(s, c, m).length > 0)
   );
@@ -257,7 +268,8 @@ export function afterBalls(s: Scene, w: World, say: Say, give: (b: Player) => vo
         live.scout[i] = b.id;
         b.scout = true;
       });
-      if (b.mode === "roll" || b.modeT === 0) lift(s, c, b, b.mode === "aim" ? REVEAL.rest : b.z > 0.5 ? REVEAL.air : REVEAL.roll);
+      if (b.mode === "roll") lift(s, c, b, b.z > 0.5 ? REVEAL.air : REVEAL.roll);
+      else if (b.modeT === 0) lift(s, c, b, REVEAL.rest, (q) => uncovers(c, b, q));
     }
     if (b.scout && b.mode !== "roll") {
       if (b.mode === "aim") give(b);
