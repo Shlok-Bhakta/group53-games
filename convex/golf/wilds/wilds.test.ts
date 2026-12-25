@@ -2,13 +2,14 @@ import { describe, expect, it } from "vitest";
 import { compile, v, type Course } from "../engine";
 import { dcos, dsin, hyp } from "../dmath";
 import { advance, applyCmd, fingerprint, newWorld, pack, unpack } from "../world";
-import { drowns, tideLevel } from "../wild";
+import { drowns, tideLevel, type Leg } from "../wild";
 import { WILD_BIOMES } from "./biomes";
 import { brawl, winnableAfter } from "./brawl";
-import { RHO } from "./board";
+import { parOf, RHO } from "./board";
 import { certify, checkLine, standAt } from "./certify";
 import { draft, type Draft, type Plan } from "./compose";
 import { joinWild } from "./join";
+import { leaks } from "./leaks";
 
 const PLANS: Plan[] = ["trail", "warp", "islands", "spiral", "mega"];
 const winnable = (biome: string, plan: Plan, from = 1): Draft => {
@@ -49,6 +50,23 @@ describe("the generator", () => {
   it("builds the same hole from the same seed", () => {
     expect(JSON.stringify(draft(5, "volcano", "trail", 1)!.course)).toBe(JSON.stringify(draft(5, "volcano", "trail", 1)!.course));
   });
+  it("allows a slip every five shots in its par", () => {
+    expect([2, 4, 8, 12].map(parOf)).toEqual([2, 5, 10, 14]);
+  });
+  it("puts a mega map's flags no further apart than a long roll or two", () => {
+    const lastStretch: number[] = [];
+    for (const biome of ["hills", "desert", "server"]) {
+      const { course, legs } = winnable(biome, "mega");
+      const at = [course.tee, ...course.checkpoints!, course.cup].map((k) =>
+        legs.reduce((n, g, i) => (hyp(g.to.x - k.x, g.to.y - k.y) < 1e-6 ? i + 1 : n), 0),
+      );
+      const rolls = at.slice(1).map((to, i) => legs.slice(at[i], to).filter((g) => g.kind === "roll").length);
+      expect(Math.max(...rolls), `${biome}: ${rolls}`).toBeLessThanOrEqual(3);
+      lastStretch.push(rolls.at(-1)!);
+      expect(rolls.reduce((a, b) => a + b) / rolls.length, `${biome}: ${rolls}`).toBeLessThan(2);
+    }
+    expect(lastStretch, "one long roll from the last flag, unless the line gets there on a ride").toEqual([3, 1, 1]);
+  }, 60_000);
   it("lays a different hole in every biome", () => {
     const shapes = WILD_BIOMES.map((b) => JSON.stringify(draft(3, b.key, "spiral", 1)!.course.greens));
     expect(new Set(shapes).size).toBe(WILD_BIOMES.length);
@@ -190,5 +208,22 @@ describe("moving ground", () => {
     };
     expect(land(0.5)).toBeGreaterThan(30);
     expect(Math.abs(land(0.5) - land(0.8))).toBeLessThan(0.2);
+  });
+});
+
+describe("accidental shortcuts", () => {
+  const legs = [
+    [v(5, 5), v(60, 5)],
+    [v(60, 5), v(60, 45)],
+    [v(60, 45), v(5, 45)],
+  ].map(([from, to]) => ({ kind: "roll", piece: "test", from, to }) as Leg);
+  const horseshoe = { off: "void" as const, w: 65, h: 50, tee: v(5, 5), cup: v(5, 45) };
+
+  it("a hole you can cross straight to its last stretch is refused, one with a real gulf isn't", () => {
+    const open = flat({ ...horseshoe, greens: [{ rim: false, poly: [v(0, 0), v(65, 0), v(65, 50), v(0, 50)] }] });
+    expect(leaks(open, legs)).toBe(true);
+    const strip = (x0: number, y0: number, x1: number, y1: number) => ({ rim: false, poly: [v(x0, y0), v(x1, y0), v(x1, y1), v(x0, y1)] });
+    const gulf = flat({ ...horseshoe, greens: [strip(0, 0, 65, 10), strip(55, 9, 65, 41), strip(0, 40, 65, 50)] });
+    expect(leaks(gulf, legs)).toBe(false);
   });
 });

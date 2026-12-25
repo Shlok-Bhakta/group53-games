@@ -45,7 +45,7 @@ export function newRound(total: number, seats: number): GolfState {
     idle: Array.from({ length: seats }, () => 0),
     order: Array.from({ length: seats }, (_, i) => i),
     waiting: false,
-    kit: 1,
+    kit: 2,
   };
 }
 

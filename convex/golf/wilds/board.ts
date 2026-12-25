@@ -223,6 +223,8 @@ function thin(pts: Vec[], tol = 0.06): Vec[] {
 }
 
 const EDGE = 7;
+const ROLLS_PER_SLIP = 5;
+export const parOf = (rolls: number) => rolls + Math.round(rolls / ROLLS_PER_SLIP);
 export function toCourse(b: Board, id: string, name: string): Course {
   let x0 = Infinity,
     y0 = Infinity,
@@ -254,7 +256,7 @@ export function toCourse(b: Board, id: string, name: string): Course {
     name,
     course: "Generated",
     theme: b.biome.theme,
-    par: b.legs.filter((g) => g.kind === "roll").length + (b.wild.fog?.length ?? 0),
+    par: parOf(b.legs.filter((g) => g.kind === "roll").length) + (b.wild.fog?.length ?? 0),
     w: x1 - x0,
     h: y1 - y0,
     tee,

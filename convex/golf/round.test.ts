@@ -157,7 +157,7 @@ describe("a turn-based round", () => {
     const t = setup();
     const { id } = await game(t, 2, "golf:turns", { course: 1, holes: 3 }, false);
     const { kit, ...before } = await stateOf(t, id);
-    expect(kit).toBe(1);
+    expect(kit).toBe(2);
     await t.run((ctx) => ctx.db.patch(id, { state: before }));
     await t.action(internal.golf.build, { id });
     const { s } = await worldNow(t, id);
@@ -525,8 +525,8 @@ describe("a generated round", () => {
     const { id, seats } = await game(t, 2, "golf:turns", { ...settings, shotTime: 60 });
     const c = await courseOfHole(t, id, 0);
     const { s } = await worldNow(t, id);
-    expect(s.rules).toMatchObject({ kit: 1, cap: Math.round(c.par * 1.6) + 2 });
-    expect(s.balls.every((b) => b.kit === 1)).toBe(true);
+    expect(s.rules).toMatchObject({ kit: 2, cap: Math.round(c.par * 1.6) + 2 });
+    expect(s.balls.every((b) => b.kit === 2)).toBe(true);
     const m = await get(t, id);
     expect(m.turn).toBe(seats[0].userId);
     await t.action(internal.golf.caddie, { id, moveCount: m.moveCount, why: "timeout" });

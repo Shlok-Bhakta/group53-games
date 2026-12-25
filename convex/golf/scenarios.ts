@@ -71,10 +71,18 @@ const WILD: [string, Plan, Power[]][] = [
   ["server", "mega", ["pickpocket", "laser", "mulligan"]],
 ];
 const opening = ({ cmds, checkpoints }: ReturnType<typeof chaos>) => ({ cmds, checkpoints: checkpoints.slice(0, 2) });
+const KINDER: [string, Plan, Power[]][] = [
+  ["forest", "warp", ["shove", "laser", "mine"]],
+  ["arcade", "trail", ["pad", "bumper", "gust"]],
+];
 const wildFingerprints = () =>
-  Object.fromEntries(
-    WILD.map(([biome, plan, bag], i) => [`wild-${biome}`, play(opening(chaos(20 + i)), bag, KIT, draft(3, biome, plan, 1)!.course)]),
-  );
+  Object.fromEntries([
+    ...WILD.map(([biome, plan, bag], i) => [`wild-${biome}`, play(opening(chaos(20 + i)), bag, KIT, draft(3, biome, plan, 1)!.course)]),
+    ...KINDER.map(([biome, plan, bag], i) => [
+      `kinder-${biome}`,
+      play(opening(chaos(40 + i)), bag, { ...KIT, kit: 2 }, draft(3, biome, plan, 1)!.course),
+    ]),
+  ]);
 
 export function allFingerprints() {
   return {

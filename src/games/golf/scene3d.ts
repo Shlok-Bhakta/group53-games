@@ -479,6 +479,7 @@ export class GolfScene {
     m.shade.scale.setScalar(size * (1.15 + b.z * 0.12));
     if (buried) return;
     if (b.z > 0.35) this.strokes.air.add(p.x, floor + (b.z * RISE) / 2, p.y, 0.07, b.z * RISE, 0.07, PLAIN.white);
+    if (b.spared) this.strokes.circle(p, size * 1.6, look.course.shield, 0.12, 0.9);
     if (b.chill) this.strokes.circle(p, size * 1.7, FX.iceCubeEdge, 0.12, 0.5);
     if (b.t < b.stunUntil)
       for (let k = 0; k < 3; k++) {

@@ -38,11 +38,12 @@ export function golfRules(mode: ModeKey, s: Settings): string[] {
         ]
       : []),
     "Drag back from anywhere and let go to putt: the further you pull, the harder you hit.",
-    "Go out (water, the void, over the wall) or get blown up and you're back at your last checkpoint, or the tee if you haven't lit one. Roll near a checkpoint flag to light it; you always go back to the last one you lit. Out on your own shot costs a stroke; blown up or knocked out by someone else doesn't.",
+    "Go out (water, the void, over the wall) or get blown up and you're back at your last checkpoint, or the tee if you haven't lit one. Roll near a checkpoint flag to light it; you always go back to the last one you lit. Out on your own shot costs a stroke.",
+    "Blown up or knocked out by someone else? You get a stroke back, and nobody can touch you until you light your next flag: your ball has a ring round it and the others roll straight through.",
     ...(generated
       ? [
           "Stuck? Drop puts you back at your checkpoint for a stroke.",
-          "Platforms carry whatever's on them, and portals throw you out of the other end as fast as you went in. A sign with an item on it marks a shortcut for that item, and a box near it always has one.",
+          "Platforms carry whatever's on them, and portals set you down just past the other end, however fast you went in. A sign with an item on it marks a shortcut for that item, and a box near it always has one.",
           "Fog hides part of some holes. It clears round a ball, so somebody has to go in first: whoever does gets an item for it. Explosions blow a lot of it away.",
           ...(s.mega !== 0
             ? [
@@ -56,7 +57,7 @@ export function golfRules(mode: ModeKey, s: Settings): string[] {
     "Chevrons on the ground point downhill. A ball rolls back down a slope it can't climb, and one going fast over the top takes off, sometimes clean over the wall.",
     ...(isGolf3D(mode)
       ? [
-          "Drag two fingers to turn and tilt the view, and pinch to zoom. The cube switches between 3D and looking straight down; you aim and use items the same way in both.",
+          "Tap the binoculars and drag to look around before you putt; tap Putt and the view stays where you left it until you've shot. Two fingers turn, tilt and zoom at any time. The cube switches between 3D and looking straight down; you aim and use items the same way in both.",
         ]
       : []),
     "The arrow under the top bar shows the wind when somebody uses a Gust. It nudges a rolling ball a little and shoves one in the air a lot more.",
@@ -68,7 +69,7 @@ export function golfRules(mode: ModeKey, s: Settings): string[] {
       ? "No item boxes this game."
       : `Roll through a box for an item. You hold three, and ${live ? "they" : "whatever you hold"} come with you to the next hole. Use them before your shot${live ? "" : " on your turn"}; the menu says what each one does. Three or more strokes behind the leader, your boxes lean toward the ones that hit other players.`,
     hits
-      ? `Balls knock into each other, and a hard hit steals an item. Hit someone at full speed and their ball blows up: they go back to their checkpoint and you barely slow down.${s.mark !== 0 ? " Balls sitting close to the cup are marked, so other balls roll straight through them." : ""}`
+      ? `Balls knock into each other, and a hard hit steals an item. Hit someone at full speed and their ball blows up: they go back to their checkpoint with their items, and you barely slow down.${s.mark !== 0 ? " Balls sitting close to the cup are marked, so other balls roll straight through them." : ""}`
       : "Balls roll straight through each other this game. Items still reach other players.",
     ...(live
       ? []
