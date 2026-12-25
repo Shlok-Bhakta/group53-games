@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { acrossGround, facing, newRig, project, stepRig, unproject } from "./view3d";
+import { acrossGround, ballUnder, facing, newRig, PITCH, project, stepRig, unproject } from "./view3d";
 
 const settled = (yaw: number, pitch: number) => {
   const rig = newRig();
@@ -29,6 +29,20 @@ describe("the 3D camera", () => {
     expect(at.y).toBeLessThan(400);
     const shot = acrossGround(rig, 0, -100);
     expect(Math.atan2(shot.y, shot.x)).toBeCloseTo(Math.atan2(cup.y - ball.y, cup.x - ball.x), 5);
+  });
+
+  it("aims at the ball you tap, not the ground behind it", () => {
+    const flat = () => 0;
+    const rival = { x: 12, y: 14, r: 0.38, z: 0, mode: "aim" };
+    for (const pitch of [PITCH.least, PITCH.play]) {
+      const rig = settled(0.4, pitch);
+      const tap = project(rig, rival, rival.r);
+      const behind = unproject(rig, tap, flat);
+      expect(Math.hypot(behind.x - rival.x, behind.y - rival.y)).toBeGreaterThan(0.5);
+      expect(ballUnder(rig, tap, [rival], flat)).toBe(rival);
+      expect(ballUnder(rig, { x: tap.x + 30, y: tap.y }, [rival], flat)).toBeUndefined();
+      expect(ballUnder(rig, tap, [{ ...rival, mode: "sunk" }], flat)).toBeUndefined();
+    }
   });
 
   it("starts out exactly where the flat view was", () => {

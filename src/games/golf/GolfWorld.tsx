@@ -16,7 +16,7 @@ import { useGolfLoop, type Aim, type Box, type History, type Target } from "./us
 import { useGolfNet } from "./useGolfNet";
 import { golfPath, usePlayingInEither } from "./paths";
 import { use3D } from "./use3D";
-import { acrossGround, PITCH, spanOf, unproject } from "./view3d";
+import { acrossGround, ballUnder, PITCH, spanOf, unproject } from "./view3d";
 import { OVERLAY } from "./palette";
 
 type Vec = { x: number; y: number };
@@ -225,6 +225,12 @@ export default function GolfWorld({ course: COURSE, deep, hole, round }: Props) 
       y: (p.y - cam.current.oy) / cam.current.s + cam.current.y,
     };
   };
+  const targeted = (p: Vec): Vec => {
+    const scene = sceneRef.current;
+    const others = net.current.state?.balls.filter((b) => b.id !== meRef.current) ?? [];
+    const ball = scene && rigRef.current.shown ? ballUnder(rigRef.current, p, others, scene.land.at) : undefined;
+    return ball ? { x: ball.x, y: ball.y } : toWorld(p);
+  };
   const maxPull = () => Math.min(190, box.current.w * 0.46);
   const mine = () => net.current.state?.balls.find((b) => b.id === meRef.current);
   const startPinch = (ids: [number, number]) => {
@@ -302,7 +308,7 @@ export default function GolfWorld({ course: COURSE, deep, hole, round }: Props) 
     if (m.mode === "roll" && m.shot === "jump") return send("hop");
     if (targetRef.current && (m.mode === "aim" || m.mode === "sunk")) {
       gesture.current = { kind: "target", id: e.pointerId };
-      targetAt.current = toWorld(p);
+      targetAt.current = targeted(p);
       return;
     }
     const turnOk = !roundRef.current?.turns || roundRef.current.turn === meRef.current;
@@ -316,7 +322,7 @@ export default function GolfWorld({ course: COURSE, deep, hole, round }: Props) 
     const g = gesture.current;
     const m = mine();
     if (!g) return;
-    if (g.kind === "target" && g.id === e.pointerId) targetAt.current = toWorld(p);
+    if (g.kind === "target" && g.id === e.pointerId) targetAt.current = targeted(p);
     else if (g.kind === "aim" && g.id === e.pointerId && m) {
       const dx = g.start.x - p.x,
         dy = g.start.y - p.y;

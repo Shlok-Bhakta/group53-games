@@ -11,6 +11,14 @@ const matte = (c: string) => {
   if (!m) mats.set(c, (m = toon(c)));
   return m;
 };
+export const forgetMattes = () => {
+  for (const m of mats.values()) m.dispose();
+  mats.clear();
+};
+export const freeModel = (root: THREE.Object3D) =>
+  root.traverse((o) => {
+    if (o instanceof THREE.Mesh) o.geometry.dispose();
+  });
 export const part = (geo: THREE.BufferGeometry, tint: string, x = 0, y = 0, z = 0) => {
   const m = new THREE.Mesh(geo, matte(tint));
   m.position.set(x, y, z);

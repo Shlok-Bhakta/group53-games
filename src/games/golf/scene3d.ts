@@ -18,7 +18,7 @@ import {
 import { aimSunSpots, color, godRay, PixelView, stepGodRay, SUN_DIR, sunSpots, toon, unlit, type GodRay } from "@/pixel3d";
 import { landscape, lookOf, RAIL_H, type Prop3d } from "./land3d";
 import { WildLife } from "./live3d";
-import { fuse, painted, part, shadowed, Strokes } from "./models3d";
+import { forgetMattes, freeModel, fuse, painted, part, shadowed, Strokes } from "./models3d";
 import { FX, PALETTE, PLAIN, TOYS, type CoursePalette, type Look } from "./palette";
 import { drawItemMark } from "./wildart";
 import { rampLift, RISE, terrainOf, type Terrain } from "./terrain";
@@ -381,7 +381,7 @@ export class GolfScene {
   private ball(key: string, ring: string): BallModel {
     const had = this.balls.get(key);
     if (had && had.ring === ring) return had;
-    if (had) this.scene.remove(had.group, had.shade);
+    if (had) this.dropBall(had);
     const geo = new THREE.SphereGeometry(1, 18, 12);
     const map = ballSkin(ring);
     const skin = new THREE.Mesh(geo, toon(PLAIN.white, { map, emissive: color(PLAIN.white), emissiveMap: map, emissiveIntensity: 0.22 }));
@@ -399,6 +399,15 @@ export class GolfScene {
     const made: BallModel = { group, skin, ghost, shade, bubble, last: null, lift: 0, ring };
     this.balls.set(key, made);
     return made;
+  }
+
+  private dropBall(b: BallModel) {
+    this.scene.remove(b.group, b.shade);
+    freeModel(b.group);
+    freeModel(b.shade);
+    const skin = b.skin.material as THREE.MeshToonMaterial;
+    skin.map?.dispose();
+    for (const m of [skin, b.ghost.material, b.bubble.material, b.shade.material] as THREE.Material[]) m.dispose();
   }
 
   private drawBall(key: string, b: Sim, at: Vec, ring: string, t: number, dt: number, outV: Vec | undefined, spawn: number) {
@@ -684,6 +693,7 @@ export class GolfScene {
     for (const [key, had] of this.placed)
       if (had.seen !== this.frames) {
         this.scene.remove(had.group);
+        freeModel(had.group);
         this.placed.delete(key);
       }
   }
@@ -1002,10 +1012,10 @@ export class GolfScene {
   }
 
   dispose() {
-    this.scene.traverse((o) => {
-      if (o instanceof THREE.Mesh) o.geometry.dispose();
-    });
+    freeModel(this.scene);
+    forgetMattes();
     this.view.dispose();
+    this.view.renderer.forceContextLoss();
     this.canvas.style.transform = "";
   }
 }
