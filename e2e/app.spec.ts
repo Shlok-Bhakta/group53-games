@@ -312,8 +312,8 @@ test.describe("signed in", () => {
     await expect(cards.getByRole("button", { name: "Share Journey Across Mereddia" }), "a link can be shared before then").toBeVisible();
     await page.getByRole("button", { name: "Turn on notifications" }).click();
     await expect(page.getByRole("link", { name: /^Play / })).toHaveCount(playable);
-    for (const name of ["Chess", "Scrabble", "Poker", "Golf", "Stonks"])
-      await expect(page.getByRole("link", { name: `Play ${name}` })).toBeVisible();
+    for (const name of ["Chess", "Scrabble", "Poker", "Golf", "Golf 3D", "Stonks"])
+      await expect(page.getByRole("link", { name: `Play ${name}`, exact: true })).toBeVisible();
     await expect(page.getByText("Turn on notifications to play")).toHaveCount(0);
     const wip = page.getByRole("region", { name: "Work in progress" });
     await expect(wip.getByRole("link")).toHaveCount(2);

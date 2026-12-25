@@ -6,8 +6,10 @@ import type { Course, Power } from "./engine";
 import { bestShot } from "./bot";
 import { genKey, roomOf } from "./build";
 import { courseOf, worldOf } from "./holes";
+import type { GOLF3D_MODES, GOLF_MODES } from "./modes";
 import type { GolfState } from "./round";
 import { advance, applyCmd, newWorld, pack, TPS, unpack, type Packed } from "./world";
+import { matchPath, settingsOf } from "../modes";
 import { setup, signedIn } from "../test.setup";
 
 beforeEach(() => {
@@ -43,7 +45,13 @@ const pushes = (t: T) =>
       .map((s) => s.args[0] as { userId: Id<"users">; title: string; body: string }),
   );
 
-async function game(t: T, n: number, mode: "golf:turns" | "golf:live" | "golf:marathon", settings: Record<string, number>, build = true) {
+async function game(
+  t: T,
+  n: number,
+  mode: keyof typeof GOLF_MODES | keyof typeof GOLF3D_MODES,
+  settings: Record<string, number>,
+  build = true,
+) {
   const names = ["Shlok", "Chris", "Sam", "Alex"];
   const players: Player[] = [];
   for (let i = 0; i < n; i++) players.push(await signedIn(t, names[i]));
@@ -473,6 +481,34 @@ describe("a marathon", () => {
     expect(shown.total).toBe(3);
     expect(shown.holes.every((c) => c === null || c.areas === undefined)).toBe(true);
   }, 240_000);
+});
+
+describe("Golf 3D", () => {
+  test("plays turns, marathons and live rounds by Golf's rules, as a game of its own", async () => {
+    const t = setup();
+    const turns = await game(t, 2, "golf3d:turns", { course: 1, holes: 3 });
+    const live = await game(t, 2, "golf3d:live", { course: 1, holes: 3 });
+    const inTurns = await get(t, turns.id);
+    expect(turns.seats.map((p) => p.userId)).toContain(inTurns.turn);
+    expect((await worldNow(t, turns.id)).s.rules?.turns).toBe(true);
+    expect((await get(t, live.id)).turn).toBeUndefined();
+    expect((await stateOf(t, live.id)).clockAt).toBeGreaterThan(Date.now());
+    expect(matchPath(inTurns)).toBe(`/golf3d/${turns.id}`);
+    const link = await turns.seats[0].as.query(api.links.preview, { path: matchPath(inTurns) });
+    expect(link).toMatchObject({ game: "Golf 3D", mode: "Turn-based" });
+    expect(await turns.seats[0].as.query(api.matches.recent, { game: "golf" })).toEqual([]);
+    await turns.seats[0].as.mutation(api.matches.resign, { id: turns.id });
+    const over = await turns.seats[0].as.query(api.matches.recent, { game: "golf3d" });
+    expect(over.map((m) => m._id)).toEqual([turns.id]);
+  });
+
+  test("a course is previewed for it like any other", async () => {
+    const t = setup();
+    const me = await signedIn(t, "Shlok");
+    const p = await me.as.query(api.golf.preview, { mode: "golf3d:marathon", settings: { holes: 3, seed: 3 } });
+    expect(p!.total).toBe(3);
+    expect(settingsOf("golf3d:marathon").chain).toBe(1);
+  });
 });
 
 describe("a generated round", () => {

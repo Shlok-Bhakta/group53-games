@@ -5,6 +5,7 @@ import {
   CaretLeftIcon,
   CornersInIcon,
   CornersOutIcon,
+  CubeIcon,
   FlagPennantIcon,
   FlameIcon,
   GolfIcon,
@@ -175,9 +176,29 @@ function WindVane({ wind }: { wind: Wind }) {
   const toward = COMPASS[((Math.round(turn / (Math.PI / 4)) % 8) + 8) % 8];
   return (
     <FloatPill role="img" aria-label={`${name}, blowing ${toward}`} className="gap-1.5 py-1.5 pl-2.5 pr-3 font-display text-footnote">
-      <ArrowRightIcon size={18} weight="bold" style={{ transform: `rotate(${turn}rad)` }} />
+      <ArrowRightIcon size={18} weight="bold" style={{ transform: `rotate(calc(${turn}rad + var(--view-yaw, 0rad)))` }} />
       {name}
     </FloatPill>
+  );
+}
+
+export function ViewToggle({ on, loading, lowered, onClick }: { on: boolean; loading: boolean; lowered: boolean; onClick: () => void }) {
+  return (
+    <FloatButton
+      aria-label="3D view"
+      aria-pressed={on}
+      aria-busy={loading}
+      onClick={onClick}
+      className={cn(
+        "absolute right-3 z-10 transition-[top] duration-200 phone-landscape:right-[max(12px,var(--safe-right))]",
+        lowered
+          ? "top-[calc(var(--safe-top)+148px)] phone-landscape:top-[calc(max(12px,var(--safe-top))+56px)]"
+          : "top-[calc(var(--safe-top)+92px)] phone-landscape:top-[max(12px,var(--safe-top))]",
+        on && "bg-primary text-primary-foreground",
+      )}
+    >
+      <CubeIcon size={24} weight={on ? "fill" : "bold"} className={cn(loading && "motion-safe:animate-spin")} />
+    </FloatButton>
   );
 }
 

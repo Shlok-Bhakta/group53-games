@@ -4,6 +4,15 @@ import { moverOf, scoreText, seatsSoFar } from "../match.mjs";
 
 const vsPar = (s, par) => (s === par ? "E" : s > par ? `+${s - par}` : `${s - par}`);
 
+const WANTS = {
+  "golf:turns": "a round of golf",
+  "golf:marathon": "a golf marathon",
+  "golf:live": "a live round of golf",
+  "golf3d:turns": "a round of 3D golf",
+  "golf3d:marathon": "a 3D golf marathon",
+  "golf3d:live": "a live round of 3D golf",
+};
+
 export const golf = {
   key: "golf",
   paths: ["/golf"],
@@ -23,7 +32,7 @@ export const golf = {
     const g = m.golf;
     if (m.status === "waiting")
       return {
-        title: `${names[0]} wants ${m.mode === "golf:live" ? "a live round of golf" : m.mode === "golf:marathon" ? "a golf marathon" : "a round of golf"}`,
+        title: `${names[0]} wants ${WANTS[m.mode]}`,
         status: seatsSoFar(m),
       };
     if (m.status === "finished") {
@@ -82,4 +91,22 @@ export const golf = {
       ? scoreText(m.golf.out.includes(i) ? "out" : `${m.golf.totals[i]} (${vsPar(m.golf.totals[i], m.golf.par0)})`)
       : undefined,
   version: (m) => [m.golf?.hole ?? 0, m.golf?.played ?? 0],
+};
+
+export const golf3d = {
+  ...golf,
+  key: "golf3d",
+  paths: ["/golf3d"],
+  page: {
+    title: "Golf 3D",
+    description: "Golf from behind the ball. Ten biomes in 3D, slopes you can see, and up to 8 of you blowing each other up.",
+  },
+  card: {
+    ...golf.card,
+    word: "GOLF3D",
+    states: ["green", "green", "yellow", "green", "yellow", "yellow"],
+    tileSize: 100,
+    blurb: "See how steep it really is. Ride the platforms, take the shortcuts, blow each other up.",
+  },
+  modeTitles: { "golf3d:turns": "Golf 3D", "golf3d:live": "Live golf 3D", "golf3d:marathon": "Golf 3D marathon" },
 };

@@ -72,7 +72,7 @@ for (const scheme of ["dark", "light"] as const) {
       await page.screenshot({ path: `e2e/.state/screens/${scheme}-golf-${name}.png`, animations: "allow" });
     };
     await a.goto("/games");
-    await a.getByRole("heading", { name: "Golf" }).scrollIntoViewIfNeeded();
+    await a.getByRole("heading", { name: "Golf", exact: true }).scrollIntoViewIfNeeded();
     await expect(a.getByRole("img", { name: "A putt rolling into the cup" })).toHaveAttribute("data-played", "");
     await shot("games");
     await a.goto("/golf");
@@ -221,5 +221,40 @@ for (const scheme of ["dark", "light"] as const) {
     }
     if (await holeCard.isVisible()) await shot("hole-card");
     await shot("hole-2-or-later");
+  });
+}
+
+for (const scheme of ["dark", "light"] as const) {
+  test(`golf 3D screens ${scheme}`, async ({ browser }) => {
+    test.setTimeout(90_000);
+    const context = await browser.newContext({
+      viewport: { width: 393, height: 852 },
+      deviceScaleFactor: 3,
+      isMobile: true,
+      hasTouch: true,
+      colorScheme: scheme,
+    });
+    const page = await phone(context, { player: await createPlayer("WashableBowl700"), notifications: "granted" });
+    await page.goto("/");
+    await page.getByRole("button", { name: "Turn on notifications" }).click();
+    const shot = async (name: string) => {
+      await readyForShot(page);
+      await page.screenshot({ path: `e2e/.state/screens/${scheme}-golf3d-${name}.png`, animations: "allow" });
+    };
+    await page.goto("/games");
+    await page.getByRole("heading", { name: "Golf 3D" }).scrollIntoViewIfNeeded();
+    await expect(page.getByRole("img", { name: "A ball beside the cup in 3D" })).toBeVisible();
+    await shot("games");
+    await page.goto("/golf3d");
+    await page.getByRole("link", { name: "Marathon" }).waitFor();
+    await shot("hub");
+    await page.goto("/golf3d/plains/3");
+    await holeUp(page);
+    await expect
+      .poll(() => page.evaluate(() => (window as unknown as { __golf: { deep(): { k: number } } }).__golf.deep().k), {
+        timeout: COURSE_UP_MS,
+      })
+      .toBe(1);
+    await shot("hole");
   });
 }

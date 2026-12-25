@@ -1214,7 +1214,7 @@ const LIFT_OFF = 1.5;
 export const SOFT_PROPS: PropKind[] = ["tree", "pine", "palm", "cactus", "bush", "snowman", "fern", "cherry", "maple", "lamp", "lantern"];
 const LANDING = 1;
 const pull = v(0, 0);
-function grade(c: Course, p: Vec) {
+export function grade(c: Course, p: Vec) {
   pull.x = 0;
   pull.y = 0;
   for (const z of c.zones) {

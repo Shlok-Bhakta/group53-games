@@ -8,13 +8,15 @@ import { worldOf } from "../../../convex/golf/holes";
 import { useGoBack } from "@/components/AppHeader";
 import { FullscreenStage } from "@/components/game/floating";
 import { cn } from "@/lib/utils";
-import { usePlayingIn } from "@/presence";
 import * as sound from "./audio";
 import type { Camera } from "./toy";
-import { BESIDE_RAIL, Dock, RoundBar, TargetHint, TopBar, Weather, type Hud } from "./Hud";
+import { BESIDE_RAIL, Dock, RoundBar, TargetHint, TopBar, ViewToggle, Weather, type Hud } from "./Hud";
 import { HoleResult } from "./HoleResult";
 import { useGolfLoop, type Aim, type Box, type History, type Target } from "./useGolfLoop";
 import { useGolfNet } from "./useGolfNet";
+import { golfPath, usePlayingInEither } from "./paths";
+import { use3D } from "./use3D";
+import { acrossGround, PITCH, spanOf, unproject } from "./view3d";
 import { OVERLAY } from "./palette";
 
 type Vec = { x: number; y: number };
@@ -22,10 +24,15 @@ type Gesture =
   | { kind: "aim"; id: number; start: Vec }
   | { kind: "target"; id: number }
   | { kind: "pan" }
-  | { kind: "pinch"; ids: [number, number]; d0: number; s0: number; mid: Vec };
+  | { kind: "pinch"; ids: [number, number]; d0: number; s0: number; mid: Vec }
+  | { kind: "orbit"; ids: [number, number]; d0: number; s0: number; a0: number; from: Vec; yaw: number; pitch: number }
+  | { kind: "turn"; from: Vec; yaw: number; pitch: number };
 
 const OPEN_GAP = 8;
 const PLAY_UNITS_ACROSS = 24;
+const DEEP_UNITS_ACROSS = 17;
+const DEEP_HEADROOM = 4;
+const ORBIT = 0.007;
 
 export type HoleInfo = { number: number; total: number; next: string | null };
 export type Round = {
@@ -43,7 +50,9 @@ export type Round = {
   onSeen?: (tick: number) => void;
 };
 
-export default function GolfWorld({ course: COURSE, hole, round }: { course: Course; hole?: HoleInfo; round?: Round }) {
+type Props = { course: Course; deep: boolean; hole?: HoleInfo; round?: Round };
+
+export default function GolfWorld({ course: COURSE, deep, hole, round }: Props) {
   const WORLD = worldOf(COURSE);
   const roundRef = useRef(round);
   roundRef.current = round;
@@ -51,10 +60,10 @@ export default function GolfWorld({ course: COURSE, hole, round }: { course: Cou
   minTick.current = round?.minTick ?? 0;
   const golfNet = useGolfNet(COURSE, minTick);
   const { meId, meRef, net, send } = golfNet;
-  const goBack = useGoBack(round ? "/" : hole ? "/golf/practice" : "/golf");
+  const goBack = useGoBack(round ? "/" : hole ? `${golfPath(deep)}/practice` : golfPath(deep));
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const playing = usePlayingIn(pathname);
+  const playing = usePlayingInEither(pathname.replace(/^\/[^/]+/, ""));
   const scores = useQuery(api.golf.scores, hole && !round ? {} : "skip");
   const history = useRef<History | null | undefined>(undefined);
   history.current = useQuery(api.golf.history, round?.catchUp ? { key: COURSE.id } : "skip");
@@ -78,6 +87,9 @@ export default function GolfWorld({ course: COURSE, hole, round }: { course: Cou
   const cv = useRef<HTMLCanvasElement>(null);
   const top = useRef<HTMLDivElement>(null);
   const dock = useRef<HTMLDivElement>(null);
+  const gl = useRef<HTMLCanvasElement>(null);
+  const view3d = use3D(gl, COURSE, WORLD, deep);
+  const { rigRef, sceneRef } = view3d;
   const cam = useRef<Camera>({ x: COURSE.tee.x, y: COURSE.tee.y, s: 16, ox: 0, oy: 0 });
   const box = useRef<Box>({ w: 0, h: 0, fit: 4, play: 16, top: 90, bottom: 120, left: 0, right: 0, panned: 0, big: true });
   const [big, setBig] = useState(true);
@@ -120,6 +132,29 @@ export default function GolfWorld({ course: COURSE, hole, round }: { course: Cou
     cam.current.x = (bounds.x0 + bounds.x1) / 2;
     cam.current.y = (bounds.y0 + bounds.y1) / 2;
   };
+  const wholeIn3D = () => {
+    const b = box.current;
+    const { across, up } = spanOf(bounds, 0, PITCH.whole);
+    return Math.min((b.w - b.left - b.right) / (across + 2), (b.h - b.top - b.bottom) / (up + DEEP_HEADROOM));
+  };
+  const frame = (whole: boolean) => {
+    const b = box.current;
+    const v = rigRef.current;
+    if (!v.on) {
+      if (whole || !b.big) showWhole(b.fit);
+      else cam.current.s = b.play;
+      return;
+    }
+    b.panned = 0;
+    if (!whole) {
+      cam.current.s = b.play * (PLAY_UNITS_ACROSS / DEEP_UNITS_ACROSS);
+      return;
+    }
+    v.held = false;
+    v.toYaw = 0;
+    v.toPitch = PITCH.whole;
+    showWhole(wholeIn3D());
+  };
   const layout = useEffectEvent(() => {
     const canvas = cv.current;
     if (!wrap.current || !canvas) return;
@@ -143,22 +178,21 @@ export default function GolfWorld({ course: COURSE, hole, round }: { course: Cou
     setBig(b.big);
     cam.current.ox = b.left + openW / 2;
     cam.current.oy = b.top + (r.height - b.top - b.bottom) / 2;
-    if (!b.big) showWhole(b.fit);
-    else if (!overviewRef.current) cam.current.s = b.play;
+    frame(overviewRef.current);
   });
+  const zoomed = (s: number) => {
+    const b = box.current;
+    const least = rigRef.current.on ? wholeIn3D() * 0.8 : b.fit;
+    return Math.max(least, Math.min(b.play * (rigRef.current.on ? 3.5 : 2), s));
+  };
   useEffect(() => {
     const ro = new ResizeObserver(() => layout());
     ro.observe(wrap.current!);
     return () => ro.disconnect();
   }, []);
 
-  const frameOverview = useEffectEvent((whole: boolean) => {
-    const b = box.current;
-    if (!b.big) return;
-    if (whole) showWhole(b.fit);
-    else cam.current.s = b.play;
-  });
-  useEffect(() => frameOverview(overview), [overview]);
+  const frameOverview = useEffectEvent(frame);
+  useEffect(() => frameOverview(overview), [overview, view3d.live]);
 
   useGolfLoop({
     course: COURSE,
@@ -167,7 +201,7 @@ export default function GolfWorld({ course: COURSE, hole, round }: { course: Cou
     round: roundRef,
     net: golfNet,
     history,
-    scene: { cv, cam, box, overview: overviewRef, aim, blind, target: targetRef, targetAt },
+    scene: { cv, cam, box, overview: overviewRef, aim, blind, target: targetRef, targetAt, rig: rigRef, deep: sceneRef, gl },
     setHud,
     onSunk: (strokes) => {
       const r = roundRef.current;
@@ -183,24 +217,58 @@ export default function GolfWorld({ course: COURSE, hole, round }: { course: Cou
     const r = cv.current!.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   };
-  const toWorld = (p: Vec) => ({
-    x: (p.x - cam.current.ox) / cam.current.s + cam.current.x,
-    y: (p.y - cam.current.oy) / cam.current.s + cam.current.y,
-  });
+  const toWorld = (p: Vec) => {
+    const scene = sceneRef.current;
+    if (scene && rigRef.current.shown) return unproject(rigRef.current, p, scene.land.at);
+    return {
+      x: (p.x - cam.current.ox) / cam.current.s + cam.current.x,
+      y: (p.y - cam.current.oy) / cam.current.s + cam.current.y,
+    };
+  };
+  const targeted = (p: Vec): Vec => {
+    const rival = rigRef.current.shown && sceneRef.current?.rivalUnder(rigRef.current, p);
+    return rival || toWorld(p);
+  };
   const maxPull = () => Math.min(190, box.current.w * 0.46);
   const mine = () => net.current.state?.balls.find((b) => b.id === meRef.current);
   const startPinch = (ids: [number, number]) => {
     const [a, b] = ids.map((id) => pointers.current.get(id)!);
     aim.current = null;
     targetAt.current = null;
+    const d0 = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+    const v = rigRef.current;
+    if (v.on) {
+      const from = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      gesture.current = {
+        kind: "orbit",
+        ids,
+        d0,
+        s0: cam.current.s,
+        a0: Math.atan2(b.y - a.y, b.x - a.x),
+        from,
+        yaw: v.yaw,
+        pitch: v.pitch,
+      };
+      return;
+    }
     gesture.current = {
       kind: "pinch",
       ids,
-      d0: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
+      d0,
       s0: cam.current.s,
       mid: toWorld({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }),
     };
   };
+  const orbit = (yaw: number, pitch: number) => {
+    const v = rigRef.current;
+    v.held = true;
+    v.toYaw = yaw;
+    v.toPitch = Math.max(PITCH.least, Math.min(PITCH.most, pitch));
+  };
+  const zoomBy = useEffectEvent((by: number) => {
+    cam.current.s = zoomed(cam.current.s * by);
+    box.current.panned = performance.now();
+  });
   const capture = (id: number) => {
     try {
       cv.current!.setPointerCapture(id);
@@ -222,10 +290,14 @@ export default function GolfWorld({ course: COURSE, hole, round }: { course: Cou
     pointers.current.set(e.pointerId, p);
     if (pointers.current.size > 1) {
       const g = gesture.current;
-      if (g?.kind !== "pinch") startPinch([...pointers.current.keys()].slice(-2) as [number, number]);
+      if (g?.kind !== "pinch" && g?.kind !== "orbit") startPinch([...pointers.current.keys()].slice(-2) as [number, number]);
       return;
     }
     const m = mine();
+    if (rigRef.current.on && (e.shiftKey || e.button === 2)) {
+      gesture.current = { kind: "turn", from: p, yaw: rigRef.current.yaw, pitch: rigRef.current.pitch };
+      return;
+    }
     if (!m || !e.isPrimary) {
       gesture.current = { kind: "pan" };
       return;
@@ -234,7 +306,7 @@ export default function GolfWorld({ course: COURSE, hole, round }: { course: Cou
     if (m.mode === "roll" && m.shot === "jump") return send("hop");
     if (targetRef.current && (m.mode === "aim" || m.mode === "sunk")) {
       gesture.current = { kind: "target", id: e.pointerId };
-      targetAt.current = toWorld(p);
+      targetAt.current = targeted(p);
       return;
     }
     const turnOk = !roundRef.current?.turns || roundRef.current.turn === meRef.current;
@@ -248,7 +320,7 @@ export default function GolfWorld({ course: COURSE, hole, round }: { course: Cou
     const g = gesture.current;
     const m = mine();
     if (!g) return;
-    if (g.kind === "target" && g.id === e.pointerId) targetAt.current = toWorld(p);
+    if (g.kind === "target" && g.id === e.pointerId) targetAt.current = targeted(p);
     else if (g.kind === "aim" && g.id === e.pointerId && m) {
       const dx = g.start.x - p.x,
         dy = g.start.y - p.y;
@@ -258,16 +330,29 @@ export default function GolfWorld({ course: COURSE, hole, round }: { course: Cou
         return;
       }
       const power = Math.min(1, pull / maxPull()) ** 1.35;
-      const angle = Math.atan2(dy, dx);
+      const along = rigRef.current.shown ? acrossGround(rigRef.current, dx, dy) : { x: dx, y: dy };
+      const angle = Math.atan2(along.y, along.x);
       aim.current = { angle, power, line: preview(WORLD, m, angle, power, m.armed === "ghost", m.armed === "phase"), from: g.start, to: p };
-    } else if (g.kind === "pan" && box.current.big) {
-      cam.current.x -= (p.x - prev.x) / cam.current.s;
-      cam.current.y -= (p.y - prev.y) / cam.current.s;
+    } else if (g.kind === "turn") orbit(g.yaw + (p.x - g.from.x) * ORBIT, g.pitch + (p.y - g.from.y) * ORBIT);
+    else if (g.kind === "orbit" && g.ids.includes(e.pointerId)) {
+      const [a, b] = g.ids.map((id) => pointers.current.get(id)!);
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      const twist = Math.atan2(b.y - a.y, b.x - a.x) - g.a0;
+      cam.current.s = zoomed(g.s0 * (Math.hypot(a.x - b.x, a.y - b.y) / g.d0));
+      orbit(
+        g.yaw + twist - Math.PI * 2 * Math.round(twist / (Math.PI * 2)) + (mid.x - g.from.x) * ORBIT,
+        g.pitch + (mid.y - g.from.y) * ORBIT,
+      );
+    } else if (g.kind === "pan" && (box.current.big || rigRef.current.on)) {
+      const moved = { x: (p.x - prev.x) / cam.current.s, y: (p.y - prev.y) / cam.current.s };
+      const over = rigRef.current.shown ? acrossGround(rigRef.current, moved.x, moved.y) : moved;
+      cam.current.x -= over.x;
+      cam.current.y -= over.y;
       box.current.panned = performance.now();
     } else if (g.kind === "pinch" && g.ids.includes(e.pointerId) && box.current.big) {
       const [a, b] = g.ids.map((id) => pointers.current.get(id)!);
       const bx = box.current;
-      cam.current.s = Math.max(bx.fit, Math.min(bx.play * 2, g.s0 * (Math.hypot(a.x - b.x, a.y - b.y) / g.d0)));
+      cam.current.s = zoomed(g.s0 * (Math.hypot(a.x - b.x, a.y - b.y) / g.d0));
       const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
       cam.current.x = g.mid.x - (mid.x - cam.current.ox) / cam.current.s;
       cam.current.y = g.mid.y - (mid.y - cam.current.oy) / cam.current.s;
@@ -279,7 +364,7 @@ export default function GolfWorld({ course: COURSE, hole, round }: { course: Cou
     const g = gesture.current;
     const left = pointers.current.size;
     if (left === 0) gesture.current = null;
-    else if (g?.kind === "pinch" && g.ids.includes(id)) {
+    else if ((g?.kind === "pinch" || g?.kind === "orbit") && g.ids.includes(id)) {
       if (left > 1) startPinch([...pointers.current.keys()].slice(-2) as [number, number]);
       else gesture.current = { kind: "pan" };
     }
@@ -296,6 +381,7 @@ export default function GolfWorld({ course: COURSE, hole, round }: { course: Cou
       if (aim.current && aim.current.power > 0.01) {
         send("shot", { a: aim.current.angle, p: aim.current.power });
         box.current.panned = 0;
+        rigRef.current.held = false;
         if (overviewRef.current) setOverview(false);
       }
       aim.current = null;
@@ -327,10 +413,8 @@ export default function GolfWorld({ course: COURSE, hole, round }: { course: Cou
     const el = cv.current!;
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
-      const bx = box.current;
-      if (!bx.big) return;
-      cam.current.s = Math.max(bx.fit, Math.min(bx.play * 2, cam.current.s * Math.exp(-e.deltaY * 0.0015)));
-      bx.panned = performance.now();
+      if (!box.current.big && !rigRef.current.on) return;
+      zoomBy(Math.exp(-e.deltaY * 0.0015));
     };
     const menu = (e: Event) => e.preventDefault();
     el.addEventListener("wheel", wheel, { passive: false });
@@ -339,7 +423,7 @@ export default function GolfWorld({ course: COURSE, hole, round }: { course: Cou
       el.removeEventListener("wheel", wheel);
       el.removeEventListener("contextmenu", menu);
     };
-  }, []);
+  }, [rigRef]);
 
   const aimingWith = target && hud.bag[target.i] === target.kind && hud.can[target.i] ? target : null;
   if (target && !aimingWith) setTarget(null);
@@ -372,6 +456,7 @@ export default function GolfWorld({ course: COURSE, hole, round }: { course: Cou
 
   return (
     <FullscreenStage ref={wrap} data-mode={hud.mode ?? ""} className="touch-none select-none [--rail-width:13rem]">
+      <canvas ref={gl} className="invisible absolute left-0 top-0 max-w-none" aria-hidden />
       <canvas
         ref={cv}
         className="absolute inset-0 size-full"
@@ -395,6 +480,9 @@ export default function GolfWorld({ course: COURSE, hole, round }: { course: Cou
         <TopBar ref={top} course={COURSE} hole={hole} others={others} hud={hud} onBack={goBack} />
       )}
       <Weather wind={(hud.ready ? hud.wind : COURSE.wind) ?? null} lava={hud.lava} lowered={!!aimingWith || !!round?.banner} />
+      {view3d.can && (
+        <ViewToggle on={view3d.on} loading={view3d.loading} lowered={!!aimingWith || !!round?.banner} onClick={view3d.toggle} />
+      )}
       <TargetHint target={aimingWith} kit={hud.kit} onCancel={() => setTarget(null)} />
       {round?.banner && (
         <div className={cn("absolute inset-x-0 top-[calc(var(--safe-top)+92px)] z-20 flex justify-center", BESIDE_RAIL)}>
@@ -407,7 +495,7 @@ export default function GolfWorld({ course: COURSE, hole, round }: { course: Cou
         target={aimingWith}
         hole={!!hole}
         game={!!round}
-        big={big}
+        big={big || view3d.on}
         overview={overview}
         onItem={tapItem}
         onRolling={() => send(hud.shot === "jump" ? "hop" : "brake")}

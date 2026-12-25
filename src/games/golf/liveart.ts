@@ -55,7 +55,7 @@ export function drawKegs(ctx: Ctx, c: Course, live: Live | undefined, clock: num
 
 type Vein = Vec[];
 const veins = new WeakMap<Vec[], Vein[]>();
-function veinsOf(poly: Vec[], i: number) {
+export function veinsOf(poly: Vec[], i: number) {
   const had = veins.get(poly);
   if (had) return had;
   const m = poly.reduce((a, p) => ({ x: a.x + p.x / poly.length, y: a.y + p.y / poly.length }), { x: 0, y: 0 });

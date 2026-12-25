@@ -57,6 +57,7 @@ import { SEAT_COLORS } from "../palette";
 import { STYLES, THINGS, type StyleKey } from "./palette";
 import { CUNGEON_RULES } from "./rules";
 import { CungeonScene, type Burst } from "./scene";
+import { canDrawGl } from "@/lib/gl";
 
 type View = NonNullable<FunctionReturnType<typeof api.cungeon.view>>;
 type Event = View["events"][number];
@@ -89,16 +90,6 @@ const kitOf = (p: Player): Kit => ({
   bag: p.bag,
 });
 const scoreOf = (p: Player, mode: Mode) => (mode === "versus" ? p.banked + p.gold : p.earned);
-
-function canDrawGl() {
-  try {
-    const gl = document.createElement("canvas").getContext("webgl2");
-    gl?.getExtension("WEBGL_lose_context")?.loseContext();
-    return !!gl;
-  } catch {
-    return false;
-  }
-}
 
 function prefersReducedMotion() {
   return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;

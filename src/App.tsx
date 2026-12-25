@@ -37,6 +37,7 @@ const GolfOpenWorld = lazy(() => import("./games/golf/GolfHub").then((m) => ({ d
 const GolfHole = lazy(() => import("./games/golf/GolfHub").then((m) => ({ default: m.GolfHole })));
 const golfRoute = (path: string, element: ReactNode) => (
   <Route
+    key={path}
     path={path}
     element={
       <NotificationsRequired>
@@ -134,21 +135,26 @@ function SignedIn() {
                   </>,
                 )}
                 {golfRoute("/mereddia", <HostedGame game="mereddia" title="Journey Across Mereddia" />)}
-                {golfRoute("/golf/practice", <GolfHub />)}
-                {golfRoute(
-                  "/golf/world",
-                  <>
-                    <HoldUpdates />
-                    <GolfOpenWorld />
-                  </>,
-                )}
-                {golfRoute(
-                  "/golf/:course/:hole",
-                  <>
-                    <HoldUpdates />
-                    <GolfHole />
-                  </>,
-                )}
+                {[GAME_UI.golf, GAME_UI.golf3d].flatMap(({ key, path }) => {
+                  const deep = key === "golf3d";
+                  return [
+                    golfRoute(`${path}/practice`, <GolfHub deep={deep} />),
+                    golfRoute(
+                      `${path}/world`,
+                      <>
+                        <HoldUpdates />
+                        <GolfOpenWorld deep={deep} />
+                      </>,
+                    ),
+                    golfRoute(
+                      `${path}/:course/:hole`,
+                      <>
+                        <HoldUpdates />
+                        <GolfHole deep={deep} />
+                      </>,
+                    ),
+                  ];
+                })}
                 {[
                   { path: "/stonks/market", element: <PracticeRoute /> },
                   { path: "/stonks/u/:id", element: <PlayerRoute /> },

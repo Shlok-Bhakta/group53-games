@@ -1,4 +1,5 @@
 import type { ModeKey, Settings } from "../../../convex/modes";
+import { isGolf3D, isLiveGolf } from "../../../convex/golf/modes";
 import { BIOMES, MIXED } from "../../../convex/golf/biomes";
 
 const hours = (m: number) => (m === 60 ? "an hour" : m === 1440 ? "a day" : `${m / 60} hours`);
@@ -21,8 +22,8 @@ const TWIST: Record<BiomeKey, string> = {
 const LIMIT = "You pick up at a limit of strokes that grows with par: 10 on a par 5, 18 on a par 10.";
 
 export function golfRules(mode: ModeKey, s: Settings): string[] {
-  const live = mode === "golf:live";
-  const marathon = mode === "golf:marathon";
+  const live = isLiveGolf(mode);
+  const marathon = mode.endsWith(":marathon");
   const hits = s.collide !== 0;
   const generated = marathon || (s.course ?? 0) === 0;
   const biome = s.biome ?? MIXED;
@@ -53,6 +54,11 @@ export function golfRules(mode: ModeKey, s: Settings): string[] {
       : []),
     "Your shot from the tee rolls straight through other balls, so starting in the back of the pack never boxes you in. Nothing can blow you up inside the dashed ring round the cup.",
     "Chevrons on the ground point downhill. A ball rolls back down a slope it can't climb, and one going fast over the top takes off, sometimes clean over the wall.",
+    ...(isGolf3D(mode)
+      ? [
+          "Drag two fingers to turn and tilt the view, and pinch to zoom. The cube switches between 3D and looking straight down; you aim and use items the same way in both.",
+        ]
+      : []),
     "The arrow under the top bar shows the wind when somebody uses a Gust. It nudges a rolling ball a little and shoves one in the air a lot more.",
     live
       ? `Everyone plays the hole at once. You've ${s.holeTime ?? 3} minutes: whoever's still out when the clock runs out picks up on the most strokes the hole allows.`

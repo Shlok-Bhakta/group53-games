@@ -6,9 +6,15 @@ import { LOOK, TOYS as T, type WildLook } from "./palette";
 type Ctx = CanvasRenderingContext2D;
 export const wildLook = (theme: Theme): WildLook => LOOK[theme];
 
+const boardsIn = (c: Course, view: View) => c.greens.map((g) => g.poly).filter((b) => polyInView(view, b, 17));
 export function drawBackdrop(ctx: Ctx, c: Course, view: View) {
+  drawOutside(ctx, c, view);
+  cliff(ctx, wildLook(c.theme), boardsIn(c, view), c.theme === "arcade" ? 0.5 : c.theme === "city" ? 0.35 : 1.3);
+}
+
+export function drawOutside(ctx: Ctx, c: Course, view: View) {
   const L = wildLook(c.theme);
-  const boards = c.greens.map((g) => g.poly).filter((b) => polyInView(view, b, 17));
+  const boards = boardsIn(c, view);
   const { x0, y0, x1, y1 } = view;
   ctx.fillStyle = L.off;
   ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
@@ -21,7 +27,6 @@ export function drawBackdrop(ctx: Ctx, c: Course, view: View) {
     pavement(ctx, L, view);
     streets(ctx, c);
   } else if (c.theme === "forest") cells(view, 2.6, 5, (x, y, r) => disk(ctx, x, y, 1.3 + r() * 1.1, r() < 0.5 ? L.offAlt : L.off));
-  cliff(ctx, L, boards, c.theme === "arcade" ? 0.5 : c.theme === "city" ? 0.35 : 1.3);
 }
 
 function lavaSea(ctx: Ctx, L: WildLook, view: View) {
@@ -816,7 +821,7 @@ export function drawTraffic(ctx: Ctx, c: Course, clock: number, t: number, live:
       const u = roadUser(tr, j, roadClock(live, clock));
       if (!inView(view, u.at, tr.half + 8)) continue;
       const heading = Math.atan2(u.vel.y, u.vel.x);
-      const seed = i * 7 + j * 3;
+      const seed = i * 5 + j * 3;
       if (tr.skin === "piston") {
         const along = Math.atan2(tr.b.y - tr.a.y, tr.b.x - tr.a.x);
         at(ctx, u.at, along, () => {

@@ -11,6 +11,7 @@ import { ScrabbleGame } from "./scrabble/ScrabbleGame";
 import { scrabbleRules } from "./scrabble/rules";
 import { GolfBanner } from "./golf/GolfBanner";
 import { GolfModeArt } from "./golf/ModeArt";
+import { Golf3DBanner, Golf3DModeArt } from "./golf/art3d";
 import { GolfPractice } from "./golf/Practice";
 import { GolfHoles } from "./golf/HolesPreview";
 import { golfRules } from "./golf/rules";
@@ -117,7 +118,20 @@ export const GAME_UI: Record<GameKey, GameUI> = {
     Game: GolfGame,
     summary: golfSummary,
     fullscreen: (m) => m.status === "active",
-    extra: () => <GolfPractice />,
+    extra: () => <GolfPractice deep={false} />,
+    setup: (p) => <GolfHoles {...p} />,
+  },
+  golf3d: {
+    key: "golf3d",
+    path: GAMES.golf3d.path,
+    name: GAMES.golf3d.name,
+    banner: () => <Golf3DBanner />,
+    modeArt: (mode) => <Golf3DModeArt mode={mode} />,
+    rules: golfRules,
+    Game: GolfGame,
+    summary: golfSummary,
+    fullscreen: (m) => m.status === "active",
+    extra: () => <GolfPractice deep />,
     setup: (p) => <GolfHoles {...p} />,
   },
   scrabble: {

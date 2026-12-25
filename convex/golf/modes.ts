@@ -9,6 +9,8 @@ export const GOLF_GAME = {
   reasons: { holes: { label: "Last hole played", push: "the last hole", won: "with the fewest strokes" } },
 } as const satisfies GameDef;
 
+export const GOLF3D_GAME = { ...GOLF_GAME, name: "Golf 3D", path: "/golf3d" } as const satisfies GameDef;
+
 const GENERATED_COURSE = { key: "course", is: [0] } as const;
 
 const golf = (holes: number): Setting[] => [
@@ -134,59 +136,89 @@ const marathon = (): Setting[] => [
 const HOLES_FOR_A_DAY_OF_TURNS = 3;
 const HOLES_LIVE = 6;
 
+type GolfMode = Omit<ModeDef, "game">;
+const TURNS = {
+  name: "Turn-based",
+  title: "golf",
+  kind: "async",
+  players: 8,
+  minPlayers: 2,
+  board: "golf",
+  slug: "turns",
+  blurb:
+    "One course, one shot at a time: whoever's farthest from the cup goes next. Every course is new: moving platforms, portals, shortcuts and a mega map to finish.",
+  wants: "a round of golf",
+  settings: [...golf(HOLES_FOR_A_DAY_OF_TURNS), SHOT_TIME],
+} as const satisfies GolfMode;
+const MARATHON = {
+  name: "Marathon",
+  title: "golf marathon",
+  kind: "async",
+  players: 8,
+  minPlayers: 2,
+  board: "golf",
+  slug: "marathon",
+  blurb:
+    "One long course, room after room. When everyone's in, the wall opens and you all play on from the last cup into the next room, one shot at a time.",
+  wants: "a golf marathon",
+  settings: marathon(),
+} as const satisfies GolfMode;
+const LIVE = {
+  name: "Live",
+  title: "live golf",
+  kind: "realtime",
+  players: 8,
+  minPlayers: 2,
+  board: "golf",
+  slug: "live",
+  blurb: "Everyone on the same hole at once. Shoot whenever you like, blow each other up, and sink it before the hole clock runs out.",
+  wants: "a live round of golf",
+  settings: [
+    ...golf(HOLES_LIVE),
+    {
+      key: "holeTime",
+      label: "Hole clock",
+      short: "{} a hole",
+      options: [
+        { value: 2, label: "2 min" },
+        { value: 3, label: "3 min" },
+        { value: 5, label: "5 min" },
+      ],
+      default: 3,
+    },
+  ],
+} as const satisfies GolfMode;
+
 export const GOLF_MODES = {
-  "golf:turns": {
-    game: "golf",
-    name: "Turn-based",
-    title: "golf",
-    kind: "async",
-    players: 8,
-    minPlayers: 2,
-    board: "golf",
-    slug: "turns",
-    blurb:
-      "One course, one shot at a time: whoever's farthest from the cup goes next. Every course is new: moving platforms, portals, shortcuts and a mega map to finish.",
-    wants: "a round of golf",
-    settings: [...golf(HOLES_FOR_A_DAY_OF_TURNS), SHOT_TIME],
-  },
-  "golf:marathon": {
-    game: "golf",
-    name: "Marathon",
-    title: "golf marathon",
-    kind: "async",
-    players: 8,
-    minPlayers: 2,
-    board: "golf",
-    slug: "marathon",
-    blurb:
-      "One long course, room after room. When everyone's in, the wall opens and you all play on from the last cup into the next room, one shot at a time.",
-    wants: "a golf marathon",
-    settings: marathon(),
-  },
-  "golf:live": {
-    game: "golf",
-    name: "Live",
-    title: "live golf",
-    kind: "realtime",
-    players: 8,
-    minPlayers: 2,
-    board: "golf",
-    slug: "live",
-    blurb: "Everyone on the same hole at once. Shoot whenever you like, blow each other up, and sink it before the hole clock runs out.",
-    wants: "a live round of golf",
-    settings: [
-      ...golf(HOLES_LIVE),
-      {
-        key: "holeTime",
-        label: "Hole clock",
-        short: "{} a hole",
-        options: [
-          { value: 2, label: "2 min" },
-          { value: 3, label: "3 min" },
-          { value: 5, label: "5 min" },
-        ],
-        default: 3,
-      },
-    ],
-  },
+  "golf:turns": { game: "golf", ...TURNS },
+  "golf:marathon": { game: "golf", ...MARATHON },
+  "golf:live": { game: "golf", ...LIVE },
 } as const satisfies Record<`golf:${string}`, ModeDef>;
+
+export const GOLF3D_MODES = {
+  "golf3d:turns": {
+    game: "golf3d",
+    ...TURNS,
+    title: "3D golf",
+    wants: "a round of 3D golf",
+    blurb: "Golf from behind the ball: see how steep the slopes are, one shot at a time. Whoever's farthest from the cup goes next.",
+  },
+  "golf3d:marathon": {
+    game: "golf3d",
+    ...MARATHON,
+    title: "3D golf marathon",
+    wants: "a 3D golf marathon",
+    blurb: "One long course in 3D, room after room. When everyone's in, the wall opens and you all play on into the next one.",
+  },
+  "golf3d:live": {
+    game: "golf3d",
+    ...LIVE,
+    title: "live 3D golf",
+    wants: "a live round of 3D golf",
+    blurb: "Everyone on the same 3D hole at once. Shoot whenever you like, and sink it before the hole clock runs out.",
+  },
+} as const satisfies Record<`golf3d:${string}`, ModeDef>;
+
+export const isGolf = (mode: string) => mode in GOLF_MODES || mode in GOLF3D_MODES;
+export const isGolf3D = (mode: string) => mode in GOLF3D_MODES;
+export const isLiveGolf = (mode: string) => mode === "golf:live" || mode === "golf3d:live";
