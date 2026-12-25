@@ -35,10 +35,13 @@ const cameraOn = (page: Page) =>
   );
 async function teedUp(page: Page) {
   await expect
-    .poll(async () => {
-      const me = await meOn(page);
-      return (await balls(page)).find((b) => b.id === me)?.mode;
-    })
+    .poll(
+      async () => {
+        const me = await meOn(page);
+        return (await balls(page)).find((b) => b.id === me)?.mode;
+      },
+      { timeout: COURSE_UP_MS },
+    )
     .toBe("aim");
 }
 const meOn = (page: Page) => page.evaluate(() => (window as unknown as { __golf?: { me(): string } }).__golf?.me());
