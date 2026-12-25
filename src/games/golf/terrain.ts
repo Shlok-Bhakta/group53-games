@@ -1,4 +1,5 @@
 import { closest, edges, grade, GRAVITY, inPoly, type Course, type Vec } from "../../../convex/golf/engine";
+import { boundsOf } from "./brush";
 
 const STEP = 0.5;
 const EDGE = 3;
@@ -20,11 +21,15 @@ export type Terrain = {
   high: number;
 };
 
-const onBoard = (c: Course, p: Vec) => {
-  let inside = false;
-  for (const g of c.greens) if (inPoly(p, g.poly)) inside = !inside;
-  return inside;
-};
+function boardsOf(c: Course) {
+  const boards = c.greens.map((g) => ({ poly: g.poly, at: boundsOf(g.poly) }));
+  return (p: Vec) => {
+    let inside = false;
+    for (const { poly, at } of boards)
+      if (p.x >= at.x0 && p.x <= at.x1 && p.y >= at.y0 && p.y <= at.y1 && inPoly(p, poly)) inside = !inside;
+    return inside;
+  };
+}
 
 function solve(n: number, links: Int32Array, drops: Float32Array) {
   const x = new Float32Array(n);
@@ -96,11 +101,12 @@ export function terrainOf(c: Course): Terrain {
   const cols = Math.ceil((c.w + EDGE * 2) / STEP) + 1;
   const rows = Math.ceil((c.h + EDGE * 2) / STEP) + 1;
   const spot = (i: number) => ({ x: x0 + (i % cols) * STEP, y: y0 + Math.floor(i / cols) * STEP });
+  const onBoard = boardsOf(c);
   const land = new Uint8Array(cols * rows);
   const cell = new Int32Array(cols * rows).fill(-1);
   const cells: number[] = [];
   for (let i = 0; i < land.length; i++) {
-    if (!onBoard(c, spot(i))) continue;
+    if (!onBoard(spot(i))) continue;
     land[i] = 1;
     cell[i] = cells.length;
     cells.push(i);

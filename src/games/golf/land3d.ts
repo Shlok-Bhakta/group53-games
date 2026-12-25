@@ -10,21 +10,31 @@ import {
   type Prop,
   type Theme,
   type Vec,
+  type Wall,
   type World,
 } from "../../../convex/golf/engine";
-import { BAYER, color, ditherLights, NOISE, sway, toneRamp, toon, unlit } from "@/pixel3d";
+import { color, ditherLights, NOISE, sway, toneRamp, toon, unlit } from "@/pixel3d";
+import { water, type Clock } from "./fluid3d";
+import { ball, Crowd, fuse, lamp, painted, part, rod, shadowed } from "./models3d";
+import { BEYOND, outside } from "./outside3d";
 import { LOOKS, PLAIN, type CoursePalette, type Look } from "./palette";
+import { stirOf } from "./stir3d";
 import { gapTo, type Terrain } from "./terrain";
+import { stump } from "./toys3d";
 import { allCups, groundArt, waterArt } from "./toy";
+import { wildLook } from "./wildart";
 
 const RAIL_SCALE = 1.15;
 export const RAIL_H = 0.6 * RAIL_SCALE;
 const SEA_DROP = 0.8;
 const GROUND_TONES = toneRamp([70, 110, 158, 206, 255]);
 const CONTOUR = 0.4;
+const GROUND_PIXELS = 7e6;
 const UP = new THREE.Vector3(0, 1, 0);
 
-export const lookOf = (theme: Theme): Look => (theme === "ice" ? LOOKS.ice : theme === "desert" ? LOOKS.desert : LOOKS.grass);
+const GREEN = new Set<Theme>(["hills", "zen", "candy"]);
+export const lookOf = (theme: Theme): Look => LOOKS[GREEN.has(theme) ? "grass" : (theme as keyof typeof LOOKS)];
+const GLOWS = new Set<Theme>(["volcano", "orbit", "arcade", "server"]);
 const paintOf = (theme: Theme) => lookOf(theme).course;
 
 type P3 = [number, number, number];
@@ -156,7 +166,7 @@ function drop(
     }
 }
 
-function groundMesh(c: Course, land: Terrain, res: number, time: { value: number }) {
+function groundMesh(c: Course, land: Terrain, res: number, time: Clock, stir: ReturnType<typeof stirOf>) {
   const { cols, rows, step, x0, y0, heights } = land;
   const at: number[] = [],
     uv: number[] = [],
@@ -211,55 +221,23 @@ function groundMesh(c: Course, land: Terrain, res: number, time: { value: number
         float cloud = noise(vSpot.xz * 0.085 + vec2(time * 0.05, time * 0.03)) * 0.7 + noise(vSpot.xz * 0.2 + time * 0.04) * 0.3;
         diffuseColor.rgb *= 1.0 - 0.13 * step(0.6 + 0.05 * bayer4(gl_FragCoord.xy), cloud);`,
       );
+    stir?.dress(shader);
   };
   const mesh = new THREE.Mesh(g, mat);
   mesh.receiveShadow = true;
   return mesh;
 }
 
-const WATER = {
-  vertexShader: `
-    varying vec2 vSpot;
-    void main() {
-      vec4 w = modelMatrix * vec4(position, 1.0);
-      vSpot = w.xz;
-      gl_Position = projectionMatrix * viewMatrix * w;
-    }`,
-  fragmentShader: `
-    ${NOISE}
-    uniform sampler2D map;
-    uniform vec4 frame;
-    uniform float time;
-    uniform vec3 glint;
-    varying vec2 vSpot;
-    void main() {
-      vec2 p = vSpot + 0.16 * vec2(sin(vSpot.y * 1.7 + time * 1.1), cos(vSpot.x * 1.5 + time * 0.9));
-      vec2 uv = vec2((p.x - frame.x) / frame.z, 1.0 - (p.y - frame.y) / frame.w);
-      vec3 c = texture2D(map, clamp(uv, 0.002, 0.998)).rgb;
-      float swell = noise(vSpot * vec2(0.55, 1.5) + vec2(time * 0.35, time * 0.12)) * noise(vSpot * vec2(0.8, 2.1) - vec2(time * 0.28, 0.0) + 9.0);
-      c = mix(c, glint, 0.55 * step(0.42, swell) + 0.45 * step(0.55, swell));
-      gl_FragColor = vec4(c, 1.0);
-    }`,
-};
-
-function waterOf(c: Course, land: Terrain, time: { value: number }, sea: number | null) {
+function waterOf(c: Course, land: Terrain, time: Clock, sea: number | null) {
   const group = new THREE.Group();
-  const ponds = c.zones.filter((z) => z.kind === "water");
+  const ponds = c.zones.filter((z) => z.kind === "water" || z.kind === "coolant");
   if (!ponds.length && sea === null) return group;
-  const { canvas, view } = waterArt(c, 6, paintOf);
+  const { canvas, view } = waterArt(c, Math.min(6, 2048 / Math.max(c.w, c.h)), paintOf);
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
-  const mat = new THREE.ShaderMaterial({
-    uniforms: {
-      map: { value: map },
-      frame: { value: new THREE.Vector4(view.x0, view.y0, view.x1 - view.x0, view.y1 - view.y0) },
-      time,
-      glint: { value: color(lookOf(c.theme).course.waterLight) },
-    },
-    ...WATER,
-  });
+  const mat = water(time, map, view, lookOf(c.theme).course.waterLight);
   if (sea !== null) {
-    const plane = new THREE.Mesh(new THREE.PlaneGeometry(c.w + 240, c.h + 240).rotateX(-Math.PI / 2), mat);
+    const plane = new THREE.Mesh(new THREE.PlaneGeometry(c.w + BEYOND, c.h + BEYOND).rotateX(-Math.PI / 2), mat);
     plane.position.set(c.w / 2, sea, c.h / 2);
     group.add(plane);
   }
@@ -273,66 +251,111 @@ function waterOf(c: Course, land: Terrain, time: { value: number }, sea: number 
   return group;
 }
 
-const CLOUDS = {
-  vertexShader: WATER.vertexShader,
-  fragmentShader: `
-    ${BAYER}
-    ${NOISE}
-    uniform float time;
-    uniform vec3 tint;
-    uniform float thick;
-    varying vec2 vSpot;
-    void main() {
-      vec2 p = vSpot * 0.09;
-      vec2 q = vec2(fbm(p + vec2(time * 0.012, 0.0)), fbm(p + 5.2));
-      float n = fbm(p + q * 1.3 + vec2(time * 0.02, time * 0.006));
-      float a = smoothstep(0.42, 0.85, n) * thick;
-      a = floor(a * 7.0 + bayer4(gl_FragCoord.xy)) / 7.0;
-      gl_FragColor = vec4(tint, a);
-      #include <colorspace_fragment>
-    }`,
-};
-
-function clouds(c: Course, time: { value: number }, look: Look) {
-  const group = new THREE.Group();
-  for (const [depth, thick] of [
-    [-5.5, 0.55],
-    [-9, 0.4],
-  ]) {
-    const mat = new THREE.ShaderMaterial({
-      uniforms: { time, tint: { value: color(look.cloud) }, thick: { value: thick } },
-      ...CLOUDS,
-      transparent: true,
-      depthWrite: false,
-    });
-    const plane = new THREE.Mesh(new THREE.PlaneGeometry(c.w + 240, c.h + 240).rotateX(-Math.PI / 2), mat);
-    plane.position.set(c.w / 2, depth, c.h / 2);
-    group.add(plane);
+type Step = { out: number; down: number; tint: THREE.Color; rough: number };
+function cliffOf(c: Course, look: Look, wet: boolean): Step[] {
+  const [earth, rock, deep] = look.cliffs.map(color);
+  const dark = color(look.void),
+    lip = color(look.tuft);
+  if (c.off === "lava")
+    return [
+      { out: 0.3, down: 0.12, tint: earth, rough: 0.2 },
+      { out: 0.55, down: 0.6, tint: rock, rough: 0.4 },
+      { out: 0.9, down: 1.5, tint: deep, rough: 0.2 },
+    ];
+  if (wet) {
+    const sand = color(look.course.sand);
+    return [
+      { out: 0.5, down: -0.25, tint: sand, rough: 0.1 },
+      { out: 1.3, down: 0.05, tint: sand, rough: 0.3 },
+      { out: 2, down: 1, tint: rock, rough: 0 },
+    ];
   }
-  return group;
+  if (c.wild && c.theme === "forest")
+    return [
+      { out: 0.4, down: 0.12, tint: lip, rough: 0.25 },
+      { out: 0.6, down: 0.5, tint: earth, rough: 0.35 },
+      { out: 0.9, down: 1.5, tint: rock, rough: 0.2 },
+    ];
+  if (c.wild && c.theme === "city")
+    return [
+      { out: 0.28, down: 0.02, tint: earth, rough: 0 },
+      { out: 0.3, down: 0.6, tint: rock, rough: 0 },
+    ];
+  if (c.wild && (c.theme === "arcade" || c.theme === "server"))
+    return [
+      { out: 0.16, down: 0.04, tint: earth, rough: 0 },
+      { out: 0.16, down: 0.75, tint: earth, rough: 0 },
+      { out: -0.1, down: 2.2, tint: rock, rough: 0 },
+      { out: -0.7, down: 4.6, tint: deep, rough: 0 },
+    ];
+  return [
+    { out: 0.75, down: 0.25, tint: lip, rough: 0.25 },
+    { out: 0.8, down: 1.1, tint: earth, rough: 0.4 },
+    { out: 0.3, down: 2.6, tint: rock, rough: 0.6 },
+    { out: -0.6, down: 4.8, tint: deep, rough: 0.8 },
+    { out: -1.6, down: 7.5, tint: dark, rough: 0.8 },
+  ];
 }
 
-const painted = () => {
-  const m = toon(PLAIN.white, { vertexColors: true, side: THREE.DoubleSide });
-  m.shadowSide = THREE.DoubleSide;
-  return m;
-};
+export type Prop3d = { fell: (down: boolean) => void };
+function planting(c: Course, land: Terrain, paint: (p: Vec) => CoursePalette, scene: THREE.Group): (Prop3d | null)[] {
+  const looks = new Map<string, { of: Prop; tint: CoursePalette; big: number; spots: number[] }>();
+  c.props.forEach((p, i) => {
+    if (c.wild && p.kind === "asteroid") return;
+    const big = Math.max(0.25, Math.round(p.r * 4) / 4),
+      tint = paint(p.at),
+      seed = (p.seed ?? 1) % 3;
+    const key = `${p.kind}:${big}:${seed}:${tint.bush}`;
+    const had = looks.get(key);
+    if (had) had.spots.push(i);
+    else looks.set(key, { of: { ...p, r: big, seed: seed + 1 }, tint, big, spots: [i] });
+  });
+  const made: (Prop3d | null)[] = c.props.map(() => null);
+  const pines = c.props.flatMap((p, i) => (c.wild && p.kind === "pine" ? [i] : []));
+  const stumps = pines.length ? new Crowd(stump(), pines.length) : null;
+  if (stumps) scene.add(stumps.mesh);
+  for (const { of, tint, big, spots } of looks.values()) {
+    const crowd = new Crowd(fuse(propOf(of, tint)), spots.length);
+    scene.add(crowd.mesh);
+    spots.forEach((i, k) => {
+      const { at, r, seed = 1, kind } = c.props[i];
+      const y = land.at(at.x, at.y),
+        yaw = kind === "snowman" ? 0 : seed * 1.7;
+      const stub = pines.indexOf(i);
+      let was: boolean | null = null;
+      const fell = (down: boolean) => {
+        if (down === was) return;
+        was = down;
+        if (down) crowd.hide(k);
+        else crowd.put(k, at.x, y, at.y, r / big, yaw);
+        if (stub < 0) return;
+        if (down) stumps!.put(stub, at.x, y, at.y, Math.min(1, r), yaw);
+        else stumps!.hide(stub);
+      };
+      fell(false);
+      made[i] = { fell };
+    });
+  }
+  return made;
+}
 
-export function landscape(c: Course, world: World, land: Terrain, time: { value: number }) {
+export function landscape(c: Course, world: World, land: Terrain, time: Clock) {
   const look = lookOf(c.theme);
   const at = (p: Vec) => paintOf((c.areas ?? []).find((a) => inPoly(p, a.poly))?.theme ?? c.theme);
   const group = new THREE.Group();
-  const long = Math.max(c.w, c.h);
-  group.add(groundMesh(c, land, long > 70 ? 12 : 18, time));
+  const stir = stirOf(c, time);
+  const res = Math.min(Math.max(c.w, c.h) > 70 ? 14 : 18, Math.sqrt(GROUND_PIXELS / (c.w * c.h)), 4000 / Math.max(c.w, c.h));
+  group.add(groundMesh(c, land, res, time, stir));
 
+  const wet = c.off === "water";
   const shore = c.greens.flatMap((g) => walk(g.poly, true, 1).map((p) => land.at(p.x, p.y)));
-  const sea = c.off === "water" ? Math.min(...shore, 0) - SEA_DROP : null;
-  group.add(waterOf(c, land, time, sea));
-  if (sea === null) group.add(clouds(c, time, look));
+  const sea = wet || c.off === "lava" ? shore.reduce((a, b) => Math.min(a, b), 0) - SEA_DROP : null;
+  group.add(waterOf(c, land, time, wet ? sea : null), ...outside(c, land, time, look, sea));
 
   const cliffs = new Soup();
   const [earth, rock, deep] = look.cliffs.map(color);
   const dark = color(look.void);
+  const side = cliffOf(c, look, wet);
   c.greens.forEach((g, i) => {
     const hole = c.greens.some((o, k) => k !== i && inPoly(g.poly[0], o.poly));
     if (hole)
@@ -347,36 +370,10 @@ export function landscape(c: Course, world: World, land: Terrain, time: { value:
         ],
         i + 3,
       );
-    else if (sea !== null)
-      drop(
-        cliffs,
-        land,
-        g.poly,
-        [
-          { out: 0.5, down: -0.25, tint: color(look.course.sand), rough: 0.1 },
-          { out: 1.3, down: 0.05, tint: color(look.course.sand), rough: 0.3 },
-          { out: 2, down: 1, tint: rock, rough: 0 },
-        ],
-        i + 3,
-        sea,
-      );
-    else
-      drop(
-        cliffs,
-        land,
-        g.poly,
-        [
-          { out: 0.75, down: 0.25, tint: color(look.tuft), rough: 0.25 },
-          { out: 0.8, down: 1.1, tint: earth, rough: 0.4 },
-          { out: 0.3, down: 2.6, tint: rock, rough: 0.6 },
-          { out: -0.6, down: 4.8, tint: deep, rough: 0.8 },
-          { out: -1.6, down: 7.5, tint: dark, rough: 0.8 },
-        ],
-        i + 3,
-      );
+    else drop(cliffs, land, g.poly, side, i + 3, wet ? sea! : undefined);
   });
   for (const z of c.zones)
-    if (z.kind === "water") drop(cliffs, land, z.poly, [{ out: 0, down: 1.6, tint: earth, rough: 0 }], 5);
+    if (z.kind === "water" || z.kind === "coolant") drop(cliffs, land, z.poly, [{ out: 0, down: 1.6, tint: earth, rough: 0 }], 5);
     else if (z.kind === "void" || z.kind === "lava")
       drop(
         cliffs,
@@ -394,10 +391,17 @@ export function landscape(c: Course, world: World, land: Terrain, time: { value:
 
   const rails = new Soup();
   for (const g of c.greens) if (g.rim !== false) rail(rails, land, g.poly, true, 0.3, RAIL_H, look.course);
-  for (const w of c.walls) rail(rails, land, w.pts, !!w.closed, Math.max(0.5, w.w) / 2, Math.min(1.6, w.h) * RAIL_SCALE, at(w.pts[0]));
+  for (const w of c.walls)
+    rail(rails, land, w.pts, !!w.closed, Math.max(0.5, w.w) / 2, Math.min(1.6, w.h) * RAIL_SCALE, railOf(w, at(w.pts[0])));
   const railing = rails.mesh(painted());
   railing.castShadow = railing.receiveShadow = true;
-  group.add(railing);
+  group.add(railing, ...topiary(c, land, look));
+  if (c.wild && GLOWS.has(c.theme)) {
+    const strip = new Soup();
+    const { edge } = wildLook(c.theme);
+    for (const g of c.greens) rail(strip, land, g.poly, true, 0.075, 0.07, { rail: edge, railLine: edge });
+    group.add(strip.mesh(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })));
+  }
 
   const cupWall = unlit(look.course.cup, { side: THREE.DoubleSide });
   for (const k of allCups(c)) {
@@ -408,37 +412,31 @@ export function landscape(c: Course, world: World, land: Terrain, time: { value:
     group.add(well, base);
   }
 
-  for (const p of c.props) {
-    const made = propOf(p, at(p.at));
-    made.position.set(p.at.x, land.at(p.at.x, p.at.y), p.at.y);
-    group.add(shadowed(made));
-  }
+  const props = planting(c, land, at, group);
   for (const b of c.blocks) group.add(shadowed(blockOf(b, land, at(b.poly[0]))));
   group.add(...growth(c, world, land, time, look));
-  if (sea === null) group.add(...islets(c, look));
-  return { group, sea };
+  if (sea === null && !(c.wild && (c.theme === "forest" || c.theme === "city"))) group.add(...islets(c, look));
+  return { group, sea, props, molten: stir?.molten ?? null };
 }
 
-const shadowed = <T extends THREE.Object3D>(o: T): T => {
-  o.traverse((m) => {
-    if (m instanceof THREE.Mesh) m.castShadow = m.receiveShadow = true;
-  });
-  return o;
-};
+const railOf = (w: Wall, C: CoursePalette) => (w.style === "hedge" ? { rail: C.bushLight, railLine: C.bush } : C);
 
-const mats = new Map<string, THREE.MeshToonMaterial>();
-export const matte = (c: string) => {
-  let m = mats.get(c);
-  if (!m) mats.set(c, (m = toon(c)));
-  return m;
-};
-export const part = (geo: THREE.BufferGeometry, tint: string, x = 0, y = 0, z = 0) => {
-  const m = new THREE.Mesh(geo, matte(tint));
-  m.position.set(x, y, z);
-  return m;
-};
-const ball = (r: number, detail = 1) => new THREE.IcosahedronGeometry(r, detail);
-const rod = (r0: number, r1: number, h: number, n = 8) => new THREE.CylinderGeometry(r0, r1, h, n);
+function topiary(c: Course, land: Terrain, look: Look) {
+  const spots = c.walls
+    .filter((w) => w.style === "hedge")
+    .flatMap((w) => walk(w.pts, false, 0.55).map((p) => ({ ...p, y: p.y, tall: Math.min(1.6, w.h) * RAIL_SCALE })));
+  if (!spots.length) return [];
+  const { bush, bushLight } = look.course;
+  const r = rng(spots.length);
+  return [bush, bushLight].map((tint, side) => {
+    const mine = spots.filter((_, i) => i % 2 === side);
+    const crowd = new Crowd(fuse(part(ball(0.44, 1), tint)), mine.length);
+    mine.forEach((p, i) =>
+      crowd.put(i, p.x + (r() - 0.5) * 0.24, land.at(p.x, p.y) + p.tall - 0.06, p.y + (r() - 0.5) * 0.24, 0.85 + r() * 0.35, r() * 6),
+    );
+    return crowd.mesh;
+  });
+}
 
 function boulder(r: number, seed: number) {
   const g = ball(r, 1);
@@ -575,7 +573,7 @@ function scatter(
   geo: THREE.BufferGeometry,
   tint: string,
   spots: { x: number; y: number; h: number; s: number; a: number }[],
-  time: { value: number } | null,
+  time: Clock | null,
 ) {
   const mat = toon(tint);
   if (time)
@@ -597,7 +595,8 @@ function scatter(
 }
 
 const MOST_TUFTS = 900;
-function growth(c: Course, world: World, land: Terrain, time: { value: number }, look: Look) {
+const BARE = new Set<Theme>(["city", "arcade", "server", "orbit", "volcano"]);
+function growth(c: Course, world: World, land: Terrain, time: Clock, look: Look) {
   const r = rng(Math.round(c.w * 131 + c.h * 17 + c.cup.x * 7));
   const tufts: { x: number; y: number; h: number; s: number; a: number }[] = [];
   const blooms: typeof tufts = [];
@@ -618,14 +617,14 @@ function growth(c: Course, world: World, land: Terrain, time: { value: number },
     }
   }
   for (const g of c.greens) {
-    if (g.rim === false || c.greens.some((o) => o !== g && inPoly(g.poly[0], o.poly))) continue;
+    if ((g.rim === false && !c.wild) || BARE.has(c.theme) || c.greens.some((o) => o !== g && inPoly(g.poly[0], o.poly))) continue;
     const line = walk(g.poly, true, 0.7);
     const off = sides(line, true),
       out = area(g.poly) > 0 ? 1 : -1;
     line.forEach((p, i) => {
-      if (r() < 0.45) return;
-      const k = (0.5 + r() * 0.25) * out;
-      add({ x: p.x + off[i].x * k, y: p.y + off[i].y * k }, land.at(p.x, p.y) - 0.2);
+      if (r() < (c.wild ? 0.72 : 0.45)) return;
+      const k = (c.wild ? 0.1 + r() * 0.25 : 0.5 + r() * 0.25) * out;
+      add({ x: p.x + off[i].x * k, y: p.y + off[i].y * k }, land.at(p.x, p.y) - (c.wild ? 0.05 : 0.2));
     });
   }
   const icy = c.theme === "ice";
@@ -639,6 +638,45 @@ function growth(c: Course, world: World, land: Terrain, time: { value: number },
   ];
 }
 
+function isletOf(c: Course, look: Look, size: number, r: () => number, i: number) {
+  const g = new THREE.Group();
+  const { course: C } = look;
+  if (c.wild && c.theme === "orbit") {
+    g.add(
+      part(boulder(size, i + 1), i % 2 ? C.rock : C.rockLight),
+      part(boulder(size * 0.4, i + 5), C.rockLight, size * 1.4, size * 0.3, 0),
+    );
+  } else if (c.wild && c.theme === "arcade") {
+    const tint = [look.tuft, look.tuftAlt, look.bloom][i % 3];
+    const shape = i % 2 ? new THREE.OctahedronGeometry(size * 0.9) : new THREE.BoxGeometry(size, size, size);
+    g.add(lamp(shape, tint));
+  } else if (c.wild && c.theme === "server") {
+    g.add(part(new THREE.BoxGeometry(size * 1.5, size * 2.6, size), look.cliffs[0]));
+    for (let k = 0; k < 5; k++)
+      for (const s of [-1, 1])
+        g.add(
+          lamp(
+            new THREE.BoxGeometry(size * (0.3 + r() * 0.8), 0.12, 0.06),
+            r() < 0.7 ? look.tuft : look.bloomAlt,
+            0,
+            size * (-1 + k * 0.5),
+            (s * size) / 2,
+          ),
+        );
+  } else {
+    const stem = new THREE.ConeGeometry(size, size * 2.4, 7).rotateX(Math.PI);
+    g.add(part(stem, look.cliffs[1], 0, -size * 1.2, 0), part(rod(size * 1.08, size, 0.35, 7), C.rough, 0, 0.1, 0));
+    if (r() < 0.75) {
+      const plant = propOf({ kind: c.theme === "desert" ? "cactus" : "pine", at: { x: 0, y: 0 }, r: size * 0.5, h: 2, seed: i + 1 }, C);
+      plant.position.y = 0.25;
+      g.add(plant);
+    }
+  }
+  const made = new THREE.Group();
+  made.add(new THREE.Mesh(fuse(g), painted()));
+  return made;
+}
+
 function islets(c: Course, look: Look) {
   const r = rng(Math.round(c.cup.x * 91 + c.tee.y * 13));
   const out: THREE.Object3D[] = [];
@@ -648,14 +686,7 @@ function islets(c: Course, look: Look) {
     const gap = Math.min(...c.greens.map((g) => (inPoly(p, g.poly) ? 0 : gapTo(p, g.poly))));
     const size = 0.8 + r() * 1.3;
     if (gap < size + 2.2 || out.some((o) => Math.hypot(o.position.x - p.x, o.position.z - p.y) < 6)) continue;
-    const g = new THREE.Group();
-    const stem = new THREE.ConeGeometry(size, size * 2.4, 7).rotateX(Math.PI);
-    g.add(part(stem, look.cliffs[1], 0, -size * 1.2, 0), part(rod(size * 1.08, size, 0.35, 7), look.course.rough, 0, 0.1, 0));
-    if (r() < 0.75) {
-      const plant = propOf({ kind: c.theme === "desert" ? "cactus" : "pine", at: p, r: size * 0.5, h: 2, seed: i + 1 }, look.course);
-      plant.position.y = 0.25;
-      g.add(plant);
-    }
+    const g = isletOf(c, look, size, r, i);
     g.position.set(p.x, -2.6 - r() * 2.4, p.y);
     g.userData.bob = r() * 6.28;
     out.push(g);

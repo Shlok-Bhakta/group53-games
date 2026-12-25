@@ -16,8 +16,11 @@ import {
   type World,
 } from "../../../convex/golf/engine";
 import { aimSunSpots, color, godRay, PixelView, stepGodRay, SUN_DIR, sunSpots, toon, unlit, type GodRay } from "@/pixel3d";
-import { landscape, lookOf, part, RAIL_H } from "./land3d";
-import { FX, PALETTE, PLAIN, type CoursePalette, type Look } from "./palette";
+import { landscape, lookOf, RAIL_H, type Prop3d } from "./land3d";
+import { WildLife } from "./live3d";
+import { fuse, painted, part, shadowed, Strokes } from "./models3d";
+import { FX, PALETTE, PLAIN, TOYS, type CoursePalette, type Look } from "./palette";
+import { drawItemMark } from "./wildart";
 import { rampLift, RISE, terrainOf, type Terrain } from "./terrain";
 import { allCups, CONFETTI, drawPull, ease, flameK, holeArrow, nearestCup, popIn, worldText, type Frame, type Fx } from "./toy";
 import { project, tiltOf, type Rig } from "./view3d";
@@ -26,45 +29,13 @@ import { drifter, gustAt, wispGap, wisps, WISPS } from "./wind";
 const ART_ACROSS = 230;
 const DIST = 160;
 const FAR = 420;
-const MOST_BITS = 1800;
+const SPARE = 40;
 const SPOTS = 3;
-const BEAMS = { least: 1, area: 1400, apart: 12, clear: 5, pool: 0.3 };
+const BEAMS = { least: 1, most: 5, area: 1400, apart: 16, clear: 5, pool: 0.3 };
 const SHADE_SPAN = 26;
 const OFF_RAMP = 7;
 const POLE = 3.1;
 const STEEPEST = Math.PI / 2 - 0.003;
-
-class Bits {
-  readonly mesh: THREE.InstancedMesh;
-  private n = 0;
-  private readonly m = new THREE.Matrix4();
-  private readonly q = new THREE.Quaternion();
-  private readonly e = new THREE.Euler();
-  private readonly at = new THREE.Vector3();
-  private readonly size = new THREE.Vector3();
-  private readonly tints = new Map<string, THREE.Color>();
-  constructor(mat: THREE.Material) {
-    this.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), mat, MOST_BITS);
-    this.mesh.frustumCulled = false;
-    this.mesh.setColorAt(0, new THREE.Color());
-  }
-  start() {
-    this.n = 0;
-  }
-  add(x: number, y: number, z: number, sx: number, sy: number, sz: number, tint: string, yaw = 0, spin = 0) {
-    if (this.n >= MOST_BITS || sx <= 0 || sy <= 0 || sz <= 0) return;
-    let c = this.tints.get(tint);
-    if (!c) this.tints.set(tint, (c = color(tint)));
-    this.m.compose(this.at.set(x, y, z), this.q.setFromEuler(this.e.set(spin, yaw, spin * 0.7)), this.size.set(sx, sy, sz));
-    this.mesh.setMatrixAt(this.n, this.m);
-    this.mesh.setColorAt(this.n++, c);
-  }
-  end() {
-    this.mesh.count = this.n;
-    this.mesh.instanceMatrix.needsUpdate = true;
-    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
-  }
-}
 
 type BallModel = {
   group: THREE.Group;
@@ -96,7 +67,7 @@ function ballSkin(ring: string) {
   return t;
 }
 
-function boxSkin(C: CoursePalette) {
+function boxSkin(C: CoursePalette, holds?: string) {
   const el = document.createElement("canvas");
   el.width = el.height = 32;
   const g = el.getContext("2d")!;
@@ -105,13 +76,16 @@ function boxSkin(C: CoursePalette) {
   g.fillStyle = C.box;
   g.fillRect(3, 3, 26, 26);
   g.fillStyle = PLAIN.white;
-  for (const [x, y, w, h] of [
-    [10, 7, 12, 4],
-    [19, 9, 4, 7],
-    [14, 14, 7, 4],
-    [14, 16, 4, 4],
-    [14, 22, 4, 4],
-  ])
+  if (holds) drawItemMark(g, holds, 16, 16, 18, C.box);
+  for (const [x, y, w, h] of holds
+    ? []
+    : [
+        [10, 7, 12, 4],
+        [19, 9, 4, 7],
+        [14, 14, 7, 4],
+        [14, 16, 4, 4],
+        [14, 22, 4, 4],
+      ])
     g.fillRect(x, y, w, h);
   const t = new THREE.CanvasTexture(el);
   t.colorSpace = THREE.SRGBColorSpace;
@@ -138,10 +112,11 @@ export class GolfScene {
   private readonly balls = new Map<string, BallModel>();
   private readonly placed = new Map<string, Placed>();
   private readonly bobbing: THREE.Object3D[];
-  private readonly solid: Bits;
-  private readonly glow: Bits;
-  private readonly air: Bits;
-  private readonly breeze: Bits;
+  private readonly strokes: Strokes;
+  private readonly props: (Prop3d | null)[];
+  private readonly wild: WildLife | null;
+  private readonly machines: THREE.Group[] = [];
+  private stage: THREE.Object3D;
   private readonly drift = drifter();
   private readonly pennants: THREE.Mesh[] = [];
   private frames = 0;
@@ -154,6 +129,7 @@ export class GolfScene {
     world: World,
     private readonly motion: number,
   ) {
+    this.stage = this.scene;
     const look = (this.look = lookOf(course.theme));
     const C = look.course;
     this.land = terrainOf(course);
@@ -174,7 +150,8 @@ export class GolfScene {
     this.flash = new THREE.PointLight(color(C.pad), 0, 14, 1);
     this.scene.add(this.flash);
 
-    const { group } = landscape(course, world, this.land, this.time);
+    const { group, sea, props, molten } = landscape(course, world, this.land, this.time);
+    this.props = props;
     this.scene.add(group);
     this.bobbing = group.children.filter((o) => o.userData.bob !== undefined);
     for (const o of this.bobbing) o.userData.y = o.position.y;
@@ -183,7 +160,7 @@ export class GolfScene {
     const tries = Array.from({ length: 60 }, () => ({ x: r() * course.w, y: r() * course.h }));
     const inPlay = [course.tee, course.cup];
     for (const p of tries) {
-      if (this.rays.length >= BEAMS.least + Math.round((course.w * course.h) / BEAMS.area)) break;
+      if (!look.shaftPower || this.rays.length >= Math.min(BEAMS.most, BEAMS.least + Math.round((course.w * course.h) / BEAMS.area))) break;
       if (inPlay.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < BEAMS.clear)) continue;
       const i = Math.round((p.y - this.land.y0) / this.land.step) * this.land.cols + Math.round((p.x - this.land.x0) / this.land.step);
       if (!this.land.land[i] || this.rayAt.some((q) => Math.hypot(q.x - p.x, q.z - p.y) < BEAMS.apart)) continue;
@@ -194,29 +171,39 @@ export class GolfScene {
       this.scene.add(ray.group);
     }
 
-    this.solid = new Bits(toon(PLAIN.white));
-    this.glow = new Bits(unlit(PLAIN.white));
-    this.air = new Bits(unlit(PLAIN.white, { transparent: true, opacity: 0.8, depthWrite: false }));
-    this.breeze = new Bits(unlit(PLAIN.white, { transparent: true, opacity: 0.3, depthWrite: false }));
-    this.air.mesh.renderOrder = this.breeze.mesh.renderOrder = 3;
-    this.scene.add(this.solid.mesh, this.glow.mesh, this.air.mesh, this.breeze.mesh);
+    this.strokes = new Strokes(this.land, motion);
+    this.scene.add(...this.strokes.meshes);
+    this.wild = course.wild ? new WildLife(course, this.land, sea, this.scene, this.strokes, this.time, motion, molten) : null;
 
     for (const b of course.bumpers) this.bumpers.push(this.stand(this.bumper(b.r), b.at));
-    const skin = toon(PLAIN.white);
-    skin.map = boxSkin(C);
-    for (const b of course.boxes) {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(1.05, 1.05, 1.05), skin);
+    const skins = new Map<string, THREE.Material>();
+    const skinFor = (holds?: string) => {
+      const had = skins.get(holds ?? "");
+      if (had) return had;
+      const skin = toon(PLAIN.white, { map: boxSkin(C, holds) });
+      skins.set(holds ?? "", skin);
+      return skin;
+    };
+    for (const [i, b] of course.boxes.entries()) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(1.05, 1.05, 1.05), skinFor(course.wild?.stock?.[i]));
       m.castShadow = true;
       this.boxes.push(m);
       this.stand(m, b);
     }
     for (const k of allCups(course)) this.flags.push(this.flag(k));
-    for (const m of course.movers) this.movers.push(this.mover(m));
+    for (const m of course.movers) {
+      const machine = new THREE.Group();
+      this.scene.add(machine);
+      this.machines.push(machine);
+      this.stage = machine;
+      this.movers.push(this.mover(m));
+    }
+    this.stage = this.scene;
     for (const [a, b] of course.gates ?? [])
       for (const p of [a, b])
-        this.stand(shadow(part(new THREE.CylinderGeometry(0.42, 0.48, RAIL_H * 1.7, 10), C.rail, 0, RAIL_H * 0.85, 0)), p, true);
+        this.stand(shadowed(part(new THREE.CylinderGeometry(0.42, 0.48, RAIL_H * 1.7, 10), C.rail, 0, RAIL_H * 0.85, 0)), p, true);
     for (const pair of course.portals)
-      for (const p of [pair.a, pair.b]) {
+      for (const p of pair.oneWay ? [] : [pair.a, pair.b]) {
         const disc = new THREE.Mesh(new THREE.CircleGeometry(0.95, 20).rotateX(-Math.PI / 2), unlit(C.portal));
         disc.position.y = 0.05;
         this.stand(disc, p, true);
@@ -228,12 +215,9 @@ export class GolfScene {
       pennant.scale.z = 0.25;
       g.add(part(new THREE.CylinderGeometry(0.08, 0.08, 2.4, 6), FX.checkpointPole, 0, 1.2, 0), pennant);
       this.pennants.push(pennant);
-      this.stand(shadow(g), k);
+      this.stand(shadowed(g), k);
     }
-    this.solid.end();
-    this.glow.end();
-    this.air.end();
-    this.breeze.end();
+    this.strokes.end();
     this.ready = this.warm();
   }
 
@@ -243,11 +227,12 @@ export class GolfScene {
   }
 
   ground = (p: Vec) => this.land.at(p.x, p.y);
+  private floor = (b: Sim, p: Vec) => (b.ride && this.wild ? this.wild.deck(b.ride.i, b.t) : this.ground(p));
 
   private stand<T extends THREE.Object3D>(o: T, at: Vec, keepY = false): T {
     if (keepY) o.position.set(at.x, o.position.y + this.ground(at), at.y);
     else o.position.set(at.x, this.ground(at), at.y);
-    this.scene.add(o);
+    this.stage.add(o);
     return o;
   }
 
@@ -259,7 +244,9 @@ export class GolfScene {
       part(new THREE.CylinderGeometry(r * 1.04, r * 1.04, 0.24, 18), C.bumperRing, 0, 0.58, 0),
       part(new THREE.SphereGeometry(r * 0.72, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.55, 1), C.bumper, 0, 0.72, 0),
     );
-    return shadow(g);
+    const whole = new THREE.Group();
+    whole.add(shadowed(new THREE.Mesh(fuse(g), painted())));
+    return whole;
   }
 
   private flag(at: Vec): Flag {
@@ -273,7 +260,7 @@ export class GolfScene {
       part(new THREE.SphereGeometry(0.15, 8, 6), C.box, 0, POLE, 0),
       cloth,
     );
-    this.stand(shadow(g), at);
+    this.stand(shadowed(g), at);
     return { group: g, cloth, up: 0 };
   }
 
@@ -296,7 +283,7 @@ export class GolfScene {
         arm.rotation.y = (-k * Math.PI * 2) / m.arms;
         g.add(arm);
       }
-      this.stand(shadow(g), m.at);
+      this.stand(shadowed(g), m.at);
       return (t) => {
         const pose = poseOf(m, t);
         if (pose.kind === "spinner") g.rotation.y = -pose.angle;
@@ -305,7 +292,7 @@ export class GolfScene {
     if (m.kind === "sweeper") {
       const g = bar(m.L, m.w);
       g.add(part(new THREE.CylinderGeometry(m.w * 1.1, m.w * 1.3, 1.1, 10), C.wood, 0, 0.5, 0));
-      this.stand(shadow(g), m.at);
+      this.stand(shadowed(g), m.at);
       return (t) => {
         const pose = poseOf(m, t);
         if (pose.kind === "sweeper") g.rotation.y = -pose.angle;
@@ -323,16 +310,16 @@ export class GolfScene {
         part(new THREE.BoxGeometry(x * 0.94, 0.1, 0.2), C.woodLine, 0, tall, 0),
         part(new THREE.BoxGeometry(0.2, 0.1, y * 0.94), C.woodLine, 0, tall, 0),
       );
-      this.stand(shadow(g), m.a);
+      this.stand(shadowed(g), m.a);
       return (t) => {
         const pose = poseOf(m, t);
         if (pose.kind === "slider") g.position.set(pose.at.x, this.ground(pose.at), pose.at.y);
       };
     }
     if (m.kind === "door") {
-      const slabs = [m.a, m.b].map(() => shadow(part(new THREE.BoxGeometry(1, RAIL_H * 1.3, 0.6), C.bumper)));
+      const slabs = [m.a, m.b].map(() => shadowed(part(new THREE.BoxGeometry(1, RAIL_H * 1.3, 0.6), C.bumper)));
       const mid = { x: (m.a.x + m.b.x) / 2, y: (m.a.y + m.b.y) / 2 };
-      for (const s of slabs) this.scene.add(s);
+      for (const s of slabs) this.stage.add(s);
       return (t) => {
         const pose = poseOf(m, t);
         if (pose.kind !== "door") return;
@@ -384,7 +371,7 @@ export class GolfScene {
     hub.position.set(0, high, front * 1.05);
     g.add(hub);
     g.rotation.y = -across;
-    this.stand(shadow(g), m.hub);
+    this.stand(shadowed(g), m.hub);
     return (t) => {
       const pose = poseOf(m, t);
       if (pose.kind === "windmill") hub.rotation.z = pose.angle;
@@ -423,7 +410,8 @@ export class GolfScene {
     let size = r * spawn;
     const ramp = rampLift(c, at);
     m.lift = ramp > 0 && b.z <= 0 ? ramp : m.lift * Math.exp(-dt * OFF_RAMP);
-    let y = this.ground(p) + b.z * RISE + m.lift + r;
+    const floor = this.floor(b, p);
+    let y = floor + b.z * RISE + m.lift + r;
     let buried = false;
     if (b.mode === "sunk") {
       const cup = nearestCup(c, b);
@@ -469,25 +457,39 @@ export class GolfScene {
     }
     const shield = b.t < b.shieldUntil && (b.shieldUntil - b.t > 1.2 || Math.sin(t * 30) > 0);
     const frozen = b.t < b.frozenUntil;
-    m.bubble.visible = shield || frozen;
-    m.bubble.scale.setScalar(size * (frozen ? 1.9 : 2.1 + Math.sin(t * 5) * 0.08));
+    const slimed = !!b.slimed && !shield && !frozen;
+    m.bubble.visible = shield || frozen || slimed;
+    m.bubble.scale.setScalar(size * (frozen ? 1.9 : slimed ? 1.28 + Math.sin(t * 6) * 0.05 : 2.1 + Math.sin(t * 5) * 0.08));
+    const skinned = m.bubble.material as THREE.MeshBasicMaterial;
+    skinned.color.set(slimed ? TOYS.slime : look.course.shield);
+    skinned.opacity = slimed ? 0.75 : 0.35;
     m.shade.visible = !buried && m.group.visible;
-    m.shade.position.set(p.x, this.ground(p) + 0.05, p.y);
+    m.shade.position.set(p.x, floor + 0.07, p.y);
     m.shade.scale.setScalar(size * (1.15 + b.z * 0.12));
     if (buried) return;
-    if (b.z > 0.35) this.air.add(p.x, this.ground(p) + (b.z * RISE) / 2, p.y, 0.07, b.z * RISE, 0.07, PLAIN.white);
-    if (b.chill) this.circle(p, size * 1.7, FX.iceCubeEdge, 0.12, 0.5);
+    if (b.z > 0.35) this.strokes.air.add(p.x, floor + (b.z * RISE) / 2, p.y, 0.07, b.z * RISE, 0.07, PLAIN.white);
+    if (b.chill) this.strokes.circle(p, size * 1.7, FX.iceCubeEdge, 0.12, 0.5);
     if (b.t < b.stunUntil)
       for (let k = 0; k < 3; k++) {
         const a = t * 5 + (k * Math.PI * 2) / 3;
-        this.glow.add(p.x + Math.cos(a) * r * 1.9, y + r * 1.6, p.y + Math.sin(a) * r * 1.9, 0.2, 0.2, 0.2, look.course.stun, t * 4, t * 3);
+        this.strokes.glow.add(
+          p.x + Math.cos(a) * r * 1.9,
+          y + r * 1.6,
+          p.y + Math.sin(a) * r * 1.9,
+          0.2,
+          0.2,
+          0.2,
+          look.course.stun,
+          t * 4,
+          t * 3,
+        );
       }
     if (b.armed && b.armed !== "phase") {
       const tint = b.armed === "rocket" ? FX.rocket : look.course.box;
       for (let k = 0; k < 7; k++) {
         const ph = (t * 1.1 + k * 0.143) % 1,
           a = k * 0.9 + t * 1.5;
-        this.glow.add(
+        this.strokes.glow.add(
           p.x + Math.cos(a) * r * 1.8,
           y - r + ph * 1.4,
           p.y + Math.sin(a) * r * 1.8,
@@ -506,7 +508,7 @@ export class GolfScene {
         const back = (k / 12) * (1 + 3 * flame) + 0.3,
           s = (1 - k / 12) * 0.5 * flame;
         const wag = Math.sin(t * 40 + k * 1.9) * 0.14;
-        this.glow.add(
+        this.strokes.glow.add(
           p.x - (b.vx / speed) * back + wag,
           y + wag,
           p.y - (b.vy / speed) * back - wag,
@@ -518,32 +520,6 @@ export class GolfScene {
           t * 9 + k,
         );
       }
-    }
-  }
-
-  private circle(at: Vec, r: number, tint: string, thick: number, fill = 1, from = 0, sweep = Math.PI * 2) {
-    const n = Math.max(6, Math.min(48, Math.round((Math.abs(sweep) * r) / 0.45)));
-    const long = ((Math.abs(sweep) * r) / n) * fill * 1.06;
-    for (let k = 0; k < n; k++) {
-      const a = from + ((k + 0.5) / n) * sweep;
-      const x = at.x + Math.cos(a) * r,
-        y = at.y + Math.sin(a) * r;
-      this.glow.add(x, this.land.at(x, y) + 0.09, y, thick, 0.05, long, tint, -a);
-    }
-  }
-
-  private dots(line: Vec[], gap: number, size: number, tint: string, crawl = 0) {
-    let next = gap * (1 - (crawl % 1));
-    for (let i = 1; i < line.length; i++) {
-      const a = line[i - 1],
-        b = line[i];
-      const d = Math.hypot(b.x - a.x, b.y - a.y);
-      for (; next <= d; next += gap) {
-        const x = a.x + ((b.x - a.x) * next) / d,
-          y = a.y + ((b.y - a.y) * next) / d;
-        this.glow.add(x, this.land.at(x, y) + 0.2, y, size, size, size, tint);
-      }
-      next -= d;
     }
   }
 
@@ -564,7 +540,7 @@ export class GolfScene {
             lift = up * (0.5 + r() * 0.7),
             s = size * (0.6 + r() * 0.8) * (1 - k * k);
           const y = Math.max(0.08, 0.3 + lift * age - (fall * age * age) / 2);
-          this.glow.add(e.x + Math.cos(a) * v * age, base + y, e.y + Math.sin(a) * v * age, s, s, s, tint(i), a, age * 8 + i);
+          this.strokes.glow.add(e.x + Math.cos(a) * v * age, base + y, e.y + Math.sin(a) * v * age, s, s, s, tint(i), a, age * 8 + i);
         }
       };
       switch (e.kind) {
@@ -572,7 +548,7 @@ export class GolfScene {
         case "splash": {
           const k = age / 0.5,
             big = e.big ?? 1;
-          if (k < 1) this.circle(e, (0.5 + ease(k) * 1.7) * big, e.color ?? C.rail, 0.2 * (1 - k) * Math.sqrt(big));
+          if (k < 1) this.strokes.circle(e, (0.5 + ease(k) * 1.7) * big, e.color ?? C.rail, 0.2 * (1 - k) * Math.sqrt(big));
           if (e.color === PALETTE.foam) burst(12, 0.7, 2.4, 6, 0.2, () => C.foam, 16);
           break;
         }
@@ -601,7 +577,7 @@ export class GolfScene {
             const s = (0.55 + r() * 0.7) * big * (1 - k) ** 0.8;
             const hot = k + r() * 0.35;
             const tint = hot < 0.25 ? FX.blast : hot < 0.55 ? C.pad : hot < 0.85 ? FX.pop : C.mine;
-            this.glow.add(
+            this.strokes.glow.add(
               e.x + Math.cos(a) * Math.cos(tilt) * d,
               base + 0.3 + Math.sin(tilt) * d,
               e.y + Math.sin(a) * Math.cos(tilt) * d,
@@ -613,7 +589,7 @@ export class GolfScene {
               tilt * 3,
             );
           }
-          if (e.color === "big" && k < 0.3) this.glow.add(e.x, base + 14, e.y, 1.1 * (1 - k * 3), 28, 1.1 * (1 - k * 3), FX.blast);
+          if (e.color === "big" && k < 0.3) this.strokes.glow.add(e.x, base + 14, e.y, 1.1 * (1 - k * 3), 28, 1.1 * (1 - k * 3), FX.blast);
           break;
         }
         case "tracer":
@@ -621,7 +597,7 @@ export class GolfScene {
           const k = age / (e.kind === "rail" ? 0.5 : 0.25);
           if (k > 1) break;
           const d = Math.hypot(e.x2 - e.x, e.y2 - e.y);
-          this.glow.add(
+          this.strokes.glow.add(
             (e.x + e.x2) / 2,
             base + 0.5,
             (e.y + e.y2) / 2,
@@ -639,7 +615,7 @@ export class GolfScene {
           flash = Math.max(flash, 26 * (1 - k));
           this.flash.position.set(e.x, base + 2, e.y);
           for (let i = 0; i < 9; i++)
-            this.glow.add(
+            this.strokes.glow.add(
               e.x + (i ? (r() - 0.5) * 0.9 : 0),
               base + 0.6 + i * 1.15,
               e.y + (i ? (r() - 0.5) * 0.9 : 0),
@@ -654,7 +630,8 @@ export class GolfScene {
         case "flash":
         case "frost": {
           const k = age / 0.8;
-          if (k < 1) this.circle(e, (e.big ?? 1) * (0.4 + ease(k) * 0.8), e.kind === "frost" ? FX.chill : PLAIN.white, 0.3 * (1 - k));
+          if (k < 1)
+            this.strokes.circle(e, (e.big ?? 1) * (0.4 + ease(k) * 0.8), e.kind === "frost" ? FX.chill : PLAIN.white, 0.3 * (1 - k));
           if (e.kind === "frost") burst(20, 0.9, 5, 4, 0.26, () => FX.frost, 7);
           break;
         }
@@ -669,7 +646,8 @@ export class GolfScene {
     const C = this.look.course;
     for (const p of list) {
       if (p.until <= now || p.kind === "wind") continue;
-      const key = `${p.kind}:${p.x.toFixed(2)}:${p.y.toFixed(2)}`;
+      const spot = p.on ? `on${p.on.i}:${p.on.x.toFixed(2)}:${p.on.y.toFixed(2)}` : `${p.x.toFixed(2)}:${p.y.toFixed(2)}`;
+      const key = `${p.kind}:${spot}`;
       let had = this.placed.get(key);
       if (!had) {
         const g = new THREE.Group();
@@ -689,17 +667,18 @@ export class GolfScene {
           }
           blob(-0.3, -0.25, 0.2, ice ? PLAIN.white : C.honeyLight, 0.04);
         }
-        this.stand(shadow(g), p);
+        this.stand(shadowed(g), p);
         this.placed.set(key, (had = { group: g, seen: 0 }));
       }
       had.seen = this.frames;
+      if (p.on) had.group.position.set(p.x, this.ground(p) + 0.04, p.y);
       if (p.kind !== "pad") had.group.scale.set(p.r, 1, p.r);
-      if (p.kind === "pad" && p.dir) this.chevrons(p, p.dir, 1.8, t, 0.18);
+      if (p.kind === "pad" && p.dir) this.strokes.chevrons(p, p.dir, 1.8, t, 0.18);
       for (let k = 0; k < (p.uses ?? 0); k++) {
         const a = -Math.PI / 2 + (k - ((p.uses ?? 0) - 1) / 2) * 0.5;
         const x = p.x + Math.cos(a) * (p.r + 0.4),
           y = p.y + Math.sin(a) * (p.r + 0.4);
-        this.glow.add(x, this.land.at(x, y) + 0.2, y, 0.2, 0.2, 0.2, PLAIN.white);
+        this.strokes.glow.add(x, this.land.at(x, y) + 0.2, y, 0.2, 0.2, 0.2, PLAIN.white);
       }
     }
     for (const [key, had] of this.placed)
@@ -707,18 +686,6 @@ export class GolfScene {
         this.scene.remove(had.group);
         this.placed.delete(key);
       }
-  }
-
-  private chevrons(at: Vec, dir: Vec, long: number, t: number, up: number) {
-    const yaw = -Math.atan2(dir.y, dir.x);
-    for (let k = 0; k < 3; k++) {
-      const u = (((t * 1.6 * this.motion + k / 3) % 1) - 0.5) * long;
-      for (const s of [-1, 1]) {
-        const x = at.x + dir.x * u - dir.y * s * 0.26,
-          y = at.y + dir.y * u + dir.x * s * 0.26;
-        this.glow.add(x, this.land.at(x, y) + up, y, 0.62, 0.08, 0.17, PLAIN.white, yaw + s * 0.8);
-      }
-    }
   }
 
   private weather(f: Frame, t: number, around: Vec, reach: number) {
@@ -741,7 +708,7 @@ export class GolfScene {
           b = w.y + WISPS.wave * Math.sin(w.wave + s * 3.2);
         const x = a * ux - b * uy,
           y = a * uy + b * ux;
-        this.breeze.add(
+        this.strokes.breeze.add(
           x,
           this.land.at(x, y) + 1.5 + Math.sin(w.wave + s * 2) * 0.2,
           y,
@@ -769,8 +736,11 @@ export class GolfScene {
     const tilt = tiltOf(rig);
     const { yaw } = tilt;
     const pitch = Math.min(STEEPEST, tilt.pitch);
+    const deep = size.h / cam.s / 2 / Math.tan(pitch) + SPARE;
+    const away = Math.max(DIST, deep);
+    this.view.camera.far = Math.max(FAR, away + deep);
     this.view.look3d(
-      new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)).multiplyScalar(DIST),
+      new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)).multiplyScalar(away),
     );
     const unit = this.view.artPixel / cam.s;
     this.view.span(unit);
@@ -781,10 +751,7 @@ export class GolfScene {
       .addScaledVector(new THREE.Vector3(1, 0, 0).applyQuaternion(this.view.camera.quaternion), (size.w / 2 - cam.ox) / cam.s)
       .addScaledVector(new THREE.Vector3(0, 1, 0).applyQuaternion(this.view.camera.quaternion), (cam.oy - size.h / 2) / cam.s);
 
-    this.solid.start();
-    this.glow.start();
-    this.air.start();
-    this.breeze.start();
+    this.strokes.start();
     const reach = Math.hypot(size.w, size.h / Math.max(0.5, Math.sin(pitch))) / cam.s / 2;
     const span = Math.min(90, Math.max(SHADE_SPAN, reach + 4));
     const shade = this.sun.shadow.camera;
@@ -803,14 +770,22 @@ export class GolfScene {
     for (const ray of this.rays) stepGodRay(ray, t, this.motion);
     for (const o of this.bobbing)
       o.position.y = (o.userData.y as number) + Math.sin(t * 0.5 + (o.userData.bob as number)) * 0.35 * this.motion;
-    for (const move of this.movers) move(sim.t);
+    this.movers.forEach((move, i) => {
+      const broken = !!sim.live?.broken[i];
+      this.machines[i].visible = !broken;
+      if (broken) this.wild?.smash(c.movers[i], i);
+      else move(sim.t);
+    });
+    this.props.forEach((p, i) => p?.fell(!!sim.live?.felled[i]));
+    this.wild?.update(f, t, dt);
 
-    c.bumpers.forEach((_, i) => {
+    c.bumpers.forEach((b, i) => {
       const g = this.bumpers[i];
       g.visible = !sim.gone[i];
       const age = t - (f.hits.get(i) ?? -9);
       const k = age < 0.45 ? Math.exp(-age * 9) * Math.cos(age * 30) : 0;
       g.scale.set(1 + k * 0.28, 1 - k * 0.3, 1 + k * 0.28);
+      if (g.visible) this.wild?.owner(f, i, b.at, b.r);
     });
     c.boxes.forEach((b, i) => {
       const m = this.boxes[i];
@@ -822,23 +797,24 @@ export class GolfScene {
       const g = (this.mines[i] ??= this.mine());
       g.visible = m.live;
       g.position.set(m.x, this.ground(m), m.y);
-      if (m.live && Math.sin(t * 5 + m.x) > 0) this.glow.add(m.x, this.ground(m) + 0.5, m.y, 0.26, 0.26, 0.26, this.look.course.mineLight);
+      if (m.live && Math.sin(t * 5 + m.x) > 0)
+        this.strokes.glow.add(m.x, this.ground(m) + 0.5, m.y, 0.26, 0.26, 0.26, this.look.course.mineLight);
     });
     for (let i = sim.mines.length; i < this.mines.length; i++) this.mines[i].visible = false;
     for (const z of c.zones) {
       if (z.kind !== "boost") continue;
       const n = z.poly.length;
       const mid = z.poly.reduce((a, p) => ({ x: a.x + p.x / n, y: a.y + p.y / n }), { x: 0, y: 0 });
-      this.chevrons(mid, z.dir, 2.6, t, 0.12);
+      this.strokes.chevrons(mid, z.dir, 2.6, t, 0.12);
     }
     this.patches(sim.patches, sim.t, t);
     (c.checkpoints ?? []).forEach((k, i) => {
       const lit = i <= (sim.cp ?? -1);
       (this.pennants[i].material as THREE.MeshToonMaterial).color.set(lit ? FX.checkpointLit : PLAIN.white);
-      this.circle(k, 1.25, lit ? FX.checkpointLit : PLAIN.white, 0.13, lit ? 1 : 0.55);
+      this.strokes.circle(k, 1.25, lit ? FX.checkpointLit : PLAIN.white, 0.13, lit ? 1 : 0.55);
     });
-    if (sim.home) for (const k of allCups(c)) this.circle(k, CUP_SAFE_R, PLAIN.white, 0.07, 0.45);
-    if (sim.era === 2 && sim.home) this.circle(sim.home, PAD_SAFE_R, PLAIN.white, 0.07, 0.45);
+    if (sim.home) for (const k of allCups(c)) this.strokes.circle(k, CUP_SAFE_R, PLAIN.white, 0.07, 0.45);
+    if (sim.era === 2 && sim.home) this.strokes.circle(sim.home, PAD_SAFE_R, PLAIN.white, 0.07, 0.45);
 
     const own = f.ball ?? sim;
     const seen = new Set<string>(["me"]);
@@ -859,7 +835,7 @@ export class GolfScene {
         const d = Math.hypot(b.x - a.x, b.y - a.y);
         const k = (i / f.trail.length) * alpha;
         if (d < 3)
-          this.air.add(
+          this.strokes.air.add(
             (a.x + b.x) / 2,
             this.land.at(b.x, b.y) + 0.06,
             (a.y + b.y) / 2,
@@ -875,10 +851,7 @@ export class GolfScene {
     this.weather(f, t, cam, Math.min(40, reach));
     this.flying(f, t);
     this.aiming(f, t);
-    this.solid.end();
-    this.glow.end();
-    this.air.end();
-    this.breeze.end();
+    this.strokes.end();
 
     const at = this.view.onGrid(target);
     this.view.snap(at, target);
@@ -892,7 +865,7 @@ export class GolfScene {
     g.add(part(new THREE.SphereGeometry(0.55, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.75, 1), C.mine));
     for (let k = 0; k < 5; k++)
       g.add(part(new THREE.BoxGeometry(0.16, 0.16, 0.16), C.railLine, Math.cos(k * 1.257) * 0.48, 0.16, Math.sin(k * 1.257) * 0.48));
-    this.scene.add(shadow(g));
+    this.scene.add(shadowed(g));
     return g;
   }
 
@@ -918,7 +891,7 @@ export class GolfScene {
         pos.setZ(k, Math.sin(x * 3.4 - t * (4 + (wind?.strength ?? 0)) * this.motion) * force * x);
       }
       pos.needsUpdate = true;
-      if (sim.cupScale > 1 && nearestCup(c, sim) === cup) this.circle(cup, CUP_R * sim.cupScale, this.look.course.box, 0.12);
+      if (sim.cupScale > 1 && nearestCup(c, sim) === cup) this.strokes.circle(cup, CUP_R * sim.cupScale, this.look.course.box, 0.12);
     });
   }
 
@@ -927,9 +900,9 @@ export class GolfScene {
       const yaw = -Math.atan2(m.vy, m.vx),
         d = Math.hypot(m.vx, m.vy) || 1;
       const y = this.ground(m) + 0.9;
-      this.solid.add(m.x, y, m.y, 0.9, 0.3, 0.3, PLAIN.white, yaw);
+      this.strokes.solid.add(m.x, y, m.y, 0.9, 0.3, 0.3, PLAIN.white, yaw);
       for (let k = 1; k < 8; k++)
-        this.glow.add(
+        this.strokes.glow.add(
           m.x - (m.vx / d) * k * 0.4,
           y,
           m.y - (m.vy / d) * k * 0.4,
@@ -946,7 +919,7 @@ export class GolfScene {
       for (let i = 0; i < 16; i++) {
         const a = r() * 6.28,
           d = Math.sqrt(r()) * st.r;
-        this.solid.add(
+        this.strokes.solid.add(
           st.x + Math.cos(a) * d,
           y + 7 + r(),
           st.y + Math.sin(a) * d,
@@ -960,7 +933,7 @@ export class GolfScene {
       for (let i = 0; i < 40; i++) {
         const a = r() * 6.28,
           d = Math.sqrt(r()) * st.r;
-        this.glow.add(
+        this.strokes.glow.add(
           st.x + Math.cos(a) * d,
           y + 6.5 - ((t * 9 + r() * 6.5) % 6.5),
           st.y + Math.sin(a) * d,
@@ -978,22 +951,28 @@ export class GolfScene {
     const own = f.ball ?? sim;
     if (f.aim) {
       const tint = sim.armed === "rocket" ? FX.rocket : PLAIN.white;
-      this.dots(f.aim.line, 0.55, 0.19, tint);
-      this.circle(own, BALL_R + 0.45, tint, 0.16, 1, -Math.PI / 2, f.aim.power * Math.PI * 2);
+      this.strokes.dots(f.aim.line, 0.55, 0.19, tint);
+      this.strokes.circle(own, BALL_R + 0.45, tint, 0.16, 1, -Math.PI / 2, f.aim.power * Math.PI * 2);
     }
     for (const st of sim.strikes) {
       const k = Math.max(0, Math.min(1, (st.t - sim.t) / 0.9));
-      this.circle(st, LASER_R * (0.4 + k * 0.6), this.look.course.mineLight, 0.16);
-      this.glow.add(st.x, this.ground(st) + 12, st.y, 0.1 + (1 - k) * 0.2, 24, 0.1 + (1 - k) * 0.2, this.look.course.mineLight);
+      this.strokes.circle(st, LASER_R * (0.4 + k * 0.6), this.look.course.mineLight, 0.16);
+      this.strokes.glow.add(st.x, this.ground(st) + 12, st.y, 0.1 + (1 - k) * 0.2, 24, 0.1 + (1 - k) * 0.2, this.look.course.mineLight);
     }
     if (!f.target?.at) return;
     const { kind, at } = f.target;
-    if (kind === "dart" && f.target.path) this.dots(f.target.path, 0.6, 0.18, PLAIN.white, t * 1.5);
+    if (kind === "dart" && f.target.path) this.strokes.dots(f.target.path, 0.6, 0.18, PLAIN.white, t * 1.5);
     else if (kind === "line") {
       const d = Math.hypot(at.x - sim.x, at.y - sim.y) || 1,
         L = f.target.range ?? 80;
-      this.dots([sim, { x: sim.x + ((at.x - sim.x) / d) * L, y: sim.y + ((at.y - sim.y) / d) * L }], 0.6, 0.18, PLAIN.white, t * 1.5);
-    } else this.circle(at, f.target.r ?? 0.6, PLAIN.white, 0.14, 0.6);
+      this.strokes.dots(
+        [sim, { x: sim.x + ((at.x - sim.x) / d) * L, y: sim.y + ((at.y - sim.y) / d) * L }],
+        0.6,
+        0.18,
+        PLAIN.white,
+        t * 1.5,
+      );
+    } else this.strokes.circle(at, f.target.r ?? 0.6, PLAIN.white, 0.14, 0.6);
   }
 
   overlay(ctx: CanvasRenderingContext2D, f: Frame, rig: Rig) {
@@ -1030,10 +1009,3 @@ export class GolfScene {
     this.canvas.style.transform = "";
   }
 }
-
-const shadow = <T extends THREE.Object3D>(o: T): T => {
-  o.traverse((m) => {
-    if (m instanceof THREE.Mesh) m.castShadow = m.receiveShadow = true;
-  });
-  return o;
-};

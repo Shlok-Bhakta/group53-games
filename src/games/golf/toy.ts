@@ -55,6 +55,7 @@ import { boundsOf, inView, polyInView, type View } from "./brush";
 import { Tiles } from "./tiles";
 import {
   drawBackdrop,
+  drawOutside,
   drawCannons,
   drawCanopy,
   drawHedge,
@@ -1483,7 +1484,7 @@ function paintZone(ctx: Ctx, c: Course, z: Zone, t: number, view: View) {
     path(ctx, z.poly);
     ctx.fillStyle = C.sand;
     ctx.fill();
-  } else if (z.kind === "water") drawPond(ctx, z.poly, t, view);
+  } else if (z.kind === "water" || z.kind === "coolant") drawPond(ctx, z.poly, t, view);
   else if (z.kind === "void" || z.kind === "lava") drawPit(ctx, z.poly);
   else if (z.kind === "bridge") drawBridge(ctx, z.poly);
   else if (z.kind === "ice") drawIce(ctx, z.poly, Math.round(z.poly[0].x * 7));
@@ -1492,7 +1493,7 @@ function paintZone(ctx: Ctx, c: Course, z: Zone, t: number, view: View) {
   else if (z.kind === "mound") drawMound(ctx, z.center, z.to, z.radius, z.strength);
 }
 
-const STIRS = new Set<Zone["kind"]>(["lava", "poison", "water", "boost"]);
+const STIRS = new Set<Zone["kind"]>(["lava", "poison", "water", "coolant", "boost"]);
 type LiveZone = { z: Zone; spills: boolean };
 const liveZones = new WeakMap<Course, LiveZone[]>();
 function liveZonesOf(c: Course) {
@@ -1648,7 +1649,7 @@ function drawTees(ctx: Ctx, c: Course) {
   }
 }
 
-const SUNK = new Set<Zone["kind"]>(["water", "void", "lava"]);
+const SUNK = new Set<Zone["kind"]>(["water", "coolant", "void", "lava"]);
 type Art = { canvas: HTMLCanvasElement; view: View };
 function artFor(c: Course, res: number, pad: number, look: typeof paletteOf, draw: (ctx: Ctx, view: View) => void): Art {
   const view = { x0: -pad, y0: -pad, x1: c.w + pad, y1: c.h + pad };
@@ -1711,6 +1712,8 @@ export const groundArt = (c: Course, res: number, look: typeof paletteOf) =>
     }
   });
 
+export const outsideArt = (c: Course, res: number, pad: number) => artFor(c, res, pad, paletteOf, (ctx, view) => drawOutside(ctx, c, view));
+
 export const waterArt = (c: Course, res: number, look: typeof paletteOf) =>
   artFor(c, res, 9, look, (ctx, view) => {
     ctx.fillStyle = C.waterDeep;
@@ -1720,7 +1723,7 @@ export const waterArt = (c: Course, res: number, look: typeof paletteOf) =>
       for (const land of lands) bands(ctx, land, SEA_BANDS);
     }
     for (const z of c.zones) {
-      if (z.kind !== "water") continue;
+      if (z.kind !== "water" && z.kind !== "coolant") continue;
       ctx.save();
       path(ctx, z.poly);
       ctx.fillStyle = C.waterDeep;

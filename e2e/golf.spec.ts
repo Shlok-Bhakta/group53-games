@@ -696,6 +696,17 @@ test("a generated hole: its weather, an armed Teleporter, and Drop back to the c
     .poll(async () => Math.hypot((await ball()).x - course.tee.x, (await ball()).y - course.tee.y), { timeout: 15_000 })
     .toBeLessThan(4);
   await handsOver(mine, id, moves);
+
+  const errors: string[] = [];
+  mine.on("pageerror", (e) => errors.push(String(e)));
+  await mine.getByRole("button", { name: "3D view" }).click();
+  await expect
+    .poll(() => mine.evaluate(() => (window as unknown as { __golf?: { deep(): { k: number } } }).__golf?.deep().k), {
+      timeout: COURSE_UP_MS,
+    })
+    .toBe(1);
+  await expect(mine.getByRole("img", { name: /^Lava / })).toBeVisible();
+  expect(errors).toEqual([]);
 });
 
 test("a generated course shows its seed, and the same seed plays the same holes", async ({ phones }) => {
