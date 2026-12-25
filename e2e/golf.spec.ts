@@ -228,6 +228,34 @@ test("a hole: sink it, see the score on both phones, go on to the next, and it's
   await expect(pa.getByRole("link", { name: "Play Bumper Plains" })).toContainText("Play from hole 2");
 });
 
+test("the cube shows the hole in 3D, a drag shoots there too, and it remembers", async ({ phones }) => {
+  const page = await phones.open({ player: await createPlayer("Shlok"), push: "on" });
+  const deepOn = () =>
+    page.evaluate(() => (window as unknown as { __golf?: { deep(): { on: boolean; k: number } } }).__golf?.deep() ?? { on: false, k: 0 });
+  await page.goto("/golf/plains/1");
+  await expect(page.getByText("Teeing up")).toHaveCount(0, { timeout: COURSE_UP_MS });
+  await teedUp(page);
+  const cube = page.getByRole("button", { name: "3D view" });
+  await expect(cube).toHaveAttribute("aria-pressed", "false");
+  await cube.click();
+  await expect.poll(async () => (await deepOn()).k, { timeout: COURSE_UP_MS }).toBe(1);
+
+  const canvas = (await page.getByLabel(/hole 1$/).boundingBox())!;
+  const at = { x: canvas.width / 2, y: canvas.height / 2 };
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await page.mouse.move(at.x, at.y + 60, { steps: 4 });
+  await page.mouse.up();
+  const me = await meOn(page);
+  await expect.poll(async () => (await balls(page)).find((b) => b.id === me)?.strokes).toBe(1);
+
+  await page.reload();
+  await expect.poll(async () => (await deepOn()).k, { timeout: COURSE_UP_MS }).toBe(1);
+  await cube.click();
+  await expect.poll(async () => (await deepOn()).k).toBe(0);
+  await expect(cube).toHaveAttribute("aria-pressed", "false");
+});
+
 test("an ice hole plays, and the putt goes further than you'd think", async ({ phones }) => {
   const player = await createPlayer("Shlok");
   const page = await phones.open({ player, push: "on" });

@@ -43,7 +43,7 @@ Shared code reaches a game only through the registries. Typed by `GameKey`, so a
 
 Shared, game-agnostic code:
 - `convex/matches.ts` (lobbies, the queue, challenges, seats, start, resign, draws, `finish`, rematches, `sweep`, and the `lobby`, `attention` and `inbox` queries); it never names a game. `convex/lib/` (`seats`, `turns`, `secrets`, `drafts`, `people`, `refusals`), `notify.ts`, `push.ts`, `ratings.ts` (Elo per mode), `presence.ts`, `links.ts`, `hosted.ts`, `profiles.ts`.
-- `src/components/` (`ui/` the shadcn kit, `game/` what game screens share, `match/` the lobby and result), `src/pages/` (Home, Games, Crew, You, `GameHub`, `ModePage`, `MatchScreen`), `src/shell.tsx` (the native-feeling stack), `src/sound.ts`, `src/style.css` (the only stylesheet, with every theme).
+- `src/components/` (`ui/` the shadcn kit, `game/` what game screens share, `match/` the lobby and result), `src/pages/` (Home, Games, Crew, You, `GameHub`, `ModePage`, `MatchScreen`), `src/shell.tsx` (the native-feeling stack), `src/sound.ts`, `src/pixel3d.ts` (the look of anything in 3D), `src/style.css` (the only stylesheet, with every theme).
 
 The games:
 - `chess`: `chess:classic`, `chess:four`, `chess:realtime`, `chess:realtime4`.

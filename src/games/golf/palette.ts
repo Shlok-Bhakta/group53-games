@@ -98,6 +98,160 @@ export const DESERT_PALETTE: CoursePalette = {
 };
 export type CoursePalette = Record<keyof typeof PALETTE, string>;
 
+export type Look = {
+  course: CoursePalette;
+  void: string;
+  ink: string;
+  ambient: string;
+  ambientPower: number;
+  sun: string;
+  sunPower: number;
+  shaft: string;
+  shaftPower: number;
+  dust: string;
+  cloud: string;
+  cliffs: readonly [string, string, string];
+  tuft: string;
+  tuftAlt: string;
+  bloom: string;
+  bloomAlt: string;
+};
+
+export const LOOKS: Record<"grass" | "ice" | "desert", Look> = {
+  grass: {
+    course: {
+      ...PALETTE,
+      grass: "#6fc24a",
+      mow: "#80d056",
+      putting: "#57ab3c",
+      rough: "#4b9e3c",
+      rail: "#fff1d2",
+      railLine: "#d9a765",
+      bumper: "#ef5a3c",
+      bumperRing: "#fff1d2",
+      cup: "#12240f",
+      flag: "#ff4a3c",
+      box: "#ffc83c",
+      sand: "#f6df9a",
+      ramp: "#4a90d8",
+      pad: "#ff9c38",
+      water: "#38b4e6",
+      waterDeep: "#2690d2",
+      waterLight: "#86ecff",
+      foam: "#f2ffff",
+      wood: "#cf9250",
+      woodLine: "#8f5a30",
+      rock: "#9a96aa",
+      rockLight: "#c4c0d2",
+      bush: "#2f9a3c",
+      bushLight: "#6fe04a",
+    },
+    void: "#123446",
+    ink: "#0a1f1c",
+    ambient: "#c4e4d4",
+    ambientPower: 1.65,
+    sun: "#fff4d8",
+    sunPower: 2,
+    shaft: "#fff6c8",
+    shaftPower: 0.24,
+    dust: "#fffbe0",
+    cloud: "#9fe0dc",
+    cliffs: ["#a8703e", "#835034", "#50342f"],
+    tuft: "#5cc83e",
+    tuftAlt: "#a4ec5a",
+    bloom: "#ff8ab8",
+    bloomAlt: "#fff06a",
+  },
+  ice: {
+    course: {
+      ...ICE_PALETTE,
+      grass: "#7cc0ec",
+      mow: "#8ccdf4",
+      putting: "#66aee0",
+      rough: "#eaf5ff",
+      rail: "#ffffff",
+      railLine: "#a9c6f4",
+      bumper: "#ff5e6c",
+      bumperRing: "#ffffff",
+      cup: "#101e3c",
+      flag: "#ff4a5c",
+      box: "#ffc83c",
+      sand: "#f6fbff",
+      ramp: "#4a6ed8",
+      pad: "#ff9c38",
+      water: "#3a72d4",
+      waterDeep: "#2c56b8",
+      waterLight: "#7ab8ff",
+      foam: "#e6f6ff",
+      wood: "#8fb0e6",
+      woodLine: "#4e68ac",
+      ice: "#c8f4ff",
+      iceLine: "#7adcf8",
+      rock: "#8c9ce0",
+      rockLight: "#c0ccff",
+      bush: "#ffffff",
+      bushLight: "#dcecff",
+    },
+    void: "#1c2060",
+    ink: "#10103c",
+    ambient: "#b4c4ff",
+    ambientPower: 1.7,
+    sun: "#fff0e2",
+    sunPower: 1.9,
+    shaft: "#d4ecff",
+    shaftPower: 0.24,
+    dust: "#ffffff",
+    cloud: "#a4b4ff",
+    cliffs: ["#7e98ec", "#5a70cc", "#383f92"],
+    tuft: "#f4fbff",
+    tuftAlt: "#6ae4ff",
+    bloom: "#6ae4ff",
+    bloomAlt: "#ff8af0",
+  },
+  desert: {
+    course: {
+      ...DESERT_PALETTE,
+      grass: "#e6905a",
+      mow: "#f09e66",
+      putting: "#d27c48",
+      rough: "#c26c42",
+      rail: "#fff0d0",
+      railLine: "#e8b070",
+      bumper: "#22b8b0",
+      bumperRing: "#fff0d0",
+      cup: "#2c0f18",
+      flag: "#12c0c0",
+      box: "#ffd84a",
+      sand: "#ffe2a0",
+      ramp: "#5a7ae0",
+      pad: "#ffc038",
+      wood: "#e0ac6a",
+      woodLine: "#a06434",
+      rock: "#b44c36",
+      rockLight: "#e07a4a",
+      bush: "#3ca45c",
+      bushLight: "#8ae070",
+    },
+    void: "#3a1640",
+    ink: "#260a1e",
+    ambient: "#ffc8b0",
+    ambientPower: 1.65,
+    sun: "#ffecc8",
+    sunPower: 2,
+    shaft: "#ffe6a8",
+    shaftPower: 0.26,
+    dust: "#fff0c8",
+    cloud: "#f09aa0",
+    cliffs: ["#d4663c", "#a83f36", "#66243e"],
+    tuft: "#e8c05a",
+    tuftAlt: "#b8d05a",
+    bloom: "#ff6a8a",
+    bloomAlt: "#ffd84a",
+  },
+};
+
+export const PLAIN = { white: "#ffffff", black: "#000000", carrot: "#ff8a2a", coal: "#1a1024", trunk: "#8a5a34" };
+
 export const VOID_FALLBACK = { bg: "#1c2620", dot: "rgba(255,255,255,0.08)" };
 
 export const FX = {

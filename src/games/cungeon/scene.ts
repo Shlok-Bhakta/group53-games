@@ -1,6 +1,21 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { H, W, idx, isFloor, rngOf, roomAt, type EnemyKind, type Floor, type Rng, type Spot } from "../../../convex/cungeon/engine";
+import {
+  aimSunSpots,
+  color,
+  ditherLights,
+  godRay,
+  NOISE,
+  PixelView,
+  stepGodRay,
+  SUN_DIR,
+  sunSpots,
+  sway,
+  toon,
+  unlit,
+  type GodRay,
+} from "@/pixel3d";
 import { GRADIENTS, THINGS, type CaveStyle } from "./palette";
 
 export type ScenePlayer = {
@@ -23,8 +38,10 @@ export type Burst = "hit" | "poof" | "gold" | "heal" | "down";
 const YAW = -0.5;
 const PITCH = 0.95;
 const DIST = 40;
+const CAMERA_OFFSET = new THREE.Vector3(Math.sin(YAW) * Math.cos(PITCH), Math.sin(PITCH), Math.cos(YAW) * Math.cos(PITCH)).multiplyScalar(
+  DIST,
+);
 const TILES_ACROSS = 8;
-const ART_PIXELS_ACROSS = 160;
 const WALK_TPS = 7;
 const TORCHES = 6;
 const TORCH_POWER = 7;
@@ -34,7 +51,6 @@ const FRAME_MS = 1000 / 30 - 2;
 const IDLE_FRAME_MS = 1000 / 15 - 2;
 const LIVELY_FRAMES = 60;
 const AT_REST = 0.0005;
-const MARGIN = 2;
 const DRIPS = 40;
 const ENEMY_HEIGHT: Record<EnemyKind, number> = {
   slime: 1.0,
@@ -64,47 +80,6 @@ const MONSTER_SCALE: Record<EnemyKind, number> = {
 };
 const ELITE_SCALE = 1.15;
 
-const color = (c: string) => new THREE.Color(c);
-const TONES = (() => {
-  const t = new THREE.DataTexture(new Uint8Array([70, 150, 255]), 3, 1, THREE.RedFormat);
-  t.minFilter = THREE.NearestFilter;
-  t.magFilter = THREE.NearestFilter;
-  t.needsUpdate = true;
-  return t;
-})();
-const BAYER = `
-float bayer4(vec2 p) {
-  vec2 q = mod(floor(p), 4.0);
-  int i = int(q.x) + int(q.y) * 4;
-  float m[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
-  return (m[i] + 0.5) / 16.0;
-}
-`;
-const LIGHT_STEPS = 5;
-const SPOT_STEPS = 3;
-const DITHERED_LIGHTS =
-  BAYER +
-  THREE.ShaderChunk.lights_pars_begin
-    .replace(
-      "light.color *= getDistanceAttenuation( lightDistance, pointLight.distance, pointLight.decay );",
-      `float lightBand = getDistanceAttenuation( lightDistance, pointLight.distance, pointLight.decay ) * ${LIGHT_STEPS}.0;
-    float lightEdge = step( 0.32 + 0.36 * bayer4( gl_FragCoord.xy ), fract( lightBand ) );
-    light.color *= ( floor( lightBand ) + lightEdge ) / ${LIGHT_STEPS}.0;`,
-    )
-    .replace(
-      "light.color = spotLight.color * spotAttenuation;",
-      `float spotBand = spotAttenuation * ${SPOT_STEPS}.0;
-      light.color = spotLight.color * ( floor( spotBand ) + step( 0.32 + 0.36 * bayer4( gl_FragCoord.xy ), fract( spotBand ) ) ) / ${SPOT_STEPS}.0;`,
-    );
-const ditherLights = (shader: THREE.WebGLProgramParametersWithUniforms) => {
-  shader.fragmentShader = shader.fragmentShader.replace("#include <lights_pars_begin>", DITHERED_LIGHTS);
-};
-const lambert = (c: string, extra: THREE.MeshToonMaterialParameters = {}) => {
-  const m = new THREE.MeshToonMaterial({ color: color(c), gradientMap: TONES, ...extra });
-  m.onBeforeCompile = ditherLights;
-  return m;
-};
-const basic = (c: string, extra: THREE.MeshBasicMaterialParameters = {}) => new THREE.MeshBasicMaterial({ color: color(c), ...extra });
 const neighbors8 = [-1, 0, 1].flatMap((dx) => [-1, 0, 1].map((dy) => [dx, dy] as const)).filter(([dx, dy]) => dx || dy);
 
 function radialTexture(inner: string, outer: string) {
@@ -120,83 +95,6 @@ function radialTexture(inner: string, outer: string) {
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
-
-const SUN_DIR = new THREE.Vector3(0.6, 0.75, -0.28).normalize();
-const BEAM_HEIGHT = 9;
-const BEAM_RIBBONS = 4;
-const SHAFT_SHADER = {
-  uniforms: { tint: { value: new THREE.Color() }, power: { value: 0.5 }, time: { value: 0 }, seed: { value: 0 } },
-  vertexShader: `
-    varying vec2 vUv;
-    varying float vFacing;
-    void main() {
-      vUv = uv;
-      vec4 mv = modelViewMatrix * vec4(position, 1.0);
-      vFacing = abs(dot(normalize(normalMatrix * normal), vec3(0.0, 0.0, 1.0)));
-      gl_Position = projectionMatrix * mv;
-    }`,
-  fragmentShader: `
-    ${BAYER}
-    uniform vec3 tint;
-    uniform float power;
-    uniform float time;
-    uniform float seed;
-    varying vec2 vUv;
-    varying float vFacing;
-    void main() {
-      float across = sin(vUv.x * 3.14159);
-      float along = smoothstep(0.0, 0.14, vUv.y) * (1.0 - smoothstep(0.55, 1.0, vUv.y));
-      float streak = 0.5 + 0.5 * sin(vUv.x * 21.0 + seed + time * 0.35) * sin(vUv.x * 8.0 - time * 0.21 + seed * 1.7);
-      float a = across * across * along * (0.35 + 0.65 * streak) * power * mix(0.3, 1.0, vFacing);
-      a = floor(a * 6.0 + bayer4(gl_FragCoord.xy)) / 6.0;
-      gl_FragColor = vec4(tint, a);
-    }`,
-};
-
-const POST = {
-  uniforms: {
-    tColor: { value: null as THREE.Texture | null },
-    tDepth: { value: null as THREE.Texture | null },
-    tFog: { value: null as THREE.Texture | null },
-    invPV: { value: new THREE.Matrix4() },
-    texel: { value: new THREE.Vector2(1, 1) },
-    ink: { value: new THREE.Color() },
-    veil: { value: new THREE.Color() },
-  },
-  vertexShader: `
-    varying vec2 vUv;
-    void main() {
-      vUv = uv;
-      gl_Position = vec4(position.xy, 0.0, 1.0);
-    }`,
-  fragmentShader: `
-    uniform sampler2D tColor;
-    uniform sampler2D tDepth;
-    uniform sampler2D tFog;
-    uniform mat4 invPV;
-    uniform vec2 texel;
-    uniform vec3 ink;
-    uniform vec3 veil;
-    varying vec2 vUv;
-    void main() {
-      vec4 c = texture2D(tColor, vUv);
-      float d = texture2D(tDepth, vUv).x;
-      float edge = 0.0;
-      edge = max(edge, texture2D(tDepth, vUv + vec2(texel.x, 0.0)).x - d);
-      edge = max(edge, texture2D(tDepth, vUv - vec2(texel.x, 0.0)).x - d);
-      edge = max(edge, texture2D(tDepth, vUv + vec2(0.0, texel.y)).x - d);
-      edge = max(edge, texture2D(tDepth, vUv - vec2(0.0, texel.y)).x - d);
-      float line = step(0.0016, edge);
-      vec3 col = mix(c.rgb, ink * c.rgb * 0.5 + ink * 0.5, line * 0.85);
-      vec4 world = invPV * vec4(vUv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
-      float lit = d >= 1.0 ? 1.0 : texture2D(tFog, (world.xz + 0.5) / vec2(${W}.0, ${H}.0)).r;
-      col = mix(veil * 0.4 + col * 0.07, col, smoothstep(0.05, 0.95, lit));
-      vec3 over = max(col - 0.72, 0.0);
-      col = min(col, 0.72) + over / (1.0 + over * 2.2);
-      gl_FragColor = vec4(col, 1.0);
-      #include <colorspace_fragment>
-    }`,
-};
 
 const STIRS = 6;
 const MIST = {
@@ -214,19 +112,7 @@ const MIST = {
     uniform float density;
     uniform vec4 stirs[${STIRS}];
     varying vec2 vWorld;
-    float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-    float noise(vec2 p) {
-      vec2 i = floor(p);
-      vec2 f = fract(p);
-      vec2 u = f * f * (3.0 - 2.0 * f);
-      return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
-    }
-    float fbm(vec2 p) {
-      float v = 0.0;
-      float a = 0.5;
-      for (int i = 0; i < 4; i++) { v += a * noise(p); p = p * 2.03 + 17.1; a *= 0.5; }
-      return v;
-    }
+    ${NOISE}
     void main() {
       vec2 p = vWorld;
       float pocket = 0.0;
@@ -251,23 +137,6 @@ const MIST = {
       gl_FragColor = vec4(tint, a);
       #include <colorspace_fragment>
     }`,
-};
-
-const GRASS_SWAY = (shader: THREE.WebGLProgramParametersWithUniforms, time: { value: number }) => {
-  shader.uniforms.time = time;
-  shader.vertexShader = shader.vertexShader
-    .replace("#include <common>", "#include <common>\nuniform float time;")
-    .replace(
-      "#include <begin_vertex>",
-      [
-        "#include <begin_vertex>",
-        "vec4 swayAt = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);",
-        "float along = dot(swayAt.xz, vec2(0.8, 0.6));",
-        "float gust = smoothstep(0.55, 1.0, sin(along * 0.22 - time * 0.5) * 0.5 + 0.5);",
-        "float bend = (0.3 + gust) * (0.5 + 0.5 * sin(along * 0.9 - time * 1.1)) * position.y * 0.16;",
-        "transformed.xz += vec2(0.8, 0.6) * bend;",
-      ].join("\n"),
-    );
 };
 
 type Walker = {
@@ -300,24 +169,7 @@ type Drip = { drop: THREE.Mesh; ring: THREE.Mesh; x: number; z: number; y: numbe
 type Spark = { points: THREE.Points; vel: Float32Array; life: number; max: number };
 
 export class CungeonScene {
-  private renderer: THREE.WebGLRenderer;
-  private target: THREE.WebGLRenderTarget;
-  private post = new THREE.Scene();
-  private postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-  private postMat: THREE.ShaderMaterial;
-  private lowW = 1;
-  private lowH = 1;
-  private renderW = 1;
-  private renderH = 1;
-  private scale = 1;
-  private dpr = 1;
-  private shiftX = 0;
-  private shiftY = 0;
-  private drawnGrid = new THREE.Vector2();
-  private camOff = new THREE.Vector3(Math.sin(YAW) * Math.cos(PITCH), Math.sin(PITCH), Math.cos(YAW) * Math.cos(PITCH)).multiplyScalar(
-    DIST,
-  );
-  private snapQ = new THREE.Quaternion();
+  private view: PixelView;
   private fogData = new Uint8Array(W * H * 2);
   private fogTex = new THREE.DataTexture(this.fogData, W, H, THREE.RGFormat);
   private tileRoom = new Int8Array(W * H);
@@ -327,7 +179,6 @@ export class CungeonScene {
   private spores: { points: THREE.Points; seeds: Float32Array; origin: Float32Array }[] = [];
   private leaves: { mesh: THREE.Mesh; from: THREE.Vector3; t: number; wait: number; spin: number }[] = [];
   private scene = new THREE.Scene();
-  private camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 200);
   private clock = new THREE.Clock();
   private frame = 0;
   private width = 1;
@@ -342,8 +193,7 @@ export class CungeonScene {
   private revealTarget = new Float32Array(16);
   private roomObjects: THREE.Object3D[][] = [];
   private vines: { obj: THREE.Object3D; phase: number }[] = [];
-  private dust: { points: THREE.Points; base: Float32Array; phase: number }[] = [];
-  private shafts: THREE.ShaderMaterial[] = [];
+  private shafts: GodRay[] = [];
   private flames: THREE.Object3D[] = [];
   private fireLight: THREE.PointLight | null = null;
   private embers: { points: THREE.Points; seeds: Float32Array } | null = null;
@@ -379,34 +229,10 @@ export class CungeonScene {
     private style: CaveStyle,
     private opts: { reduced: boolean; onTap: (x: number, y: number) => Spot | null; onReady?: () => void },
   ) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" });
-    this.renderer.setPixelRatio(1);
-    this.renderer.toneMapping = THREE.NoToneMapping;
-    this.camera.position.copy(this.camOff);
-    this.camera.lookAt(0, 0, 0);
-    this.snapQ.copy(this.camera.quaternion).invert();
-    canvas.style.imageRendering = "pixelated";
-    this.target = new THREE.WebGLRenderTarget(1, 1, {
-      minFilter: THREE.NearestFilter,
-      magFilter: THREE.NearestFilter,
-      type: THREE.HalfFloatType,
-      depthTexture: new THREE.DepthTexture(1, 1),
-    });
-    this.postMat = new THREE.ShaderMaterial({
-      uniforms: THREE.UniformsUtils.clone(POST.uniforms),
-      vertexShader: POST.vertexShader,
-      fragmentShader: POST.fragmentShader,
-      depthTest: false,
-      depthWrite: false,
-    });
-    this.postMat.uniforms.tColor.value = this.target.texture;
-    this.postMat.uniforms.tDepth.value = this.target.depthTexture;
-    this.postMat.uniforms.ink.value = color(style.ink);
-    this.postMat.uniforms.veil.value = color(style.veil);
     this.fogTex.minFilter = THREE.LinearFilter;
     this.fogTex.magFilter = THREE.LinearFilter;
-    this.postMat.uniforms.tFog.value = this.fogTex;
-    this.post.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.postMat));
+    this.view = new PixelView(canvas, { ink: style.ink, fog: { map: this.fogTex, width: W, height: H, veil: style.veil } });
+    this.view.look3d(CAMERA_OFFSET);
     this.scene.background = color(style.void);
     this.scene.add(this.world);
 
@@ -414,11 +240,8 @@ export class CungeonScene {
     const sun = new THREE.DirectionalLight(color(style.skyLight), style.sunPower);
     sun.position.copy(SUN_DIR).multiplyScalar(12);
     this.scene.add(sun);
-    for (let i = 0; i < SHAFT_LIGHTS; i++) {
-      const spot = new THREE.SpotLight(color(style.skyLight), 0, 0, 0.17, 0.5, 0);
-      this.sunSpots.push(spot);
-      this.scene.add(spot, spot.target);
-    }
+    this.sunSpots = sunSpots(SHAFT_LIGHTS, style.skyLight);
+    for (const spot of this.sunSpots) this.scene.add(spot, spot.target);
     for (let i = 0; i < TORCHES; i++) {
       const light = new THREE.PointLight(color(style.torch), 0, 6, 1);
       this.torches.push(light);
@@ -442,19 +265,7 @@ export class CungeonScene {
   resize(width: number, height: number) {
     this.width = Math.max(1, width);
     this.height = Math.max(1, height);
-    const dpr = window.devicePixelRatio || 1;
-    const scale = Math.max(1, Math.round((Math.min(this.width, this.height * 0.75) * dpr) / ART_PIXELS_ACROSS));
-    this.dpr = dpr;
-    this.scale = scale;
-    this.lowW = Math.max(1, Math.ceil((this.width * dpr) / scale));
-    this.lowH = Math.max(1, Math.ceil((this.height * dpr) / scale));
-    this.renderW = this.lowW + MARGIN * 2;
-    this.renderH = this.lowH + MARGIN * 2;
-    this.renderer.setSize(this.renderW, this.renderH, false);
-    this.canvas.style.width = `${(this.renderW * scale) / dpr}px`;
-    this.canvas.style.height = `${(this.renderH * scale) / dpr}px`;
-    this.target.setSize(this.renderW, this.renderH);
-    this.postMat.uniforms.texel.value.set(1 / this.renderW, 1 / this.renderH);
+    this.view.resize(this.width, this.height);
     this.frameCamera();
   }
 
@@ -464,16 +275,10 @@ export class CungeonScene {
 
   private frameCamera() {
     this.stir();
-    const aspect = this.lowW / this.lowH;
+    const { aspect } = this.view;
     const across = TILES_ACROSS / this.zoom;
     const halfW = aspect < 1 ? across / 2 : (across / 2) * Math.min(aspect, 1.8);
-    const halfH = halfW / aspect;
-    const edge = (MARGIN * 2 * halfW) / this.lowW;
-    this.camera.left = -halfW - edge;
-    this.camera.right = halfW + edge;
-    this.camera.top = halfH + edge;
-    this.camera.bottom = -halfH - edge;
-    this.camera.updateProjectionMatrix();
+    this.view.spanAcross(halfW);
   }
 
   setFloor(f: Floor) {
@@ -484,7 +289,6 @@ export class CungeonScene {
     this.materials = [];
     this.roomObjects = Array.from({ length: 16 }, () => []);
     this.vines = [];
-    this.dust = [];
     this.shafts = [];
     this.shaftSpots = [];
     this.flames = [];
@@ -527,18 +331,14 @@ export class CungeonScene {
       if (!document.hidden) this.loop();
       this.opts.onReady?.();
     };
-    this.renderer.setRenderTarget(this.target);
-    const world = this.renderer.compileAsync(this.scene, this.camera);
-    this.renderer.setRenderTarget(null);
-    const post = this.renderer.compileAsync(this.post, this.postCam);
-    Promise.all([world, post]).then(start, start);
+    this.view.compile(this.scene).then(start, start);
   }
 
   private buildGround(f: Floor, rng: Rng) {
     const tiles: number[] = [];
     for (let i = 0; i < W * H; i++) if (f.tiles[i] === 1 && !(i % W === f.stairs.x && Math.floor(i / W) === f.stairs.y)) tiles.push(i);
     const geo = new THREE.BoxGeometry(0.96, 0.4, 0.96);
-    const mat = this.track(lambert(THINGS.white));
+    const mat = this.track(toon(THINGS.white));
     const mesh = new THREE.InstancedMesh(geo, mat, tiles.length);
     const m = new THREE.Matrix4();
     const base = color(this.style.floor);
@@ -557,7 +357,7 @@ export class CungeonScene {
     mesh.instanceMatrix.needsUpdate = true;
     this.world.add(mesh);
 
-    const puddleMat = this.track(basic(this.style.puddle, { transparent: true, opacity: 0.6, depthWrite: false }));
+    const puddleMat = this.track(unlit(this.style.puddle, { transparent: true, opacity: 0.6, depthWrite: false }));
     for (const t of tiles) {
       if (rng() > 0.035) continue;
       const x = t % W;
@@ -581,7 +381,7 @@ export class CungeonScene {
         if (ring) spots.push({ x, y, ring });
       }
     const geo = new THREE.IcosahedronGeometry(0.62, 0);
-    const mat = this.track(lambert(THINGS.white));
+    const mat = this.track(toon(THINGS.white));
     const count = spots.length * 2;
     const mesh = new THREE.InstancedMesh(geo, mat, count);
     const base = color(this.style.rock);
@@ -614,9 +414,9 @@ export class CungeonScene {
     mesh.instanceMatrix.needsUpdate = true;
     this.world.add(mesh);
 
-    const leafMat = this.track(lambert(this.style.leaf, { side: THREE.DoubleSide }));
-    const leafAlt = this.track(lambert(this.style.leafAlt, { side: THREE.DoubleSide }));
-    const strandMat = this.track(lambert(this.style.vine));
+    const leafMat = this.track(toon(this.style.leaf, { side: THREE.DoubleSide }));
+    const leafAlt = this.track(toon(this.style.leafAlt, { side: THREE.DoubleSide }));
+    const strandMat = this.track(toon(this.style.vine));
     for (const spot of spots) {
       if (spot.ring > 2 || rng() > this.style.vines * (spot.ring === 1 ? 1 : 0.35)) continue;
       const toward = (
@@ -659,7 +459,7 @@ export class CungeonScene {
 
     const crystalGeo = new THREE.OctahedronGeometry(0.12, 0);
     crystalGeo.scale(1, 2.6, 1);
-    const crystalMats = [this.track(basic(this.style.crystal)), this.track(basic(this.style.crystalAlt))];
+    const crystalMats = [this.track(unlit(this.style.crystal)), this.track(unlit(this.style.crystalAlt))];
     for (const spot of spots) {
       if (spot.ring !== 1) continue;
       const room = f.rooms[this.nearestRoom(f, spot.x, spot.y)];
@@ -707,15 +507,15 @@ export class CungeonScene {
         return g;
       }),
     );
-    const grassMat = this.track(lambert(this.style.leaf));
+    const grassMat = this.track(toon(this.style.leaf));
     grassMat.onBeforeCompile = (shader) => {
       ditherLights(shader);
-      GRASS_SWAY(shader, this.swayTime);
+      sway(shader, this.swayTime);
     };
-    const fernMat = this.track(lambert(this.style.leafAlt, { side: THREE.DoubleSide }));
+    const fernMat = this.track(toon(this.style.leafAlt, { side: THREE.DoubleSide }));
     fernMat.onBeforeCompile = (shader) => {
       ditherLights(shader);
-      GRASS_SWAY(shader, this.swayTime);
+      sway(shader, this.swayTime);
     };
     const frond = new THREE.PlaneGeometry(0.12, 0.42);
     frond.translate(0, 0.21, 0);
@@ -777,7 +577,7 @@ export class CungeonScene {
     fernMesh.count = ferns.length;
     const flowerMesh = new THREE.InstancedMesh(
       new THREE.BoxGeometry(0.07, 0.07, 0.07),
-      this.track(basic(THINGS.white)),
+      this.track(unlit(THINGS.white)),
       Math.max(1, flowers.length),
     );
     flowers.forEach((fl, i) => {
@@ -956,8 +756,8 @@ export class CungeonScene {
   private buildDecor(f: Floor, rng: Rng) {
     const capGeo = new THREE.SphereGeometry(0.13, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2);
     const stemGeo = new THREE.CylinderGeometry(0.035, 0.045, 0.14, 5);
-    const capMats = [this.track(basic(this.style.glow)), this.track(basic(this.style.glowAlt))];
-    const stemMat = this.track(lambert(THINGS.stem));
+    const capMats = [this.track(unlit(this.style.glow)), this.track(unlit(this.style.glowAlt))];
+    const stemMat = this.track(toon(THINGS.stem));
     const blocked = new Set([...f.enemies, ...f.chests, f.fire, f.merchant, f.stairs].map((s) => idx(s.x, s.y)));
     for (let y = 0; y < H; y++)
       for (let x = 0; x < W; x++) {
@@ -987,7 +787,7 @@ export class CungeonScene {
 
   private buildCamp(f: Floor) {
     const camp = new THREE.Group();
-    const stoneMat = this.track(lambert(THINGS.stone));
+    const stoneMat = this.track(toon(THINGS.stone));
     for (let i = 0; i < 9; i++) {
       const a = (i / 9) * Math.PI * 2;
       const stone = new THREE.Mesh(new THREE.DodecahedronGeometry(0.1, 0), stoneMat);
@@ -995,7 +795,7 @@ export class CungeonScene {
       stone.scale.set(1, 0.7, 1);
       camp.add(stone);
     }
-    const logMat = this.track(lambert(THINGS.log));
+    const logMat = this.track(toon(THINGS.log));
     for (let i = 0; i < 3; i++) {
       const log = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.55, 6), logMat);
       log.rotation.set(Math.PI / 2 - 0.25, (i / 3) * Math.PI, 0);
@@ -1003,10 +803,10 @@ export class CungeonScene {
       camp.add(log);
     }
     const flameMat = this.track(
-      basic(THINGS.fire, { transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }),
+      unlit(THINGS.fire, { transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }),
     );
     const coreMat = this.track(
-      basic(THINGS.fireCore, { transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }),
+      unlit(THINGS.fireCore, { transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }),
     );
     for (let i = 0; i < 4; i++) {
       const flame = new THREE.Mesh(new THREE.ConeGeometry(i === 0 ? 0.13 : 0.09, i === 0 ? 0.55 : 0.4, 7), i === 0 ? coreMat : flameMat);
@@ -1047,31 +847,31 @@ export class CungeonScene {
 
   private buildMerchant(f: Floor) {
     const g = new THREE.Group();
-    const cloak = this.track(lambert(THINGS.cloak));
-    const rugMat = this.track(lambert(THINGS.rug));
-    const trim = this.track(lambert(THINGS.rugTrim));
+    const cloak = this.track(toon(THINGS.cloak));
+    const rugMat = this.track(toon(THINGS.rug));
+    const trim = this.track(toon(THINGS.rugTrim));
     const rug = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.03, 0.7), rugMat);
     rug.position.y = 0.015;
     const edge = new THREE.Mesh(new THREE.BoxGeometry(0.94, 0.02, 0.74), trim);
     edge.position.y = 0.005;
     const robe = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.6, 8), cloak);
     robe.position.set(-0.12, 0.33, -0.1);
-    const head = new THREE.Mesh(new THREE.IcosahedronGeometry(0.12, 1), this.track(lambert(THINGS.skin)));
+    const head = new THREE.Mesh(new THREE.IcosahedronGeometry(0.12, 1), this.track(toon(THINGS.skin)));
     head.position.set(-0.12, 0.68, -0.08);
     const hat = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.34, 8), cloak);
     hat.position.set(-0.12, 0.88, -0.1);
     const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.02, 12), trim);
     brim.position.set(-0.12, 0.74, -0.1);
-    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.34, 0.2), this.track(lambert(THINGS.log)));
+    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.34, 0.2), this.track(toon(THINGS.log)));
     pack.position.set(-0.12, 0.36, -0.32);
     const wares = [THINGS.slime, THINGS.eye, THINGS.trim].map((c, i) => {
-      const bottle = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.16, 6), this.track(basic(c)));
+      const bottle = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.16, 6), this.track(unlit(c)));
       bottle.position.set(0.12 + i * 0.12, 0.11, 0.16);
       return bottle;
     });
-    const lamp = new THREE.Mesh(new THREE.OctahedronGeometry(0.07, 0), this.track(basic(THINGS.fireCore)));
+    const lamp = new THREE.Mesh(new THREE.OctahedronGeometry(0.07, 0), this.track(unlit(THINGS.fireCore)));
     lamp.position.set(0.18, 0.62, -0.12);
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.62, 4), this.track(lambert(THINGS.log)));
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.62, 4), this.track(toon(THINGS.log)));
     pole.position.set(0.18, 0.31, -0.12);
     g.add(edge, rug, robe, head, hat, brim, pack, pole, lamp, ...wares);
     g.position.set(f.merchant.x, 0, f.merchant.y);
@@ -1082,8 +882,8 @@ export class CungeonScene {
 
   private buildStairs(f: Floor) {
     const g = new THREE.Group();
-    const dark = this.track(lambert(THINGS.stairs));
-    const stepMat = this.track(lambert(this.style.floorAlt));
+    const dark = this.track(toon(THINGS.stairs));
+    const stepMat = this.track(toon(this.style.floorAlt));
     const pit = new THREE.Mesh(new THREE.BoxGeometry(1, 0.1, 1), dark);
     pit.position.y = -0.9;
     g.add(pit);
@@ -1114,84 +914,22 @@ export class CungeonScene {
   }
 
   private buildShafts(f: Floor, rng: Rng) {
-    const length = BEAM_HEIGHT / SUN_DIR.y;
-    const up = new THREE.Vector3(0, 1, 0);
     for (const id of f.shafts) {
       const room = f.rooms[id];
-      const g = new THREE.Group();
-      const width = 2.2 + rng() * 0.8;
-      for (let k = 0; k < BEAM_RIBBONS; k++) {
-        const mat = this.track(
-          new THREE.ShaderMaterial({
-            uniforms: THREE.UniformsUtils.clone(SHAFT_SHADER.uniforms),
-            vertexShader: SHAFT_SHADER.vertexShader,
-            fragmentShader: SHAFT_SHADER.fragmentShader,
-            transparent: true,
-            depthWrite: false,
-            blending: THREE.AdditiveBlending,
-            side: THREE.DoubleSide,
-          }),
-        );
-        mat.uniforms.tint.value = color(this.style.shaft);
-        mat.uniforms.power.value = this.style.shaftPower * 0.9;
-        mat.uniforms.seed.value = rng() * 20;
-        this.shafts.push(mat);
-        const ribbon = new THREE.Mesh(new THREE.PlaneGeometry(width * (0.55 + 0.45 * rng()), length), mat);
-        ribbon.quaternion.setFromUnitVectors(up, SUN_DIR);
-        ribbon.rotateY((k / BEAM_RIBBONS) * Math.PI + rng() * 0.3);
-        ribbon.position.copy(SUN_DIR).multiplyScalar(length / 2);
-        g.add(ribbon);
-      }
-      const n = 46;
-      const base = new Float32Array(n * 3);
-      for (let i = 0; i < n; i++) {
-        const a = rng() * Math.PI * 2;
-        const r = Math.sqrt(rng()) * 1.2;
-        const h = 0.2 + rng() * 3.2;
-        base[i * 3] = Math.cos(a) * r + (SUN_DIR.x / SUN_DIR.y) * h;
-        base[i * 3 + 1] = h;
-        base[i * 3 + 2] = Math.sin(a) * r + (SUN_DIR.z / SUN_DIR.y) * h;
-      }
-      const dustGeo = new THREE.BufferGeometry();
-      dustGeo.setAttribute("position", new THREE.BufferAttribute(base.slice(), 3));
-      const motes = new THREE.Points(
-        dustGeo,
-        this.track(
-          new THREE.PointsMaterial({
-            color: color(this.style.dust),
-            size: 1,
-            sizeAttenuation: false,
-            transparent: true,
-            opacity: 0.9,
-            depthWrite: false,
-            blending: THREE.AdditiveBlending,
-          }),
-        ),
-      );
-      g.add(motes);
-      this.dust.push({ points: motes, base, phase: rng() * 10 });
+      const ray = godRay(this.style, rng);
+      for (const r of ray.rays) this.track(r);
+      this.track(ray.dust.points.material as THREE.Material);
+      this.shafts.push(ray);
+      const g = ray.group;
       g.position.set(room.x + (rng() - 0.5) * 1.5, 0, room.y + (rng() - 0.5) * 1.5);
       this.addToRoom(id, g);
       this.shaftSpots.push(g.position.clone());
     }
   }
 
-  private aimSunSpots(around: THREE.Vector3) {
-    const away = (p: THREE.Vector3) => Math.abs(p.x - around.x) + Math.abs(p.z - around.z);
-    const nearest = [...this.shaftSpots].sort((a, b) => away(a) - away(b));
-    const reach = (BEAM_HEIGHT / SUN_DIR.y) * 1.4;
-    this.sunSpots.forEach((light, i) => {
-      const at = nearest[i];
-      light.intensity = at ? this.style.sunPower * 2.4 : 0;
-      if (!at) return;
-      light.target.position.copy(at);
-      light.position.copy(SUN_DIR).multiplyScalar(reach).add(at);
-    });
-  }
-
   private buildDrips() {
-    const dropMat = this.track(basic(this.style.drip, { transparent: true, opacity: 0.85 }));
-    const ringMat = this.track(basic(this.style.drip, { transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide }));
+    const dropMat = this.track(unlit(this.style.drip, { transparent: true, opacity: 0.85 }));
+    const ringMat = this.track(unlit(this.style.drip, { transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide }));
     const dropGeo = new THREE.BoxGeometry(0.06, 0.06, 0.06);
     dropGeo.scale(1, 3, 1);
     const ringGeo = new THREE.RingGeometry(0.1, 0.17, 12);
@@ -1323,18 +1061,18 @@ export class CungeonScene {
   private makeWalker(p: ScenePlayer): Walker {
     const g = new THREE.Group();
     const body = new THREE.Group();
-    const cloth = this.track(lambert(p.color));
-    const dark = this.track(lambert(THINGS.log));
+    const cloth = this.track(toon(p.color));
+    const dark = this.track(toon(THINGS.log));
     const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.21, 0.42, 7), cloth);
     torso.position.y = 0.3;
-    const head = new THREE.Mesh(new THREE.IcosahedronGeometry(0.13, 1), this.track(lambert(THINGS.skin)));
+    const head = new THREE.Mesh(new THREE.IcosahedronGeometry(0.13, 1), this.track(toon(THINGS.skin)));
     head.position.set(0, 0.64, 0.02);
     const hood = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.3, 7), cloth);
     hood.position.set(0, 0.76, -0.03);
     hood.rotation.x = -0.25;
     const pack = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.24, 0.12), dark);
     pack.position.set(0, 0.36, -0.16);
-    const roll = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.26, 6), this.track(lambert(THINGS.stem)));
+    const roll = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.26, 6), this.track(toon(THINGS.stem)));
     roll.rotation.z = Math.PI / 2;
     roll.position.set(0, 0.5, -0.16);
     const feet = [-1, 1].map((sd) => {
@@ -1347,14 +1085,14 @@ export class CungeonScene {
     stick.rotation.z = -0.25;
     const flame = new THREE.Mesh(
       new THREE.OctahedronGeometry(0.06, 0),
-      this.track(basic(THINGS.fireCore, { transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending })),
+      this.track(unlit(THINGS.fireCore, { transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending })),
     );
     flame.position.set(0.26, 0.62, 0.08);
     body.add(pack, roll, ...feet);
     body.add(torso, head, hood, stick, flame);
     const shadow = new THREE.Mesh(
       new THREE.CircleGeometry(0.3, 18),
-      this.track(basic(THINGS.shadow, { transparent: true, opacity: 0.45, depthWrite: false })),
+      this.track(unlit(THINGS.shadow, { transparent: true, opacity: 0.45, depthWrite: false })),
     );
     shadow.rotation.x = -Math.PI / 2;
     shadow.position.y = 0.01;
@@ -1362,7 +1100,7 @@ export class CungeonScene {
     if (p.me) {
       const ring = new THREE.Mesh(
         new THREE.RingGeometry(0.34, 0.4, 28),
-        this.track(basic(p.color, { transparent: true, opacity: 0.7, depthWrite: false, blending: THREE.AdditiveBlending })),
+        this.track(unlit(p.color, { transparent: true, opacity: 0.7, depthWrite: false, blending: THREE.AdditiveBlending })),
       );
       ring.rotation.x = -Math.PI / 2;
       ring.position.y = 0.015;
@@ -1389,8 +1127,8 @@ export class CungeonScene {
   private makeMonster(kind: EnemyKind, x: number, y: number, elite: boolean): Monster {
     const g = new THREE.Group();
     const parts: THREE.Object3D[] = [];
-    const eyeMat = this.track(basic(THINGS.eye));
-    const darkEye = this.track(basic(THINGS.eyeDark));
+    const eyeMat = this.track(unlit(THINGS.eye));
+    const darkEye = this.track(unlit(THINGS.eyeDark));
     const eyes = (mat: THREE.Material, y0: number, z: number, spread: number, r = 0.035) => {
       for (const s of [-1, 1]) {
         const e = new THREE.Mesh(new THREE.SphereGeometry(r, 6, 5), mat);
@@ -1404,7 +1142,7 @@ export class CungeonScene {
         this.track(new THREE.MeshPhongMaterial({ color: color(THINGS.slime), shininess: 90, transparent: true, opacity: 0.82 })),
       );
       blob.position.y = 0.24;
-      const core = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), this.track(basic(THINGS.slimeCore)));
+      const core = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), this.track(unlit(THINGS.slimeCore)));
       core.position.y = 0.2;
       g.add(core, blob);
       parts.push(blob);
@@ -1412,7 +1150,7 @@ export class CungeonScene {
     }
     if (kind === "bat") {
       const body = new THREE.Group();
-      const torso = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), this.track(lambert(THINGS.bat)));
+      const torso = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), this.track(toon(THINGS.bat)));
       body.add(torso);
       const wingShape = new THREE.Shape();
       wingShape.moveTo(0, 0);
@@ -1421,7 +1159,7 @@ export class CungeonScene {
       wingShape.lineTo(0.22, -0.02);
       wingShape.lineTo(0.12, -0.1);
       wingShape.lineTo(0, 0);
-      const wingMat = this.track(lambert(THINGS.batWing, { side: THREE.DoubleSide }));
+      const wingMat = this.track(toon(THINGS.batWing, { side: THREE.DoubleSide }));
       for (const s of [-1, 1]) {
         const wing = new THREE.Mesh(new THREE.ShapeGeometry(wingShape), wingMat);
         wing.scale.x = s;
@@ -1439,7 +1177,7 @@ export class CungeonScene {
       body.add(e1, e2);
     }
     if (kind === "skeleton") {
-      const bone = this.track(lambert(THINGS.bone));
+      const bone = this.track(toon(THINGS.bone));
       const ribs = new THREE.Mesh(new THREE.CapsuleGeometry(0.13, 0.24, 4, 8), bone);
       ribs.position.y = 0.42;
       const skull = new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 10), bone);
@@ -1457,7 +1195,7 @@ export class CungeonScene {
       eyes(eyeMat, 0.82, 0.12, 0.055, 0.03);
     }
     if (kind === "spider") {
-      const dark = this.track(lambert(THINGS.spider));
+      const dark = this.track(toon(THINGS.spider));
       const body = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 10), dark);
       body.position.set(0, 0.24, 0.08);
       const abdomen = new THREE.Mesh(new THREE.SphereGeometry(0.23, 12, 10), dark);
@@ -1477,8 +1215,8 @@ export class CungeonScene {
       eyes(eyeMat, 0.34, 0.2, 0.025, 0.02);
     }
     if (kind === "troll") {
-      const skin = this.track(lambert(THINGS.troll));
-      const darker = this.track(lambert(THINGS.trollDark));
+      const skin = this.track(toon(THINGS.troll));
+      const darker = this.track(toon(THINGS.trollDark));
       const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.34, 0.42, 4, 12), skin);
       body.position.y = 0.62;
       const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 14, 10), skin);
@@ -1488,7 +1226,7 @@ export class CungeonScene {
       const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.1, 0.42, 4, 8), skin);
       arm.position.set(-0.46, 0.66, 0);
       arm.rotation.z = 0.35;
-      const club = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.05, 0.85, 7), this.track(lambert(THINGS.club)));
+      const club = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.05, 0.85, 7), this.track(toon(THINGS.club)));
       club.position.set(0.5, 0.7, 0.12);
       club.rotation.set(0.4, 0, -0.5);
       g.add(body, belly, head, arm, club);
@@ -1496,8 +1234,8 @@ export class CungeonScene {
       eyes(eyeMat, 1.26, 0.25, 0.08, 0.035);
     }
     if (kind === "goblin") {
-      const skin = this.track(lambert(THINGS.goblin));
-      const dark = this.track(lambert(THINGS.goblinDark));
+      const skin = this.track(toon(THINGS.goblin));
+      const dark = this.track(toon(THINGS.goblinDark));
       const body = new THREE.Group();
       const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.13, 0.16, 4, 8), dark);
       torso.position.y = 0.3;
@@ -1513,7 +1251,7 @@ export class CungeonScene {
       }
       const arm = new THREE.Group();
       arm.position.set(0.16, 0.36, 0.04);
-      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.26, 0.06), this.track(lambert(THINGS.blade)));
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.26, 0.06), this.track(toon(THINGS.blade)));
       blade.position.set(0.02, 0.1, 0.06);
       arm.add(blade);
       body.add(torso, head, arm);
@@ -1527,7 +1265,7 @@ export class CungeonScene {
     }
     if (kind === "ghost" || kind === "wraith") {
       const wraith = kind === "wraith";
-      const sheet = this.track(lambert(wraith ? THINGS.wraith : THINGS.ghost, { transparent: true, opacity: wraith ? 0.9 : 0.72 }));
+      const sheet = this.track(toon(wraith ? THINGS.wraith : THINGS.ghost, { transparent: true, opacity: wraith ? 0.9 : 0.72 }));
       const body = new THREE.Group();
       const hood = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), sheet);
       hood.position.y = 0.72;
@@ -1541,7 +1279,7 @@ export class CungeonScene {
           claw.rotation.z = sd * 2.4;
           body.add(claw);
         }
-      const glow = this.track(basic(wraith ? THINGS.wraithEye : THINGS.eyeDark));
+      const glow = this.track(unlit(wraith ? THINGS.wraithEye : THINGS.eyeDark));
       for (const sd of [-1, 1]) {
         const e = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 5), glow);
         e.position.set(sd * 0.07, 0.74, 0.17);
@@ -1552,13 +1290,13 @@ export class CungeonScene {
       parts.push(body);
     }
     if (kind === "golem") {
-      const stone = this.track(lambert(THINGS.golem));
-      const dark = this.track(lambert(THINGS.golemDark));
+      const stone = this.track(toon(THINGS.golem));
+      const dark = this.track(toon(THINGS.golemDark));
       const body = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.5, 0.4), stone);
       body.position.y = 0.62;
       const head = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.24, 0.26), dark);
       head.position.set(0, 1.0, 0.04);
-      const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.09, 0), this.track(basic(THINGS.golemGlow)));
+      const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.09, 0), this.track(unlit(THINGS.golemGlow)));
       core.position.set(0, 0.66, 0.21);
       for (const sd of [-1, 1]) {
         const arm = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.5, 0.2), dark);
@@ -1569,7 +1307,7 @@ export class CungeonScene {
       }
       g.add(body, head, core);
       parts.push(core);
-      const glow = this.track(basic(THINGS.golemGlow));
+      const glow = this.track(unlit(THINGS.golemGlow));
       for (const sd of [-1, 1]) {
         const e = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.03, 0.02), glow);
         e.position.set(sd * 0.07, 1.02, 0.18);
@@ -1577,8 +1315,8 @@ export class CungeonScene {
       }
     }
     if (kind === "mimic") {
-      const wood = this.track(lambert(THINGS.chest));
-      const trim = this.track(lambert(THINGS.trim));
+      const wood = this.track(toon(THINGS.chest));
+      const trim = this.track(toon(THINGS.trim));
       const base = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.32, 0.42), wood);
       base.position.y = 0.16;
       const jaw = new THREE.Group();
@@ -1588,7 +1326,7 @@ export class CungeonScene {
       const band = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.04, 0.44), trim);
       band.position.set(0, 0.02, 0.21);
       jaw.add(lid, band);
-      const toothMat = this.track(lambert(THINGS.teeth));
+      const toothMat = this.track(toon(THINGS.teeth));
       for (let i = 0; i < 6; i++) {
         const t = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.09, 4), toothMat);
         t.position.set(-0.25 + i * 0.1, 0.36, 0.19);
@@ -1598,7 +1336,7 @@ export class CungeonScene {
         u.position.set(-0.25 + i * 0.1, -0.03, 0.4);
         jaw.add(u);
       }
-      const tongue = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.03, 0.3), this.track(lambert(THINGS.tongue)));
+      const tongue = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.03, 0.3), this.track(toon(THINGS.tongue)));
       tongue.position.set(0, 0.33, 0.24);
       tongue.rotation.x = 0.4;
       g.add(base, jaw, tongue);
@@ -1606,9 +1344,9 @@ export class CungeonScene {
       eyes(eyeMat, 0.5, 0.05, 0.12, 0.04);
     }
     if (kind === "wyrm") {
-      const scale = this.track(lambert(THINGS.wyrm));
-      const belly = this.track(lambert(THINGS.wyrmBelly));
-      const hornMat = this.track(lambert(THINGS.horn));
+      const scale = this.track(toon(THINGS.wyrm));
+      const belly = this.track(toon(THINGS.wyrmBelly));
+      const hornMat = this.track(toon(THINGS.horn));
       const coil = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.13, 8, 18), scale);
       coil.rotation.x = Math.PI / 2;
       coil.position.y = 0.18;
@@ -1635,13 +1373,13 @@ export class CungeonScene {
         const horn = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.26, 5), hornMat);
         horn.position.set(sd * 0.11, 0.16, -0.12);
         horn.rotation.x = -0.6;
-        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 5), this.track(basic(THINGS.fireCore)));
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 5), this.track(unlit(THINGS.fireCore)));
         eye.position.set(sd * 0.1, 0.05, 0.16);
         head.add(horn, eye);
       }
       at.add(head);
       for (const sd of [-1, 1]) {
-        const wing = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.5, 3), this.track(lambert(THINGS.wyrm, { side: THREE.DoubleSide })));
+        const wing = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.5, 3), this.track(toon(THINGS.wyrm, { side: THREE.DoubleSide })));
         wing.position.set(sd * 0.4, 0.5, 0.1);
         wing.rotation.set(0.3, 0, sd * 1.1);
         wing.scale.z = 0.15;
@@ -1651,7 +1389,7 @@ export class CungeonScene {
     if (elite) {
       const ring = new THREE.Mesh(
         new THREE.RingGeometry(0.34, 0.42, 24),
-        this.track(basic(THINGS.elite, { transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending })),
+        this.track(unlit(THINGS.elite, { transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending })),
       );
       ring.rotation.x = -Math.PI / 2;
       ring.position.y = 0.02;
@@ -1659,7 +1397,7 @@ export class CungeonScene {
     }
     const shadow = new THREE.Mesh(
       new THREE.CircleGeometry(kind === "troll" || kind === "golem" || kind === "wyrm" ? 0.42 : 0.28, 18),
-      this.track(basic(THINGS.shadow, { transparent: true, opacity: 0.45, depthWrite: false })),
+      this.track(unlit(THINGS.shadow, { transparent: true, opacity: 0.45, depthWrite: false })),
     );
     shadow.rotation.x = -Math.PI / 2;
     shadow.position.y = 0.01;
@@ -1675,8 +1413,8 @@ export class CungeonScene {
 
   private makeChest(x: number, y: number, opened: boolean, mimic: boolean) {
     const g = new THREE.Group();
-    const wood = this.track(lambert(THINGS.chest));
-    const trim = this.track(lambert(THINGS.trim, { emissive: color(THINGS.trim), emissiveIntensity: 0.25 }));
+    const wood = this.track(toon(THINGS.chest));
+    const trim = this.track(toon(THINGS.trim, { emissive: color(THINGS.trim), emissiveIntensity: 0.25 }));
     const base = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.34, 0.42), wood);
     base.position.y = 0.17;
     const band = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.05, 0.44), trim);
@@ -1690,13 +1428,13 @@ export class CungeonScene {
     const lock = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.1, 0.03), trim);
     lock.position.set(0, 0.06, 0.43);
     lidPivot.add(lid, lock);
-    const glow = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.32), this.track(basic(THINGS.goldGlow)));
+    const glow = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.32), this.track(unlit(THINGS.goldGlow)));
     glow.rotation.x = -Math.PI / 2;
     glow.position.y = 0.3;
     g.add(base, band, lidPivot, glow);
     const shadow = new THREE.Mesh(
       new THREE.CircleGeometry(0.4, 18),
-      this.track(basic(THINGS.shadow, { transparent: true, opacity: 0.4, depthWrite: false })),
+      this.track(unlit(THINGS.shadow, { transparent: true, opacity: 0.4, depthWrite: false })),
     );
     shadow.rotation.x = -Math.PI / 2;
     shadow.position.y = 0.01;
@@ -1711,7 +1449,7 @@ export class CungeonScene {
 
   private makePile(x: number, y: number) {
     const g = new THREE.Group();
-    const gold = this.track(lambert(THINGS.gold, { emissive: color(THINGS.goldGlow), emissiveIntensity: 0.45 }));
+    const gold = this.track(toon(THINGS.gold, { emissive: color(THINGS.goldGlow), emissiveIntensity: 0.45 }));
     const coin = new THREE.CylinderGeometry(0.07, 0.07, 0.025, 12);
     for (let i = 0; i < 9; i++) {
       const c = new THREE.Mesh(coin, gold);
@@ -1779,7 +1517,7 @@ export class CungeonScene {
   private tileAt(clientX: number, clientY: number) {
     const rect = this.canvas.getBoundingClientRect();
     const ndc = new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
-    this.ray.setFromCamera(ndc, this.camera);
+    this.ray.setFromCamera(ndc, this.view.camera);
     const things = [...this.monsters.values()]
       .map((m) => m.group)
       .concat([...this.chests.values()].map((c) => c.group))
@@ -1819,7 +1557,7 @@ export class CungeonScene {
       return;
     }
     if (!p.moved) return;
-    const perPx = (this.camera.right - this.camera.left) / this.canvas.clientWidth;
+    const perPx = (this.view.camera.right - this.view.camera.left) / this.canvas.clientWidth;
     const right = new THREE.Vector3(Math.cos(YAW), 0, -Math.sin(YAW));
     const forward = new THREE.Vector3(Math.sin(YAW), 0, Math.cos(YAW));
     this.pan.addScaledVector(right, -dx * perPx).addScaledVector(forward, (-dy * perPx) / Math.cos(PITCH - 0.35));
@@ -1878,24 +1616,20 @@ export class CungeonScene {
     const real = Math.min(0.5, this.clock.getDelta());
     this.followMe(real);
     const target = this.viewTarget();
-    const at = this.toView(target);
+    const at = this.view.onGrid(target);
     const idle = this.lively === 0 && this.resting;
     const every = !idle ? FRAME_MS : this.opts.reduced ? Infinity : IDLE_FRAME_MS;
-    if (now - this.drawnAt >= every || this.offGrid(at)) {
+    if (now - this.drawnAt >= every || this.view.offGrid(at)) {
       this.lively = Math.max(0, this.lively - 1);
       const since = Math.min(0.5, (now - this.drawnAt) / 1000);
       this.drawnAt = now;
       this.draws++;
       this.step(Math.min(0.05, since), this.clock.elapsedTime, since);
-      this.aimSunSpots(target);
-      this.snapCamera(at, target);
-      this.postMat.uniforms.invPV.value.multiplyMatrices(this.camera.matrixWorld, this.camera.projectionMatrixInverse);
-      this.renderer.setRenderTarget(this.target);
-      this.renderer.render(this.scene, this.camera);
-      this.renderer.setRenderTarget(null);
-      this.renderer.render(this.post, this.postCam);
+      aimSunSpots(this.sunSpots, this.shaftSpots, target, this.style.sunPower);
+      this.view.snap(at, target);
+      this.view.render(this.scene);
     } else if (idle) return;
-    this.slide(at);
+    this.view.slide(at);
     this.placeLabels();
   };
 
@@ -1915,38 +1649,6 @@ export class CungeonScene {
   private viewTarget() {
     const mine = this.me ? this.walkers.get(this.me) : null;
     return mine ? this.focus.clone() : this.focus.clone().add(this.pan);
-  }
-
-  private get unit() {
-    return (this.camera.right - this.camera.left) / this.renderW;
-  }
-
-  private toView(target: THREE.Vector3) {
-    const local = target.clone().applyQuaternion(this.snapQ);
-    return new THREE.Vector2(local.x / this.unit, local.y / this.unit);
-  }
-
-  private snapCamera(at: THREE.Vector2, target: THREE.Vector3) {
-    this.drawnGrid.set(Math.round(at.x), Math.round(at.y));
-    const depth = target.clone().applyQuaternion(this.snapQ).z;
-    const snapped = new THREE.Vector3(this.drawnGrid.x * this.unit, this.drawnGrid.y * this.unit, depth).applyQuaternion(
-      this.camera.quaternion,
-    );
-    this.camera.position.copy(snapped).add(this.camOff);
-    this.camera.updateMatrixWorld();
-  }
-
-  private offGrid(at: THREE.Vector2) {
-    return Math.max(Math.abs(at.x - this.drawnGrid.x), Math.abs(at.y - this.drawnGrid.y)) > MARGIN - 0.5;
-  }
-
-  private slide(at: THREE.Vector2) {
-    const px = Math.round((-MARGIN - (at.x - this.drawnGrid.x)) * this.scale);
-    const py = Math.round((-MARGIN + (at.y - this.drawnGrid.y)) * this.scale);
-    if (px / this.dpr === this.shiftX && py / this.dpr === this.shiftY) return;
-    this.shiftX = px / this.dpr;
-    this.shiftY = py / this.dpr;
-    this.canvas.style.transform = `translate3d(${this.shiftX}px, ${this.shiftY}px, 0)`;
   }
 
   private step(dt: number, t: number, real: number) {
@@ -2043,17 +1745,7 @@ export class CungeonScene {
       v.obj.rotation.z = Math.sin(t * 0.9 + v.phase) * 0.07 * motion;
       v.obj.rotation.x = Math.sin(t * 0.7 + v.phase * 1.3) * 0.05 * motion;
     }
-    for (const s of this.shafts) s.uniforms.time.value = t * motion;
-    for (const d of this.dust) {
-      const attr = d.points.geometry.getAttribute("position") as THREE.BufferAttribute;
-      const arr = attr.array as Float32Array;
-      for (let i = 0; i < arr.length; i += 3) {
-        arr[i] = d.base[i] + Math.sin(t * 0.3 + i + d.phase) * 0.12 * motion;
-        arr[i + 1] = d.base[i + 1] + Math.sin(t * 0.2 + i * 0.7 + d.phase) * 0.25 * motion;
-        arr[i + 2] = d.base[i + 2] + Math.cos(t * 0.25 + i * 1.3) * 0.12 * motion;
-      }
-      attr.needsUpdate = true;
-    }
+    for (const s of this.shafts) stepGodRay(s, t, motion);
     this.flames.forEach((f, i) => {
       f.scale.set(1, 0.85 + Math.sin(t * (11 + i * 3) + i) * 0.18 * motion + 0.1 * motion * Math.sin(t * 27 + i), 1);
     });
@@ -2187,9 +1879,9 @@ export class CungeonScene {
       }
       if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
       const shown = this.seen.has(roomAt(Math.round(x), Math.round(y))) || follow?.startsWith("p:");
-      v.set(x, h, y).project(this.camera);
-      const sx = ((v.x + 1) / 2) * this.canvas.clientWidth + this.shiftX;
-      const sy = ((1 - v.y) / 2) * this.canvas.clientHeight + this.shiftY;
+      v.set(x, h, y).project(this.view.camera);
+      const sx = ((v.x + 1) / 2) * this.canvas.clientWidth + this.view.shift.x;
+      const sy = ((1 - v.y) / 2) * this.canvas.clientHeight + this.view.shift.y;
       el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
       el.style.visibility = shown && v.z < 1 ? "visible" : "hidden";
     }
@@ -2209,8 +1901,6 @@ export class CungeonScene {
       if (o instanceof THREE.Mesh || o instanceof THREE.Points) o.geometry.dispose();
     });
     for (const m of this.materials) m.dispose();
-    this.target.dispose();
-    this.postMat.dispose();
-    this.renderer.dispose();
+    this.view.dispose();
   }
 }

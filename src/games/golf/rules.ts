@@ -53,6 +53,7 @@ export function golfRules(mode: ModeKey, s: Settings): string[] {
       : []),
     "Your shot from the tee rolls straight through other balls, so starting in the back of the pack never boxes you in. Nothing can blow you up inside the dashed ring round the cup.",
     "Chevrons on the ground point downhill. A ball rolls back down a slope it can't climb, and one going fast over the top takes off, sometimes clean over the wall.",
+    "Tap the cube for the hole in 3D: how steep the slopes are and what's behind them. Drag two fingers to turn and tilt it, pinch to zoom. You aim and use items the same way.",
     "The arrow under the top bar shows the wind when somebody uses a Gust. It nudges a rolling ball a little and shoves one in the air a lot more.",
     live
       ? `Everyone plays the hole at once. You've ${s.holeTime ?? 3} minutes: whoever's still out when the clock runs out picks up on the most strokes the hole allows.`

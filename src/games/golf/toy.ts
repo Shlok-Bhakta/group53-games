@@ -94,13 +94,14 @@ const PALETTES: Partial<Record<Theme, CoursePalette>> = {
   server: SERVER_PALETTE,
 };
 const paletteOf = (theme: Theme) => PALETTES[theme] ?? PALETTE;
+let DRESS = paletteOf;
 const paint = (at: Vec) => {
   C = AREAS.find((a) => inPoly(at, a.poly))?.c ?? HOME;
 };
 const v0: Vec = { x: 0, y: 0 };
 const SHADOW: Vec = { x: 0.1, y: 0.16 };
 const BOARD_SHADOW: Vec = { x: 0.3, y: 0.45 };
-const CONFETTI = [PALETTE.flag, PALETTE.box, FX.confettiGreen, PALETTE.ramp, PALETTE.rail];
+export const CONFETTI = [PALETTE.flag, PALETTE.box, FX.confettiGreen, PALETTE.ramp, PALETTE.rail];
 
 let theme: { bg: string; dot: string } | null = null;
 export function refreshTheme() {
@@ -160,7 +161,7 @@ function glyph(text: string, fill: string, stroke?: string) {
   return g;
 }
 
-function worldText(ctx: Ctx, text: string, x: number, y: number, size: number, fill: string, stroke?: string, scale = 1) {
+export function worldText(ctx: Ctx, text: string, x: number, y: number, size: number, fill: string, stroke?: string, scale = 1) {
   if (typeof document === "undefined" || scale <= 0) return;
   const g = glyph(text, fill, stroke);
   const k = (size * scale) / GLYPH_PX;
@@ -172,7 +173,7 @@ function worldText(ctx: Ctx, text: string, x: number, y: number, size: number, f
 }
 
 export const popIn = (k: number) => (k >= 1 ? 1 : k <= 0 ? 0 : 1 + 2.4 * (k - 1) ** 3 + 1.4 * (k - 1) ** 2);
-const ease = (k: number) => 1 - (1 - Math.max(0, Math.min(1, k))) ** 3;
+export const ease = (k: number) => 1 - (1 - Math.max(0, Math.min(1, k))) ** 3;
 
 export function drawBoard(ctx: Ctx, boards: Vec[][], cup: Vec | Vec[] | null, view: View, plain = false) {
   const cups = cup === null ? [] : Array.isArray(cup) ? cup : [cup];
@@ -535,13 +536,13 @@ function drawSails(ctx: Ctx, m: Extract<Mover, { kind: "windmill" }>, angle: num
 }
 
 const FADE = { bands: 14, wide: 3.2, behind: 0.6, most: 2048 };
-type FadeArt = { res: number; art: HTMLCanvasElement; at: View };
+type FadeArt = { res: number; look: typeof paletteOf; art: HTMLCanvasElement; at: View };
 const fades = new WeakMap<Area, FadeArt>();
 function drawAreas(ctx: Ctx, c: Course, view: View, res: number) {
   const boards = c.greens.map((g) => g.poly);
   const base = ctx.globalAlpha;
   for (const a of c.areas ?? []) {
-    C = paletteOf(a.theme);
+    C = DRESS(a.theme);
     const plain = a.surface === "rough" || a.surface === "snow";
     drawBoard(ctx, [a.poly], null, view, plain);
     const fade = fadeArt(a, boards, plain, res);
@@ -568,7 +569,7 @@ function fadeArt(a: Area, boards: Vec[][], plain: boolean, res: number): FadeArt
   if (!f || typeof document === "undefined") return null;
   const want = Math.SQRT2 ** Math.ceil(Math.log(Math.max(1, res)) / Math.log(Math.SQRT2));
   const kept = fades.get(a);
-  if (kept && kept.res === want) return kept;
+  if (kept && kept.res === want && kept.look === DRESS) return kept;
   const { p, L, ux, uy, nx, ny } = f;
   const ends = [-FADE.behind, L].flatMap((s) => [
     { x: p.x + ux * s + nx, y: p.y + uy * s + ny },
@@ -586,7 +587,7 @@ function fadeArt(a: Area, boards: Vec[][], plain: boolean, res: number): FadeArt
   if (!g) return null;
   g.setTransform(scale, 0, 0, scale, -at.x0 * scale, -at.y0 * scale);
   drawFade(g, f, boards, at, plain);
-  const made = { res: want, art, at };
+  const made = { res: want, look: DRESS, art, at };
   fades.set(a, made);
   return made;
 }
@@ -737,7 +738,7 @@ function drawFlame(ctx: Ctx, x: number, y: number, r: number, dir: number, t: nu
   }
   ctx.restore();
 }
-const flameK = (b: Sim) => (b.shot === "rocket" && b.mode === "roll" ? Math.min(1, Math.hypot(b.vx, b.vy) / 16) : 0);
+export const flameK = (b: Sim) => (b.shot === "rocket" && b.mode === "roll" ? Math.min(1, Math.hypot(b.vx, b.vy) / 16) : 0);
 
 function drawStatus(ctx: Ctx, b: Sim, at: Vec, t: number) {
   const now = b.t,
@@ -1398,7 +1399,7 @@ export type Frame = {
 };
 export type Other = { sim: Sim; at: Vec; color: string; name: string; below?: boolean };
 export const allCups = (c: Course) => [c.cup, ...(c.cups ?? [])];
-const nearestCup = (c: Course, p: Vec) =>
+export const nearestCup = (c: Course, p: Vec) =>
   allCups(c).reduce((a, k) => (Math.hypot(k.x - p.x, k.y - p.y) < Math.hypot(a.x - p.x, a.y - p.y) ? k : a));
 
 export function drawFrame(ctx: Ctx, f: Frame) {
@@ -1627,6 +1628,113 @@ function sheetsOf(c: Course): Sheets {
   return kept;
 }
 
+function drawTees(ctx: Ctx, c: Course) {
+  ctx.fillStyle = FX.teeMark;
+  const teeSpots = [c.tee, ...(c.tees ?? [])];
+  if (c.open) {
+    for (const tee of teeSpots) {
+      ctx.beginPath();
+      ctx.roundRect(tee.x - 1.1, tee.y - 1.1, 2.2, 2.2, 0.35);
+      ctx.fill();
+    }
+  } else {
+    const x0 = Math.min(...teeSpots.map((p) => p.x)) - 1.1,
+      x1 = Math.max(...teeSpots.map((p) => p.x)) + 1.1;
+    const y0 = Math.min(...teeSpots.map((p) => p.y)) - 1.1,
+      y1 = Math.max(...teeSpots.map((p) => p.y)) + 1.1;
+    ctx.beginPath();
+    ctx.roundRect(x0, y0, x1 - x0, y1 - y0, 0.5);
+    ctx.fill();
+  }
+}
+
+const SUNK = new Set<Zone["kind"]>(["water", "void", "lava"]);
+type Art = { canvas: HTMLCanvasElement; view: View };
+function artFor(c: Course, res: number, pad: number, look: typeof paletteOf, draw: (ctx: Ctx, view: View) => void): Art {
+  const view = { x0: -pad, y0: -pad, x1: c.w + pad, y1: c.h + pad };
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.ceil((view.x1 - view.x0) * res);
+  canvas.height = Math.ceil((view.y1 - view.y0) * res);
+  view.x1 = view.x0 + canvas.width / res;
+  view.y1 = view.y0 + canvas.height / res;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+  ctx.setTransform(res, 0, 0, res, -view.x0 * res, -view.y0 * res);
+  DRESS = look;
+  C = HOME = look(c.theme);
+  AREAS = (c.areas ?? []).map((a) => ({ poly: a.poly, c: look(a.theme) }));
+  PX = res;
+  draw(ctx, view);
+  DRESS = paletteOf;
+  C = HOME = PALETTE;
+  AREAS = [];
+  return { canvas, view };
+}
+
+export const groundArt = (c: Course, res: number, look: typeof paletteOf) =>
+  artFor(c, res, 1, look, (ctx, view) => {
+    const boards = c.greens.map((g) => g.poly);
+    const rough = c.surface === "rough" || c.surface === "snow";
+    drawBoard(ctx, boards, allCups(c), view, rough);
+    drawAreas(ctx, c, view, res);
+    if (c.wild) {
+      drawTexture(ctx, c, view);
+      for (const a of c.areas ?? []) drawTexture(ctx, { ...c, theme: a.theme, greens: [{ poly: a.poly }] }, view);
+    }
+    const cut = (poly: Vec[]) => {
+      ctx.globalCompositeOperation = "destination-out";
+      ctx.fillStyle = C.cup;
+      path(ctx, poly);
+      ctx.fill();
+      ctx.globalCompositeOperation = "source-over";
+    };
+    for (const z of c.zones)
+      if (SUNK.has(z.kind)) cut(z.poly);
+      else paintZone(ctx, c, z, 0, view);
+    C = HOME;
+    if (c.wild) {
+      drawDarkStone(ctx, c, view);
+      drawSigns(ctx, c.wild, view);
+    }
+    drawTees(ctx, c);
+    ctx.fillStyle = C.cup;
+    ctx.globalCompositeOperation = "destination-in";
+    ctx.beginPath();
+    for (const b of boards) {
+      b.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+      ctx.closePath();
+    }
+    ctx.fill("evenodd");
+    ctx.globalCompositeOperation = "destination-out";
+    for (const k of allCups(c)) {
+      circ(ctx, k.x, k.y, CUP_R);
+      ctx.fill();
+    }
+  });
+
+export const waterArt = (c: Course, res: number, look: typeof paletteOf) =>
+  artFor(c, res, 9, look, (ctx, view) => {
+    ctx.fillStyle = C.waterDeep;
+    ctx.fillRect(view.x0, view.y0, view.x1 - view.x0, view.y1 - view.y0);
+    if (c.off === "water") {
+      const lands = c.greens.filter((g) => g.rim === false).map((g) => g.poly);
+      for (const land of lands) bands(ctx, land, SEA_BANDS);
+    }
+    for (const z of c.zones) {
+      if (z.kind !== "water") continue;
+      ctx.save();
+      path(ctx, z.poly);
+      ctx.fillStyle = C.waterDeep;
+      ctx.fill();
+      ctx.clip();
+      bands(ctx, z.poly, POND_BANDS);
+      path(ctx, z.poly);
+      ctx.strokeStyle = C.foam;
+      ctx.lineWidth = 0.5;
+      ctx.stroke();
+      ctx.restore();
+    }
+  });
+
 const DOT_GAP = 1.6;
 const DOT_PX = 20;
 function drawScene(ctx: Ctx, f: Frame) {
@@ -1682,23 +1790,7 @@ function drawScene(ctx: Ctx, f: Frame) {
   }
   for (const p of sim.patches ?? []) drawPatch(ctx, p, sim.t, t);
   for (const m of sim.mines) if (m.live) drawMine(ctx, m, t);
-  ctx.fillStyle = FX.teeMark;
-  const teeSpots = [c.tee, ...(c.tees ?? [])];
-  if (c.open) {
-    for (const tee of teeSpots) {
-      ctx.beginPath();
-      ctx.roundRect(tee.x - 1.1, tee.y - 1.1, 2.2, 2.2, 0.35);
-      ctx.fill();
-    }
-  } else {
-    const x0 = Math.min(...teeSpots.map((p) => p.x)) - 1.1,
-      x1 = Math.max(...teeSpots.map((p) => p.x)) + 1.1;
-    const y0 = Math.min(...teeSpots.map((p) => p.y)) - 1.1,
-      y1 = Math.max(...teeSpots.map((p) => p.y)) + 1.1;
-    ctx.beginPath();
-    ctx.roundRect(x0, y0, x1 - x0, y1 - y0, 0.5);
-    ctx.fill();
-  }
+  drawTees(ctx, c);
   (c.checkpoints ?? []).forEach((k, i) => drawCheckpoint(ctx, k, i <= (sim.cp ?? -1), t));
   if (sim.home) for (const k of allCups(c)) drawSafeRing(ctx, k);
   if (sim.era === 2 && sim.home) drawSafeRing(ctx, sim.home, PAD_SAFE_R);
@@ -1897,19 +1989,7 @@ function drawScene(ctx: Ctx, f: Frame) {
   if (f.aim) {
     const { power, line } = f.aim;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    if (f.aim.from && f.aim.to) {
-      ctx.strokeStyle = FX.aimGuide;
-      ctx.lineWidth = 2;
-      ctx.setLineDash([4, 6]);
-      ctx.beginPath();
-      ctx.moveTo(f.aim.from.x, f.aim.from.y);
-      ctx.lineTo(f.aim.to.x, f.aim.to.y);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      circ(ctx, f.aim.from.x, f.aim.from.y, 6);
-      ctx.fillStyle = FX.aimGuide;
-      ctx.fill();
-    }
+    drawPull(ctx, f.aim);
     T();
     ctx.strokeStyle = sim.armed === "rocket" ? FX.rocket : C.ink;
     ctx.lineCap = "round";
@@ -1962,19 +2042,32 @@ function drawScene(ctx: Ctx, f: Frame) {
     ctx.setLineDash([]);
   }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  if (f.inset) holeArrow(ctx, f);
+  if (!f.inset || sim.mode === "sunk") return;
+  const cup = nearestCup(c, sim);
+  holeArrow(ctx, f, { x: (cup.x - cam.x) * cam.s + cam.ox, y: (cup.y - cam.y) * cam.s + cam.oy });
 }
 
-function holeArrow(ctx: Ctx, f: Frame) {
-  const { c, sim, cam, dpr } = f;
-  if (sim.mode === "sunk") return;
+export function drawPull(ctx: Ctx, aim: NonNullable<Frame["aim"]>) {
+  if (!aim.from || !aim.to) return;
+  ctx.strokeStyle = FX.aimGuide;
+  ctx.lineWidth = 2;
+  ctx.setLineDash([4, 6]);
+  ctx.beginPath();
+  ctx.moveTo(aim.from.x, aim.from.y);
+  ctx.lineTo(aim.to.x, aim.to.y);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  circ(ctx, aim.from.x, aim.from.y, 6);
+  ctx.fillStyle = FX.aimGuide;
+  ctx.fill();
+}
+
+export function holeArrow(ctx: Ctx, f: Pick<Frame, "dpr" | "inset">, { x: sx, y: sy }: Vec) {
+  const { dpr } = f;
   const sw = ctx.canvas.width / dpr,
     sh = ctx.canvas.height / dpr;
   const pad = 30;
   const box = { x0: f.inset!.left + pad, y0: f.inset!.top + pad, x1: sw - f.inset!.right - pad, y1: sh - f.inset!.bottom - pad };
-  const cup = nearestCup(c, sim);
-  const sx = (cup.x - cam.x) * cam.s + cam.ox,
-    sy = (cup.y - cam.y) * cam.s + cam.oy;
   if (sx > box.x0 && sx < box.x1 && sy > box.y0 && sy < box.y1) return;
   const cx = (box.x0 + box.x1) / 2,
     cy = (box.y0 + box.y1) / 2;
