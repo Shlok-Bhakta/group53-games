@@ -1,6 +1,6 @@
 import { CHESS_GAME, CHESS_MODES } from "./chess/modes";
 import { CRUNCH_GAME, CRUNCH_MODES } from "./crunch/modes";
-import { GOLF_GAME, GOLF_MODES } from "./golf/modes";
+import { GOLF3D_GAME, GOLF3D_MODES, GOLF_GAME, GOLF_MODES } from "./golf/modes";
 import { HEXHAVEN_GAME, HEXHAVEN_MODES } from "./hexhaven/modes";
 import { LANDLORD_GAME, LANDLORD_MODES } from "./landlord/modes";
 import { everyOptionOn, type GameDef, type ModeDef, type Reason, type Setting } from "./modeKit";
@@ -24,6 +24,7 @@ export const GAMES = {
   scrabble: SCRABBLE_GAME,
   poker: POKER_GAME,
   golf: GOLF_GAME,
+  golf3d: GOLF3D_GAME,
   landlord: LANDLORD_GAME,
   hexhaven: HEXHAVEN_GAME,
   wordle: WORDLE_GAME,
@@ -41,6 +42,7 @@ export const MODES = {
   ...SCRABBLE_MODES,
   ...POKER_MODES,
   ...GOLF_MODES,
+  ...GOLF3D_MODES,
   ...LANDLORD_MODES,
   ...HEXHAVEN_MODES,
   ...WORDLE_MODES,

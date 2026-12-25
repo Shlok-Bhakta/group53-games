@@ -9,7 +9,7 @@ import { BRAND, CARD } from "./palette.mjs";
 import { chess } from "./games/chess.mjs";
 import { scrabble } from "./games/scrabble.mjs";
 import { poker } from "./games/poker.mjs";
-import { golf } from "./games/golf.mjs";
+import { golf, golf3d } from "./games/golf.mjs";
 import { landlord } from "./games/landlord.mjs";
 import { hexhaven } from "./games/hexhaven.mjs";
 import { stonks } from "./games/stonks.mjs";
@@ -25,8 +25,8 @@ const CARD_CACHE_MS = 5 * 60_000;
 const convex = new ConvexHttpClient(process.env.CONVEX_URL ?? "http://convex:3210");
 convex.setAdminAuth(readFileSync(process.env.ADMIN_KEY_FILE ?? "/run/secrets/admin_key", "utf8").trim());
 
-const MATCH_GAMES = { chess, scrabble, poker, golf, landlord, hexhaven, wordle, uno, crunch, stonks };
-const PAGE_GAMES = [crunch, uno, wordle, chess, scrabble, poker, golf, landlord, hexhaven, stonks, daily];
+const MATCH_GAMES = { chess, scrabble, poker, golf, golf3d, landlord, hexhaven, wordle, uno, crunch, stonks };
+const PAGE_GAMES = [crunch, uno, wordle, chess, scrabble, poker, golf, golf3d, landlord, hexhaven, stonks, daily];
 const LIVE_PAGES = [stonks];
 
 const gameOfMode = (mode) => MATCH_GAMES[mode.split(":")[0]] ?? chess;

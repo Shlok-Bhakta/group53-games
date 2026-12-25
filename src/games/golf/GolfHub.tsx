@@ -10,11 +10,12 @@ import { NavBar } from "@/components/AppHeader";
 import { Group, SectionTitle } from "@/components/parts";
 import { AvatarStack } from "@/components/PlayerAvatar";
 import { Button } from "@/components/ui/button";
-import { usePlayingIn } from "@/presence";
 import GolfWorld from "./GolfWorld";
+import { golfPath, usePlayingInEither } from "./paths";
 import { refreshTheme, still } from "./toy";
 
-const holePath = (course: string, n: number) => `/golf/${course}/${n}`;
+type View = { deep: boolean };
+const holeAt = (course: string, n: number) => `/${course}/${n}`;
 
 function Thumb({ c }: { c: Course }) {
   const src = useMemo(() => {
@@ -24,11 +25,13 @@ function Thumb({ c }: { c: Course }) {
   return <img src={src} alt="" draggable={false} className="size-14 shrink-0 rounded-sm bg-background object-contain" />;
 }
 
-function HoleRow({ c, to, detail, best, leader }: { c: Course; to: string; detail: string; best?: number; leader?: string }) {
-  const here = usePlayingIn(to);
+type HoleRowProps = View & { c: Course; at: string; detail: string; best?: number; leader?: string };
+
+function HoleRow({ c, deep, at, detail, best, leader }: HoleRowProps) {
+  const here = usePlayingInEither(at);
   return (
     <Link
-      to={to}
+      to={golfPath(deep) + at}
       aria-label={`${c.name}, ${detail}`}
       className="flex min-h-[72px] items-center gap-3 px-3 py-2 transition-transform duration-100 active:scale-[0.97]"
     >
@@ -43,7 +46,7 @@ function HoleRow({ c, to, detail, best, leader }: { c: Course; to: string; detai
   );
 }
 
-export function GolfHub() {
+export function GolfHub({ deep }: View) {
   const me = useQuery(api.users.me);
   const scores = useQuery(api.golf.scores);
   const mine = (hole: string) => scores?.find((r) => r.hole === hole && r.userId === me?._id);
@@ -55,7 +58,7 @@ export function GolfHub() {
   };
   return (
     <div className="flex flex-col gap-6">
-      <NavBar title="Practice" back="/golf" />
+      <NavBar title="Practice" back={golfPath(deep)} />
       {COURSES.map((co) => {
         const par = co.holes.reduce((a, h) => a + h.par, 0);
         const played = co.holes.filter((h) => mine(h.id));
@@ -79,7 +82,8 @@ export function GolfHub() {
                 <HoleRow
                   key={h.id}
                   c={h}
-                  to={holePath(co.id, i + 1)}
+                  deep={deep}
+                  at={holeAt(co.id, i + 1)}
                   detail={`Hole ${i + 1}, par ${h.par}`}
                   best={mine(h.id)?.best}
                   leader={leader(h.id)}
@@ -87,7 +91,7 @@ export function GolfHub() {
               ))}
             </Group>
             <Button size="xl" asChild>
-              <Link to={holePath(co.id, resume + 1)} aria-label={`Play ${co.name}`}>
+              <Link to={golfPath(deep) + holeAt(co.id, resume + 1)} aria-label={`Play ${co.name}`}>
                 <PlayIcon weight="fill" /> {resume > 0 ? `Play from hole ${resume + 1}` : "Play"}
               </Link>
             </Button>
@@ -97,28 +101,29 @@ export function GolfHub() {
       <section className="flex flex-col gap-3">
         <SectionTitle className="px-0 pb-0">Open world</SectionTitle>
         <Group>
-          <HoleRow c={SANDBOX} to="/golf/world" detail="No par, no rules" />
+          <HoleRow c={SANDBOX} deep={deep} at="/world" detail="No par, no rules" />
         </Group>
       </section>
     </div>
   );
 }
 
-export function GolfOpenWorld() {
-  return <GolfWorld course={SANDBOX} />;
+export function GolfOpenWorld({ deep }: View) {
+  return <GolfWorld course={SANDBOX} deep={deep} />;
 }
 
-export function GolfHole() {
+export function GolfHole({ deep }: View) {
   const { course, hole } = useParams();
   const co = courseById(course ?? "");
   const n = Number(hole);
   const c = co?.holes[n - 1];
-  if (!co || !c) return <Navigate to="/golf" replace />;
+  if (!co || !c) return <Navigate to={golfPath(deep)} replace />;
   return (
     <GolfWorld
       key={c.id}
       course={c}
-      hole={{ number: n, total: co.holes.length, next: n < co.holes.length ? holePath(co.id, n + 1) : null }}
+      deep={deep}
+      hole={{ number: n, total: co.holes.length, next: n < co.holes.length ? golfPath(deep) + holeAt(co.id, n + 1) : null }}
     />
   );
 }

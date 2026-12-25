@@ -8,13 +8,13 @@ import { worldOf } from "../../../convex/golf/holes";
 import { useGoBack } from "@/components/AppHeader";
 import { FullscreenStage } from "@/components/game/floating";
 import { cn } from "@/lib/utils";
-import { usePlayingIn } from "@/presence";
 import * as sound from "./audio";
 import type { Camera } from "./toy";
 import { BESIDE_RAIL, Dock, RoundBar, TargetHint, TopBar, ViewToggle, Weather, type Hud } from "./Hud";
 import { HoleResult } from "./HoleResult";
 import { useGolfLoop, type Aim, type Box, type History, type Target } from "./useGolfLoop";
 import { useGolfNet } from "./useGolfNet";
+import { golfPath, usePlayingInEither } from "./paths";
 import { use3D } from "./use3D";
 import { acrossGround, PITCH, spanOf, unproject } from "./view3d";
 import { OVERLAY } from "./palette";
@@ -50,7 +50,9 @@ export type Round = {
   onSeen?: (tick: number) => void;
 };
 
-export default function GolfWorld({ course: COURSE, hole, round }: { course: Course; hole?: HoleInfo; round?: Round }) {
+type Props = { course: Course; deep: boolean; hole?: HoleInfo; round?: Round };
+
+export default function GolfWorld({ course: COURSE, deep, hole, round }: Props) {
   const WORLD = worldOf(COURSE);
   const roundRef = useRef(round);
   roundRef.current = round;
@@ -58,10 +60,10 @@ export default function GolfWorld({ course: COURSE, hole, round }: { course: Cou
   minTick.current = round?.minTick ?? 0;
   const golfNet = useGolfNet(COURSE, minTick);
   const { meId, meRef, net, send } = golfNet;
-  const goBack = useGoBack(round ? "/" : hole ? "/golf/practice" : "/golf");
+  const goBack = useGoBack(round ? "/" : hole ? `${golfPath(deep)}/practice` : golfPath(deep));
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const playing = usePlayingIn(pathname);
+  const playing = usePlayingInEither(pathname.replace(/^\/[^/]+/, ""));
   const scores = useQuery(api.golf.scores, hole && !round ? {} : "skip");
   const history = useRef<History | null | undefined>(undefined);
   history.current = useQuery(api.golf.history, round?.catchUp ? { key: COURSE.id } : "skip");
@@ -86,7 +88,7 @@ export default function GolfWorld({ course: COURSE, hole, round }: { course: Cou
   const top = useRef<HTMLDivElement>(null);
   const dock = useRef<HTMLDivElement>(null);
   const gl = useRef<HTMLCanvasElement>(null);
-  const view3d = use3D(gl, COURSE, WORLD);
+  const view3d = use3D(gl, COURSE, WORLD, deep);
   const { rigRef, sceneRef } = view3d;
   const cam = useRef<Camera>({ x: COURSE.tee.x, y: COURSE.tee.y, s: 16, ox: 0, oy: 0 });
   const box = useRef<Box>({ w: 0, h: 0, fit: 4, play: 16, top: 90, bottom: 120, left: 0, right: 0, panned: 0, big: true });
@@ -216,8 +218,8 @@ export default function GolfWorld({ course: COURSE, hole, round }: { course: Cou
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   };
   const toWorld = (p: Vec) => {
-    const deep = sceneRef.current;
-    if (deep && rigRef.current.shown) return unproject(rigRef.current, p, deep.land.at);
+    const scene = sceneRef.current;
+    if (scene && rigRef.current.shown) return unproject(rigRef.current, p, scene.land.at);
     return {
       x: (p.x - cam.current.ox) / cam.current.s + cam.current.x,
       y: (p.y - cam.current.oy) / cam.current.s + cam.current.y,

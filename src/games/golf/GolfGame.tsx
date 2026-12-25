@@ -7,6 +7,7 @@ import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import type { MatchView } from "../../../convex/matches";
 import { scoreName, type Course } from "../../../convex/golf/engine";
+import { isGolf3D, isLiveGolf } from "../../../convex/golf/modes";
 import { totals, vsPar, type GolfState } from "../../../convex/golf/round";
 import { useGoBack } from "@/components/AppHeader";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
@@ -63,7 +64,7 @@ function GolfGame({ match, meId }: { match: MatchView; meId: Id<"users"> | undef
   const holeRef = useRef(hole);
   holeRef.current = hole;
   const finished = match.status === "finished";
-  const canCatchUp = match.mode !== "golf:live" && (active || finished) && hole >= 0;
+  const canCatchUp = !isLiveGolf(match.mode) && (active || finished) && hole >= 0;
   const pending = useRef(false);
   useEffect(() => {
     if (!canCatchUp) return;
@@ -166,7 +167,7 @@ function Hole({
   onSeen?: (tick: number) => void;
   onMenu: () => void;
 }) {
-  const turns = match.mode !== "golf:live";
+  const turns = !isLiveGolf(match.mode);
   const turn = catchUp ? null : ((match.turn as string | undefined) ?? null);
   const myTurn = turns && turn === meId;
   const was = useRef(myTurn);
@@ -208,7 +209,7 @@ function Hole({
     ) : undefined,
     onSeen,
   };
-  return <GolfWorld course={course} round={round} />;
+  return <GolfWorld course={course} deep={isGolf3D(match.mode)} round={round} />;
 }
 
 function ReplayBar({
@@ -245,7 +246,7 @@ function ReplayBar({
 function TurnBar({ match, st, meId, par }: { match: MatchView; st: GolfState; meId: Id<"users"> | undefined; par: number }) {
   const up = match.players.find((p) => p.userId === match.turn);
   const { text, thinking } = useTurnText(up, meId, "Your shot");
-  const live = match.mode === "golf:live";
+  const live = isLiveGolf(match.mode);
   const mine = up?.userId === meId;
   const seat = match.players.findIndex((p) => p.userId === meId);
   const t = totals(st, match.players.length);

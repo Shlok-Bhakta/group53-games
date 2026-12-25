@@ -28,6 +28,7 @@ export const hooksFor = (mode: string): GameHooks => {
     scrabble: scrabbleHooks,
     poker: pokerHooks,
     golf: golfHooks,
+    golf3d: golfHooks,
     landlord: landlordHooks,
     hexhaven: hexhavenHooks,
     wordle: wordleHooks,

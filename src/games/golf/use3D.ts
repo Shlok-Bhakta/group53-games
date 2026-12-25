@@ -9,9 +9,9 @@ import { newRig } from "./view3d";
 const KEPT = "golf-3d";
 const remembered = () => {
   try {
-    return localStorage.getItem(KEPT) === "1";
+    return localStorage.getItem(KEPT) !== "0";
   } catch {
-    return false;
+    return true;
   }
 };
 const remember = (on: boolean) => {
@@ -22,8 +22,8 @@ const remember = (on: boolean) => {
   }
 };
 
-export function use3D(gl: RefObject<HTMLCanvasElement | null>, course: Course, world: World) {
-  const [can] = useState(canDrawGl);
+export function use3D(gl: RefObject<HTMLCanvasElement | null>, course: Course, world: World, wanted: boolean) {
+  const [can] = useState(() => wanted && canDrawGl());
   const [on, setOn] = useState(() => can && remembered());
   const [built, setBuilt] = useState(false);
   const rigRef = useRef(newRig());

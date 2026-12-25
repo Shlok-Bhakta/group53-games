@@ -45,6 +45,7 @@ const BOARDS: Record<GameKey, PreviewBoard> = {
   scrabble: scrabblePreview,
   poker: pokerPreview,
   golf: golfPreview,
+  golf3d: golfPreview,
   landlord: landlordPreview,
   hexhaven: hexhavenPreview,
   wordle: wordlePreview,

@@ -27,6 +27,7 @@ import {
 } from "./golf/world";
 import { buildHole, genKey, holeCount, holeKey, roomOf, slotOf } from "./golf/build";
 import { MIXED } from "./golf/biomes";
+import { isGolf, isLiveGolf } from "./golf/modes";
 import { caddieShot } from "./golf/wilds/caddie";
 import { FINALE, wildRoom } from "./golf/wilds/room";
 import { scaleOf } from "./golf/live";
@@ -34,7 +35,7 @@ import { bestShot } from "./golf/bot";
 import { toGo } from "./golf/distance";
 import { activeSeats, capOf, honors, IDLE_OUT, MARK_R, newRound, nextUp, standings, totals, type GolfState } from "./golf/round";
 import { ONLINE_WINDOW_MS } from "./presenceConfig";
-import { isMode, settingsOf, type ModeKey } from "./modes";
+import { settingsOf, type ModeKey } from "./modes";
 import type { GameHooks } from "./games";
 import { finish, finishBySeats } from "./matches";
 import { notifyMatch } from "./notify";
@@ -398,7 +399,7 @@ export const tick = internalMutation({
   },
 });
 
-const isTurns = (m: Doc<"matches">) => m.mode !== "golf:live";
+const isTurns = (m: Doc<"matches">) => !isLiveGolf(m.mode);
 const nameOf = async (ctx: QueryCtx, id: Id<"users">) => (await displayName(ctx, id)).split(" ")[0];
 async function stateNow(ctx: QueryCtx, w: Doc<"golfWorlds">, course: Course, settled: WorldState, now: number) {
   const s = unpack(pack(settled));
@@ -668,7 +669,7 @@ export const here = mutation({
   handler: async (ctx, { id }) => {
     const userId = await requireUser(ctx);
     const match = await ctx.db.get(id);
-    if (!match || match.status !== "active" || !match.mode.startsWith("golf:")) return;
+    if (!match || match.status !== "active" || !isGolf(match.mode)) return;
     const st = match.state as GolfState;
     const seat = seatOf(match, userId);
     if (seat >= 0 && st.idle[seat] > 0) await ctx.db.patch(id, { state: { ...st, idle: st.idle.map((n, k) => (k === seat ? 0 : n)) } });
@@ -885,7 +886,7 @@ export const golfHooks: GameHooks = {
     const st = newRound(holeCount(settings), match.players.length);
     await ctx.db.patch(match._id, { state: st, turn: undefined });
     await ctx.scheduler.runAfter(0, internal.golf.build, { id: match._id });
-    const live = match.mode === "golf:live";
+    const live = isLiveGolf(match.mode);
     await startPushes(ctx, match, () => ({
       title: live ? "Golf is on" : "Your round of golf is on",
       body: live ? `${st.total} holes, everyone at once. Get on the course.` : `${st.total} holes. We'll ping you when it's your shot.`,
@@ -926,8 +927,7 @@ export const golfHooks: GameHooks = {
 
 const PREVIEW_LANES = 2;
 const PREVIEW_KEEP_MS = 2 * 24 * 60 * 60 * 1000;
-const golfSettings = (mode: string, raw: Record<string, number>) =>
-  isMode(mode) && mode.startsWith("golf:") ? settingsOf(mode, raw) : null;
+const golfSettings = (mode: string, raw: Record<string, number>) => (isGolf(mode) ? settingsOf(mode, raw) : null);
 
 export const preview = query({
   args: { mode: v.string(), settings: v.record(v.string(), v.number()) },

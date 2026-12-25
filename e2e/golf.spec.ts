@@ -91,10 +91,10 @@ test("Golf has a card on Games, and Play opens the courses and the open world", 
   const player = await createPlayer("Shlok");
   const page = await phones.open({ player, push: "on" });
   await page.goto("/games");
-  await expect(page.getByRole("heading", { name: "Golf" })).toBeVisible();
-  await page.getByRole("heading", { name: "Golf" }).scrollIntoViewIfNeeded();
+  await expect(page.getByRole("heading", { name: "Golf", exact: true })).toBeVisible();
+  await page.getByRole("heading", { name: "Golf", exact: true }).scrollIntoViewIfNeeded();
   await expect(page.getByRole("img", { name: "A putt rolling into the cup" })).toBeVisible();
-  await page.getByRole("link", { name: "Play Golf" }).click();
+  await page.getByRole("link", { name: "Play Golf", exact: true }).click();
   await expect(page).toHaveURL(/\/golf$/);
   await expect(page.getByRole("region", { name: "Async" }).getByRole("link")).toHaveText([/Turn-based/, /Marathon/]);
   await expect(page.getByRole("region", { name: "Real-time" }).getByRole("link")).toHaveText([/Live/]);
@@ -228,17 +228,32 @@ test("a hole: sink it, see the score on both phones, go on to the next, and it's
   await expect(pa.getByRole("link", { name: "Play Bumper Plains" })).toContainText("Play from hole 2");
 });
 
-test("the cube shows the hole in 3D, a drag shoots there too, and it remembers", async ({ phones }) => {
+type Deep = { on: boolean; k: number };
+const deepOn = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __golf?: { deep(): Deep } }).__golf?.deep() ?? { on: false, k: 0 });
+const in3D = (page: Page) => expect.poll(async () => (await deepOn(page)).k, { timeout: COURSE_UP_MS }).toBe(1);
+
+test("Golf 3D is its own game: its card, its three modes, and a practice hole in 3D that a drag shoots on", async ({ phones }) => {
   const page = await phones.open({ player: await createPlayer("Shlok"), push: "on" });
-  const deepOn = () =>
-    page.evaluate(() => (window as unknown as { __golf?: { deep(): { on: boolean; k: number } } }).__golf?.deep() ?? { on: false, k: 0 });
   await page.goto("/golf/plains/1");
+  await teedUp(page);
+  await expect(page.getByRole("button", { name: "3D view" })).toHaveCount(0);
+
+  await page.goto("/games");
+  await page.getByRole("heading", { name: "Golf 3D" }).scrollIntoViewIfNeeded();
+  await expect(page.getByRole("img", { name: "A ball beside the cup in 3D" })).toBeVisible();
+  await page.getByRole("link", { name: "Play Golf 3D" }).click();
+  await expect(page).toHaveURL(/\/golf3d$/);
+  await expect(page.getByRole("region", { name: "Async" }).getByRole("link")).toHaveText([/Turn-based/, /Marathon/]);
+  await expect(page.getByRole("region", { name: "Real-time" }).getByRole("link")).toHaveText([/Live/]);
+  await page.getByRole("link", { name: /Practice holes/ }).click();
+  await page.getByRole("link", { name: "Play Bumper Plains" }).click();
+  await expect(page).toHaveURL(/\/golf3d\/plains\/1$/);
   await expect(page.getByText("Teeing up")).toHaveCount(0, { timeout: COURSE_UP_MS });
   await teedUp(page);
   const cube = page.getByRole("button", { name: "3D view" });
-  await expect(cube).toHaveAttribute("aria-pressed", "false");
-  await cube.click();
-  await expect.poll(async () => (await deepOn()).k, { timeout: COURSE_UP_MS }).toBe(1);
+  await expect(cube).toHaveAttribute("aria-pressed", "true");
+  await in3D(page);
 
   const canvas = (await page.getByLabel(/hole 1$/).boundingBox())!;
   const at = { x: canvas.width / 2, y: canvas.height / 2 };
@@ -249,11 +264,42 @@ test("the cube shows the hole in 3D, a drag shoots there too, and it remembers",
   const me = await meOn(page);
   await expect.poll(async () => (await balls(page)).find((b) => b.id === me)?.strokes).toBe(1);
 
-  await page.reload();
-  await expect.poll(async () => (await deepOn()).k, { timeout: COURSE_UP_MS }).toBe(1);
   await cube.click();
-  await expect.poll(async () => (await deepOn()).k).toBe(0);
-  await expect(cube).toHaveAttribute("aria-pressed", "false");
+  await expect.poll(async () => (await deepOn(page)).k).toBe(0);
+  await page.reload();
+  await expect(cube, "looking straight down is remembered").toHaveAttribute("aria-pressed", "false");
+});
+
+test("a live Golf 3D game: a generated hole comes up in 3D on both phones, and a shot on one lands on the other", async ({ phones }) => {
+  test.setTimeout(180_000);
+  const [pa, pb] = await twoPhones(phones);
+  const errors: string[] = [];
+  for (const p of [pa, pb]) p.on("pageerror", (e) => errors.push(String(e)));
+  const id = await openLobby(pa, "golf3d", "live", { Holes: "3", Biome: "Volcano", Seed: "10" });
+  await fillLobby(pa, [pb]);
+  for (const p of [pa, pb]) {
+    await expect(p.getByLabel(/hole 1 of 3/)).toBeVisible({ timeout: 60_000 });
+    await expect(p.getByText("Teeing up")).toHaveCount(0, { timeout: COURSE_UP_MS });
+    await in3D(p);
+  }
+  await expect(pa).toHaveURL(new RegExp(`/golf3d/${id}$`));
+  await expect(pa.getByRole("img", { name: /^Lava / })).toBeVisible();
+  const me = (await meOn(pa))!;
+  const { from, to } = (await getHole(id, 0)).line[0];
+  await teedUp(pa);
+  await shoot(pa, Math.atan2(to.y - from.y, to.x - from.x), 0.12);
+  const mine = async (page: Page) => (await balls(page)).find((b) => b.id === me)!;
+  await expect.poll(async () => (await mine(pb)).strokes, { timeout: 20_000 }).toBe(1);
+  await expect
+    .poll(
+      async () => {
+        const [a, b] = await Promise.all([mine(pa), mine(pb)]);
+        return a.mode !== "roll" && a.x === b.x && a.y === b.y;
+      },
+      { timeout: ROLL_LIMIT_MS, message: "both phones have the ball in the same spot" },
+    )
+    .toBe(true);
+  expect(errors).toEqual([]);
 });
 
 test("an ice hole plays, and the putt goes further than you'd think", async ({ phones }) => {
@@ -696,17 +742,6 @@ test("a generated hole: its weather, an armed Teleporter, and Drop back to the c
     .poll(async () => Math.hypot((await ball()).x - course.tee.x, (await ball()).y - course.tee.y), { timeout: 15_000 })
     .toBeLessThan(4);
   await handsOver(mine, id, moves);
-
-  const errors: string[] = [];
-  mine.on("pageerror", (e) => errors.push(String(e)));
-  await mine.getByRole("button", { name: "3D view" }).click();
-  await expect
-    .poll(() => mine.evaluate(() => (window as unknown as { __golf?: { deep(): { k: number } } }).__golf?.deep().k), {
-      timeout: COURSE_UP_MS,
-    })
-    .toBe(1);
-  await expect(mine.getByRole("img", { name: /^Lava / })).toBeVisible();
-  expect(errors).toEqual([]);
 });
 
 test("a generated course shows its seed, and the same seed plays the same holes", async ({ phones }) => {
