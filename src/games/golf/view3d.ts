@@ -1,5 +1,4 @@
 import type { Vec } from "../../../convex/golf/engine";
-import { RISE } from "./terrain";
 import type { Camera } from "./toy";
 
 const ENTER_S = 0.7;
@@ -77,15 +76,14 @@ export function unproject(rig: Rig, p: Vec, heightAt: (x: number, y: number) => 
   return at;
 }
 
-type Tappable = Vec & { r: number; z: number; mode: string };
-export function ballUnder<B extends Tappable>(rig: Rig, p: Vec, balls: B[], heightAt: (x: number, y: number) => number): B | undefined {
+type Seen = Vec & { h: number; r: number };
+export function ballUnder<B extends Seen>(rig: Rig, p: Vec, balls: B[]): B | undefined {
   const s = rig.shown!.s;
   const gap = (b: B) => {
-    const q = project(rig, b, heightAt(b.x, b.y) + b.z * RISE + b.r);
+    const q = project(rig, b, b.h);
     return Math.hypot(p.x - q.x, p.y - q.y);
   };
-  const near = balls.filter((b) => b.mode !== "sunk" && b.mode !== "out" && gap(b) <= b.r * s * TAP_SLACK);
-  return near.sort((a, b) => gap(a) - gap(b))[0];
+  return balls.filter((b) => gap(b) <= b.r * s * TAP_SLACK).sort((a, b) => gap(a) - gap(b))[0];
 }
 
 export function spanOf(b: { x0: number; y0: number; x1: number; y1: number }, yaw: number, pitch: number) {

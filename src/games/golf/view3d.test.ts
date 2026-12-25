@@ -32,17 +32,17 @@ describe("the 3D camera", () => {
   });
 
   it("aims at the ball you tap, not the ground behind it", () => {
-    const flat = () => 0;
-    const rival = { x: 12, y: 14, r: 0.38, z: 0, mode: "aim" };
-    for (const pitch of [PITCH.least, PITCH.play]) {
-      const rig = settled(0.4, pitch);
-      const tap = project(rig, rival, rival.r);
-      const behind = unproject(rig, tap, flat);
-      expect(Math.hypot(behind.x - rival.x, behind.y - rival.y)).toBeGreaterThan(0.5);
-      expect(ballUnder(rig, tap, [rival], flat)).toBe(rival);
-      expect(ballUnder(rig, { x: tap.x + 30, y: tap.y }, [rival], flat)).toBeUndefined();
-      expect(ballUnder(rig, tap, [{ ...rival, mode: "sunk" }], flat)).toBeUndefined();
-    }
+    const rival = { x: 12, y: 14, h: 0.38, r: 0.38 };
+    const upARamp = { x: 6, y: 15, h: 2.4, r: 0.38 };
+    for (const pitch of [PITCH.least, PITCH.play])
+      for (const ball of [rival, upARamp]) {
+        const rig = settled(0.4, pitch);
+        const tap = project(rig, ball, ball.h);
+        const behind = unproject(rig, tap, () => 0);
+        expect(Math.hypot(behind.x - ball.x, behind.y - ball.y)).toBeGreaterThan(0.5);
+        expect(ballUnder(rig, tap, [rival, upARamp])).toBe(ball);
+        expect(ballUnder(rig, { x: tap.x + 30, y: tap.y }, [rival, upARamp])).toBeUndefined();
+      }
   });
 
   it("starts out exactly where the flat view was", () => {

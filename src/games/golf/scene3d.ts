@@ -18,12 +18,12 @@ import {
 import { aimSunSpots, color, godRay, PixelView, stepGodRay, SUN_DIR, sunSpots, toon, unlit, type GodRay } from "@/pixel3d";
 import { landscape, lookOf, RAIL_H, type Prop3d } from "./land3d";
 import { WildLife } from "./live3d";
-import { forgetMattes, freeModel, fuse, painted, part, shadowed, Strokes } from "./models3d";
+import { forgetMaterials, freeModel, fuse, painted, part, shadowed, Strokes } from "./models3d";
 import { FX, PALETTE, PLAIN, TOYS, type CoursePalette, type Look } from "./palette";
 import { drawItemMark } from "./wildart";
 import { rampLift, RISE, terrainOf, type Terrain } from "./terrain";
 import { allCups, CONFETTI, drawPull, ease, flameK, holeArrow, nearestCup, popIn, worldText, type Frame, type Fx } from "./toy";
-import { project, tiltOf, type Rig } from "./view3d";
+import { ballUnder, project, tiltOf, type Rig } from "./view3d";
 import { drifter, gustAt, wispGap, wisps, WISPS } from "./wind";
 
 const ART_ACROSS = 230;
@@ -46,6 +46,7 @@ type BallModel = {
   last: Vec | null;
   lift: number;
   ring: string;
+  sim: Sim;
 };
 type Moving = (t: number) => void;
 type Flag = { group: THREE.Group; cloth: THREE.Mesh; up: number };
@@ -378,7 +379,7 @@ export class GolfScene {
     };
   }
 
-  private ball(key: string, ring: string): BallModel {
+  private ball(key: string, ring: string, sim: Sim): BallModel {
     const had = this.balls.get(key);
     if (had && had.ring === ring) return had;
     if (had) this.dropBall(had);
@@ -396,7 +397,7 @@ export class GolfScene {
     const group = new THREE.Group();
     group.add(skin, ghost, bubble);
     this.scene.add(group, shade);
-    const made: BallModel = { group, skin, ghost, shade, bubble, last: null, lift: 0, ring };
+    const made: BallModel = { group, skin, ghost, shade, bubble, last: null, lift: 0, ring, sim };
     this.balls.set(key, made);
     return made;
   }
@@ -411,7 +412,8 @@ export class GolfScene {
   }
 
   private drawBall(key: string, b: Sim, at: Vec, ring: string, t: number, dt: number, outV: Vec | undefined, spawn: number) {
-    const m = this.ball(key, ring);
+    const m = this.ball(key, ring, b);
+    m.sim = b;
     const { course: c, look } = this;
     m.group.visible = m.shade.visible = true;
     const p = { ...at };
@@ -732,6 +734,19 @@ export class GolfScene {
     }
   }
 
+  rivalUnder(rig: Rig, p: Vec): Vec | undefined {
+    const seen = [...this.balls]
+      .filter(([key, m]) => key !== "me" && m.group.visible && m.sim.mode !== "sunk" && m.sim.mode !== "out")
+      .map(([, { group, sim }]) => ({
+        x: group.position.x,
+        y: group.position.z,
+        h: group.position.y,
+        r: sim.r,
+        at: { x: sim.x, y: sim.y },
+      }));
+    return ballUnder(rig, p, seen)?.at;
+  }
+
   draw(f: Frame, rig: Rig, size: { w: number; h: number }, dt: number) {
     const { course: c } = this;
     const { t, sim } = f;
@@ -1013,7 +1028,7 @@ export class GolfScene {
 
   dispose() {
     freeModel(this.scene);
-    forgetMattes();
+    forgetMaterials();
     this.view.dispose();
     this.view.renderer.forceContextLoss();
     this.canvas.style.transform = "";

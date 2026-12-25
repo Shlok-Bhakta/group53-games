@@ -16,7 +16,7 @@ import { useGolfLoop, type Aim, type Box, type History, type Target } from "./us
 import { useGolfNet } from "./useGolfNet";
 import { golfPath, usePlayingInEither } from "./paths";
 import { use3D } from "./use3D";
-import { acrossGround, ballUnder, PITCH, spanOf, unproject } from "./view3d";
+import { acrossGround, PITCH, spanOf, unproject } from "./view3d";
 import { OVERLAY } from "./palette";
 
 type Vec = { x: number; y: number };
@@ -226,10 +226,8 @@ export default function GolfWorld({ course: COURSE, deep, hole, round }: Props) 
     };
   };
   const targeted = (p: Vec): Vec => {
-    const scene = sceneRef.current;
-    const others = net.current.state?.balls.filter((b) => b.id !== meRef.current) ?? [];
-    const ball = scene && rigRef.current.shown ? ballUnder(rigRef.current, p, others, scene.land.at) : undefined;
-    return ball ? { x: ball.x, y: ball.y } : toWorld(p);
+    const rival = rigRef.current.shown && sceneRef.current?.rivalUnder(rigRef.current, p);
+    return rival || toWorld(p);
   };
   const maxPull = () => Math.min(190, box.current.w * 0.46);
   const mine = () => net.current.state?.balls.find((b) => b.id === meRef.current);

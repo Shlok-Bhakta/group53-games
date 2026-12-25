@@ -11,9 +11,12 @@ const matte = (c: string) => {
   if (!m) mats.set(c, (m = toon(c)));
   return m;
 };
-export const forgetMattes = () => {
+let coat: THREE.MeshToonMaterial | null = null;
+export const forgetMaterials = () => {
   for (const m of mats.values()) m.dispose();
   mats.clear();
+  coat?.dispose();
+  coat = null;
 };
 export const freeModel = (root: THREE.Object3D) =>
   root.traverse((o) => {
@@ -66,7 +69,6 @@ export function fuse(o: THREE.Object3D): THREE.BufferGeometry {
   return mergeGeometries(all);
 }
 
-let coat: THREE.MeshToonMaterial | null = null;
 export const painted = () => (coat ??= toon(PLAIN.white, { vertexColors: true, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide }));
 
 export class Crowd {
