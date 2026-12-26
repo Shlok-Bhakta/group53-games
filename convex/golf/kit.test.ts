@@ -405,3 +405,145 @@ describe("the rest of the kit", () => {
     expect("live" in pack(s)).toBe(false);
   });
 });
+
+describe("new games go easier on whoever's getting beaten up (kit 2)", () => {
+  const PORTAL = { portals: [{ a: v(30, 20), b: v(60, 10), oneWay: true }] };
+  const NEW = { kit: 2 };
+  const flag = v(40, 32);
+  const struck = (at: Vec, bag: Power[] = []) => {
+    const g = play(field({ checkpoints: [v(3, 9), flag] }), [{ at: v(20, 20) }, { at, bag }], NEW);
+    g.b.strokes = 4;
+    return g;
+  };
+
+  it("a teleporter drops you close to its exit however hard you went in, and lands on nobody", () => {
+    for (const p of [0.3, 0.7, 1]) {
+      const g = play(field(PORTAL), [{ at: v(24, 20) }, { at: v(60.5, 11.2) }], NEW);
+      g.do("a", "shot", { a: 0, p });
+      const seen = g.run(5);
+      expect(seen).toContain("a:warp");
+      expect(seen).not.toContain("b:pop");
+      expect(Math.hypot(g.a.x - 60, g.a.y - 10), `power ${p}`).toBeLessThan(5);
+    }
+    const old = play(field(PORTAL), [{ at: v(24, 20) }]);
+    old.do("a", "shot", { a: 0, p: 1 });
+    old.run(5);
+    expect(Math.hypot(old.a.x - 60, old.a.y - 10), "a game already going plays as it did").toBeGreaterThan(8);
+  });
+
+  it("a ram gives a stroke back, takes no item, and nobody can touch you till your next flag", () => {
+    const g = struck(v(26, 20), ["jump"]);
+    g.do("a", "shot", { a: 0, p: 1 });
+    expect(g.run(4)).toEqual(expect.arrayContaining(["b:pop", "b:refund"]));
+    expect(g.b).toMatchObject({ strokes: 3, bag: ["jump"], spared: true, mode: "aim" });
+
+    Object.assign(g.a, { x: 20, y: 20 });
+    Object.assign(g.b, { x: 26, y: 20 });
+    g.do("a", "shot", { a: 0, p: 1 });
+    const again = g.run(4);
+    expect(again).not.toContain("b:pop");
+    expect(at(g.b), "the second one rolls straight through").toEqual([26, 20]);
+    expect(g.b.strokes).toBe(3);
+
+    Object.assign(g.b, { x: flag.x - 7, y: flag.y });
+    g.do("b", "shot", { a: 0, p: 0.3 });
+    expect(g.run(4)).toContain("b:checkpoint");
+    expect(g.b.spared).toBe(false);
+  });
+
+  it("the ball that rammed stops much sooner, so it rarely flies off the far side", () => {
+    const after = (rules: typeof NEW | typeof KIT) => {
+      const g = play(field(), [{ at: v(20, 20) }, { at: v(26, 20) }], rules);
+      g.do("a", "shot", { a: 0, p: 1 });
+      expect(g.run(8)).toContain("b:pop");
+      return g.a.x - 26;
+    };
+    expect(after(NEW)).toBeLessThan(after(KIT) * 0.6);
+  });
+
+  it("never takes you below one stroke, and an older game keeps its rules", () => {
+    const g = struck(v(26, 20));
+    g.b.strokes = 1;
+    g.do("a", "shot", { a: 0, p: 1 });
+    g.run(4);
+    expect(g.b).toMatchObject({ strokes: 1, spared: true });
+    const old = play(field(), [{ at: v(20, 20) }, { at: v(26, 20), bag: ["jump"] }]);
+    old.b.strokes = 4;
+    old.do("a", "shot", { a: 0, p: 1 });
+    old.run(4);
+    expect(old.b).toMatchObject({ strokes: 4, bag: [] });
+    expect(old.b.spared).toBeUndefined();
+  });
+
+  it("knocked into the water counts the same, your own shot in doesn't", () => {
+    const c = field({ zones: [{ kind: "water", poly: [v(30, 0), v(100, 0), v(100, 40), v(30, 40)] }] });
+    const splash = (by: "a" | "b") => {
+      const g = play(c, [{ at: v(22, 20) }, { at: v(28, 20) }], NEW);
+      g.b.strokes = 4;
+      g.do(by, "shot", { a: 0, p: 0.55 });
+      expect(g.run(4)).toContain("b:splash");
+      return g.b;
+    };
+    expect(splash("a")).toMatchObject({ strokes: 3, spared: true });
+    const own = splash("b");
+    expect(own.strokes).toBe(6);
+    expect(own.spared).toBeUndefined();
+  });
+
+  it("an iced shot goes about half as far, up from a fifth", () => {
+    const share = (rules: typeof NEW | typeof KIT) => {
+      const carry = (chill: boolean) => {
+        const g = play(field(), [{ at: v(20, 20) }], rules);
+        g.a.chill = chill;
+        g.do("a", "shot", { a: 0, p: 0.6 });
+        g.run(8);
+        return g.a.x - 20;
+      };
+      return carry(true) / carry(false);
+    };
+    expect(share(NEW)).toBeGreaterThan(0.42);
+    expect(share(NEW)).toBeLessThan(0.55);
+    expect(share(KIT)).toBeLessThan(0.25);
+  });
+
+  it("a gust leaves its owner's next shot alone", () => {
+    const g = play(field(), [{ at: v(20, 10), bag: ["gust"] }, { at: v(20, 30) }], NEW);
+    g.do("a", "fire", { i: 0, x: 20, y: 40 });
+    for (const by of ["a", "b"]) g.do(by, "shot", { a: 0, p: 0.5 });
+    g.run(8);
+    expect(g.a.y).toBeCloseTo(10, 5);
+    expect(g.b.y).toBeGreaterThan(30.6);
+  });
+
+  it("a boost pad and a bumper last three balls, not one", () => {
+    for (const item of ["pad", "bumper"] as const) {
+      const g = play(field(), [{ at: v(20, 20), bag: [item] }, { at: v(60, 5) }], NEW);
+      g.do("a", "fire", { i: 0, x: 24, y: 20 });
+      expect(g.s.patches[0].uses, item).toBe(3);
+      g.do("a", "shot", { a: 0, p: 0.35 });
+      g.run(6);
+      expect(g.s.patches[0].uses, item).toBeLessThan(3);
+      expect(g.s.patches[0].uses, item).toBeGreaterThan(0);
+    }
+  });
+
+  it("someone else's laser or mine gives a stroke back; your own doesn't", () => {
+    for (const item of ["laser", "mine"] as const) {
+      const g = struck(v(26, 20));
+      g.a.bag = [item];
+      const spot = item === "mine" ? v(29, 20) : v(26, 20);
+      g.do("a", "fire", { i: 0, item, ...spot });
+      g.run(1.5);
+      if (item === "mine") g.do("b", "shot", { a: 0, p: 0.3 });
+      const strokes = item === "mine" ? 4 : 3;
+      expect(g.run(4).concat(item), item).toContain(item);
+      expect(g.b, item).toMatchObject({ strokes, spared: true });
+      const own = struck(v(26, 20), [item]);
+      own.do("b", "fire", { i: 0, item, ...spot });
+      own.run(1.5);
+      if (item === "mine") own.do("b", "shot", { a: 0, p: 0.3 });
+      own.run(4);
+      expect(own.b.spared, `own ${item}`).toBeUndefined();
+    }
+  });
+});

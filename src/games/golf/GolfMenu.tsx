@@ -66,7 +66,7 @@ function ItemGuide({ match }: { match: MatchView }) {
       <SectionTitle className="pb-2">Items</SectionTitle>
       <Group className="bg-muted/50">
         {items.map((p) => {
-          const { icon: Ico, name, does } = itemOf(p, 1);
+          const { icon: Ico, name, does } = itemOf(p, 2);
           return (
             <div key={p} className="flex min-h-12 items-center gap-3 px-3 py-2">
               <Ico size={22} weight="bold" className="shrink-0" />

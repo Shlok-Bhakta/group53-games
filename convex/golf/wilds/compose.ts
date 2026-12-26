@@ -1,5 +1,6 @@
 import { calm, CHECK_R, compile, standable, v, type Course, type Power, type Vec } from "../engine";
 import { hyp } from "../dmath";
+import { scaleOf } from "../live";
 import { mix } from "../field";
 import { Board, box, disk, Frame, seg, toCourse } from "./board";
 import type { Leg } from "../wild";
@@ -346,14 +347,16 @@ const gapPoly = (p: Vec, poly: Vec[]) => {
 };
 
 const EVERY = 2;
+const EVERY_ON_MEGA = 1;
 function checkpoints(c: Course, legs: Leg[]): Vec[] {
   const w = compile(c),
-    out: Vec[] = [];
+    out: Vec[] = [],
+    every = scaleOf(c) > 1 ? EVERY_ON_MEGA : EVERY;
   let since = 0;
   legs.forEach((g, i) => {
-    if (i && legs[i - 1].kind !== "ride" && g.kind === "roll" && since >= EVERY) {
+    if (i && legs[i - 1].kind !== "ride" && g.kind === "roll" && since >= every) {
       const early = legs.slice(0, i - 1).some((o) => o.kind === "roll" && seg(g.from, o.from, o.to) < CHECK_R + 0.5);
-      const late = i >= legs.length - 1;
+      const late = every > EVERY_ON_MEGA && i >= legs.length - 1;
       if (!early && !late && calm(w, g.from) && standable(w, g.from)) {
         out.push(v(g.from.x, g.from.y));
         since = 0;

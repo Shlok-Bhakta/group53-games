@@ -3,6 +3,7 @@ import {
   boom,
   CUP_SAFE_R,
   explode,
+  spare,
   HAZARDS,
   groundUnder,
   inPoly,
@@ -24,7 +25,7 @@ import { hyp } from "./dmath";
 import { carried, FOOT, footAt, footWalks, KEG, lane, LIGHT, roadClock, roadUser, SURGE, surging, type Live, type Traffic } from "./wild";
 
 type Player = Sim & { id: string };
-type Mine = { x: number; y: number; live: boolean; laid?: boolean; on?: { i: number; x: number; y: number } };
+type Mine = { x: number; y: number; live: boolean; laid?: boolean; by?: string; on?: { i: number; x: number; y: number } };
 export type Scene = {
   live?: Live;
   tick: number;
@@ -32,7 +33,7 @@ export type Scene = {
   mines: Mine[];
   patches: Patch[];
   gone: boolean[];
-  strikes: { x: number; y: number; t: number }[];
+  strikes: { x: number; y: number; t: number; by?: string }[];
 };
 type Say = (ev: Ev, id?: string) => void;
 
@@ -93,21 +94,22 @@ export function blowFog(s: Scene, c: Course, from: Vec, dir: Vec, reach: number)
 const lightKeg = (s: Scene, i: number, t: number) => {
   if (s.live!.kegs[i] === KEG.whole) s.live!.kegs[i] = t;
 };
-export function detonate(s: Scene, c: Course, at: Vec, r: number, say: Say, not?: string) {
+export function detonate(s: Scene, c: Course, at: Vec, r: number, say: Say, not?: string, by?: string) {
   const t = s.tick / 240;
-  for (const b of s.balls) if (b.id !== not && inPlay(b) && b.z < 3 && far(b, at) < r + b.r) boom(c, b, at.x, at.y, 20);
+  for (const b of s.balls)
+    if (b.id !== not && inPlay(b) && b.z < 3 && far(b, at) < r + b.r && boom(c, b, at.x, at.y, 20) && by && by !== b.id) spare(b);
   (c.wild?.kegs ?? []).forEach((k, i) => far(k, at) < r + KEG.r + 0.6 && lightKeg(s, i, t + 0.25));
   for (const m of s.mines)
     if (m.live && far(m, at) < r) {
       m.live = false;
       say({ type: "mine", x: m.x, y: m.y, power: 1 });
-      detonate(s, c, m, MINE_R, say);
+      detonate(s, c, m, MINE_R, say, undefined, m.by);
     }
   lift(s, c, at, Math.max(6, r * REVEAL.blast));
 }
 
 const hubOf = (m: Mover): Vec => (m.kind === "windmill" ? m.hub : "at" in m ? m.at : { x: (m.a.x + m.b.x) / 2, y: (m.a.y + m.b.y) / 2 });
-function strikeLaser(s: Scene, c: Course, at: Vec, say: Say) {
+function strikeLaser(s: Scene, c: Course, at: Vec & { by?: string }, say: Say) {
   const live = s.live!,
     t = s.tick / 240,
     r = LASER_R * scaleOf(c);
@@ -123,9 +125,10 @@ function strikeLaser(s: Scene, c: Course, at: Vec, say: Say) {
   (c.wild?.traffic ?? []).forEach((tr, i) => {
     if (touchesLane(tr, live, t, at, r)) live.wrecked[i] = true;
   });
-  detonate(s, c, at, r, say);
+  detonate(s, c, at, r, say, undefined, at.by);
   c.portals.forEach((_, i) => {
-    for (const end of [0, 1]) if (far(portalPoint(c, i * 2 + end), at) < 2) detonate(s, c, portalPoint(c, i * 2 + 1 - end), 2, say);
+    for (const end of [0, 1])
+      if (far(portalPoint(c, i * 2 + end), at) < 2) detonate(s, c, portalPoint(c, i * 2 + 1 - end), 2, say, undefined, at.by);
   });
   lift(s, c, at, 10 * scaleOf(c));
   say({ type: "boom", x: at.x, y: at.y, power: 1 });
@@ -241,7 +244,7 @@ export function beforeBalls(s: Scene, w: World, say: Say) {
     if (m.live && m.laid && minedLanes(s, c, m).some((tr) => touchesLane(tr, live, t, m, 0.25))) {
       m.live = false;
       say({ type: "mine", x: m.x, y: m.y, power: 1 });
-      detonate(s, c, m, MINE_R, say);
+      detonate(s, c, m, MINE_R, say, undefined, m.by);
     }
 }
 
@@ -252,7 +255,7 @@ export function rideAlong(s: Scene, c: Course) {
 }
 
 export function goOff(s: Scene, c: Course, say: Say) {
-  for (const d of s.live!.due.splice(0)) detonate(s, c, d, d.r, say, d.not);
+  for (const d of s.live!.due.splice(0)) detonate(s, c, d, d.r, say, d.not, d.by);
 }
 
 export function afterBalls(s: Scene, w: World, say: Say, give: (b: Player) => void) {

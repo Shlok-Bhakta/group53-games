@@ -10,7 +10,7 @@ import { FullscreenStage } from "@/components/game/floating";
 import { cn } from "@/lib/utils";
 import * as sound from "./audio";
 import type { Camera } from "./toy";
-import { BESIDE_RAIL, Dock, RoundBar, TargetHint, TopBar, ViewToggle, Weather, type Hud } from "./Hud";
+import { BESIDE_RAIL, Dock, LookHint, RoundBar, TargetHint, TopBar, ViewButtons, Weather, type Hud } from "./Hud";
 import { HoleResult } from "./HoleResult";
 import { useGolfLoop, type Aim, type Box, type History, type Target } from "./useGolfLoop";
 import { useGolfNet } from "./useGolfNet";
@@ -90,6 +90,10 @@ export default function GolfWorld({ course: COURSE, deep, hole, round }: Props) 
   const gl = useRef<HTMLCanvasElement>(null);
   const view3d = use3D(gl, COURSE, WORLD, deep);
   const { rigRef, sceneRef } = view3d;
+  const [wantsLook, setWantsLook] = useState(false);
+  const looking = wantsLook && view3d.live;
+  const lookingRef = useRef(looking);
+  lookingRef.current = looking;
   const cam = useRef<Camera>({ x: COURSE.tee.x, y: COURSE.tee.y, s: 16, ox: 0, oy: 0 });
   const box = useRef<Box>({ w: 0, h: 0, fit: 4, play: 16, top: 90, bottom: 120, left: 0, right: 0, panned: 0, big: true });
   const [big, setBig] = useState(true);
@@ -265,6 +269,9 @@ export default function GolfWorld({ course: COURSE, deep, hole, round }: Props) 
     v.toYaw = yaw;
     v.toPitch = Math.max(PITCH.least, Math.min(PITCH.most, pitch));
   };
+  const turnFrom = (p: Vec) => {
+    gesture.current = { kind: "turn", from: p, yaw: rigRef.current.yaw, pitch: rigRef.current.pitch };
+  };
   const zoomBy = useEffectEvent((by: number) => {
     cam.current.s = zoomed(cam.current.s * by);
     box.current.panned = performance.now();
@@ -294,10 +301,8 @@ export default function GolfWorld({ course: COURSE, deep, hole, round }: Props) 
       return;
     }
     const m = mine();
-    if (rigRef.current.on && (e.shiftKey || e.button === 2)) {
-      gesture.current = { kind: "turn", from: p, yaw: rigRef.current.yaw, pitch: rigRef.current.pitch };
-      return;
-    }
+    if (rigRef.current.on && (e.shiftKey || e.button === 2)) return turnFrom(p);
+    if (lookingRef.current && !(m?.mode === "roll" && (m.shot === "brake" || m.shot === "jump"))) return turnFrom(p);
     if (!m || !e.isPrimary) {
       gesture.current = { kind: "pan" };
       return;
@@ -366,6 +371,7 @@ export default function GolfWorld({ course: COURSE, deep, hole, round }: Props) 
     if (left === 0) gesture.current = null;
     else if ((g?.kind === "pinch" || g?.kind === "orbit") && g.ids.includes(id)) {
       if (left > 1) startPinch([...pointers.current.keys()].slice(-2) as [number, number]);
+      else if (lookingRef.current) turnFrom([...pointers.current.values()][0]);
       else gesture.current = { kind: "pan" };
     }
   };
@@ -447,6 +453,7 @@ export default function GolfWorld({ course: COURSE, deep, hole, round }: Props) 
     if (!p || !hud.can[i]) return;
     if (TARGETED.includes(p) && phaseOf(p, hud.kit) !== "before") {
       setTarget(target?.i === i ? null : { i, kind: p });
+      setWantsLook(false);
       return;
     }
     if (INSTANT.includes(p)) sound.pickup();
@@ -481,8 +488,19 @@ export default function GolfWorld({ course: COURSE, deep, hole, round }: Props) 
       )}
       <Weather wind={(hud.ready ? hud.wind : COURSE.wind) ?? null} lava={hud.lava} lowered={!!aimingWith || !!round?.banner} />
       {view3d.can && (
-        <ViewToggle on={view3d.on} loading={view3d.loading} lowered={!!aimingWith || !!round?.banner} onClick={view3d.toggle} />
+        <ViewButtons
+          on={view3d.on}
+          loading={view3d.loading}
+          lowered={!!aimingWith || !!round?.banner}
+          looking={looking}
+          onToggle={view3d.toggle}
+          onLook={() => {
+            setTarget(null);
+            setWantsLook(!looking);
+          }}
+        />
       )}
+      {looking && !aimingWith && !round?.banner && <LookHint onDone={() => setWantsLook(false)} />}
       <TargetHint target={aimingWith} kit={hud.kit} onCancel={() => setTarget(null)} />
       {round?.banner && (
         <div className={cn("absolute inset-x-0 top-[calc(var(--safe-top)+92px)] z-20 flex justify-center", BESIDE_RAIL)}>

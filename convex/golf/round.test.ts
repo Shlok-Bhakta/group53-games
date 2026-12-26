@@ -157,7 +157,7 @@ describe("a turn-based round", () => {
     const t = setup();
     const { id } = await game(t, 2, "golf:turns", { course: 1, holes: 3 }, false);
     const { kit, ...before } = await stateOf(t, id);
-    expect(kit).toBe(1);
+    expect(kit).toBe(2);
     await t.run((ctx) => ctx.db.patch(id, { state: before }));
     await t.action(internal.golf.build, { id });
     const { s } = await worldNow(t, id);
@@ -525,8 +525,8 @@ describe("a generated round", () => {
     const { id, seats } = await game(t, 2, "golf:turns", { ...settings, shotTime: 60 });
     const c = await courseOfHole(t, id, 0);
     const { s } = await worldNow(t, id);
-    expect(s.rules).toMatchObject({ kit: 1, cap: Math.round(c.par * 1.6) + 2 });
-    expect(s.balls.every((b) => b.kit === 1)).toBe(true);
+    expect(s.rules).toMatchObject({ kit: 2, cap: Math.round(c.par * 1.6) + 2 });
+    expect(s.balls.every((b) => b.kit === 2)).toBe(true);
     const m = await get(t, id);
     expect(m.turn).toBe(seats[0].userId);
     await t.action(internal.golf.caddie, { id, moveCount: m.moveCount, why: "timeout" });
@@ -588,6 +588,27 @@ describe("previews", () => {
     const me = await signedIn(t);
     const p = await me.as.query(api.golf.preview, { mode: "golf:turns", settings: { course: 2, holes: 3 } });
     expect(p!.holes.map((h) => h?.name)).toEqual(["Thin Ice", "Zamboni", "Snowplow"]);
+  });
+
+  test("changing the seed stops making the old one's holes, unless somebody else is still looking", async () => {
+    const t = setup();
+    const [me, other] = [await signedIn(t, "Chris"), await signedIn(t, "Sam")];
+    const ask = (who: typeof me, seed: number) =>
+      who.as.mutation(api.golf.requestPreview, { mode: "golf:turns", settings: { holes: 3, seed } });
+    const lanes = () => t.run(async (ctx) => (await ctx.db.system.query("_scheduled_functions").collect()).length);
+    const next = (seed: number) => t.query(internal.golf.previewNext, { key: genKey({ seed }), n: 0 });
+    await ask(me, 1);
+    await ask(other, 1);
+    expect(await lanes()).toBe(2);
+    await ask(me, 2);
+    expect([await next(1), await next(2)]).toEqual(["make", "make"]);
+    await ask(other, 2);
+    expect([await next(1), await next(2)]).toEqual(["stop", "make"]);
+    expect(await lanes()).toBe(4);
+    await ask(me, 1);
+    expect(await next(1)).toBe("make");
+    expect(await lanes(), "going back to it starts it again").toBe(6);
+    expect(await next(3), "nobody ever asked for it").toBe("stop");
   });
 
   test("a generated one fills in, and a game on that seed plays exactly those holes", async () => {

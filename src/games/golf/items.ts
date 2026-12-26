@@ -312,4 +312,19 @@ const NEW_ITEMS = Object.fromEntries(Object.entries(ITEMS).map(([p, item]) => [p
   Power,
   ItemUI
 >;
-export const itemOf = (p: Power, kit: number) => (kit ? NEW_ITEMS : ITEMS)[p];
+const KINDER_ITEMS: Record<Power, ItemUI> = {
+  ...NEW_ITEMS,
+  phase: { ...NEW_ITEMS.phase, catch: "It carries about 24 units flat out, and has to stop on solid ground or you blow up." },
+  freeze: {
+    ...NEW_ITEMS.freeze,
+    does: "Tap a spot. Water and lava there turn to ice, and balls there are iced: their next shot goes about half as far.",
+  },
+  gust: {
+    ...NEW_ITEMS.gust,
+    does: "A gale blows the way you point and clears the fog. Everyone else's next shot feels it once.",
+    catch: undefined,
+  },
+  pad: { ...NEW_ITEMS.pad, does: ITEMS.pad.does, catch: "Three balls, yours included. One pad at a time." },
+  bumper: { ...NEW_ITEMS.bumper, does: ITEMS.bumper.does, catch: "Three hits. Not by the cup or on a pad." },
+};
+export const itemOf = (p: Power, kit: number) => (kit >= 2 ? KINDER_ITEMS : kit ? NEW_ITEMS : ITEMS)[p];

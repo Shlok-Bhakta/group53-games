@@ -67,13 +67,14 @@ type Replay = { s: WorldState; cmds: Cmd[]; acts: Cmd[]; k: number; t: number; b
 
 function statusOf(b: Ball) {
   if (b.t < b.frozenUntil) return "Frozen";
-  if (b.chill) return b.kit ? "Iced: 1/5 carry" : "Iced: half carry";
+  if (b.chill) return b.kit === 1 ? "Iced: 1/5 carry" : "Iced: half carry";
   if (b.slimed) return "Slimed: half carry";
   if (b.adrift) return "Drifting";
   if (b.t < b.stunUntil) return "Stunned";
   if (b.rattled) return "Rattled";
   if (b.t < b.blindUntil) return "Blinded";
   if (b.t < b.shieldUntil) return "Shielded";
+  if (b.spared) return "Safe to next flag";
   if (b.t < b.coffeeUntil) return "Caffeinated";
   return null;
 }
@@ -316,6 +317,9 @@ export function useGolfLoop(props: LoopProps) {
             if (isMe) sound.pickup();
             fx.current.push({ kind: "spark", x: ev.x, y: ev.y, t, seed });
             if (isMe) fx.current.push({ kind: "label", x: ev.x, y: ev.y, t, seed, text: `Stole ${itemOf(ev.item, mine?.kit ?? 0).name}` });
+            break;
+          case "refund":
+            if (isMe) fx.current.push({ kind: "label", x: ev.x, y: ev.y - 1.4, t, seed, text: "1 stroke back" });
             break;
           case "robbed":
             if (isMe) fx.current.push({ kind: "label", x: ev.x, y: ev.y, t, seed, text: `Lost ${itemOf(ev.item, mine?.kit ?? 0).name}` });

@@ -798,6 +798,12 @@ function drawStatus(ctx: Ctx, b: Sim, at: Vec, t: number) {
       ctx.globalAlpha = base;
     }
   }
+  if (b.spared && b.mode !== "out" && now >= b.shieldUntil) {
+    circ(ctx, at.x, at.y, r * 1.7);
+    ctx.strokeStyle = C.shield;
+    ctx.lineWidth = 0.1;
+    ctx.stroke();
+  }
   if (now < b.coffeeUntil) {
     const base = ctx.globalAlpha;
     ctx.strokeStyle = C.steam;

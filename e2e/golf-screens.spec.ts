@@ -256,5 +256,13 @@ for (const scheme of ["dark", "light"] as const) {
       })
       .toBe(1);
     await shot("hole");
+    await page.getByRole("button", { name: "Look around" }).click();
+    await page.mouse.move(200, 430);
+    await page.mouse.down();
+    await page.mouse.move(330, 380, { steps: 5 });
+    await page.mouse.up();
+    await shot("looking");
+    await page.setViewportSize({ width: 852, height: 393 });
+    await shot("looking-landscape");
   });
 }

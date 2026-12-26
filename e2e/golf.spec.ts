@@ -35,10 +35,13 @@ const cameraOn = (page: Page) =>
   );
 async function teedUp(page: Page) {
   await expect
-    .poll(async () => {
-      const me = await meOn(page);
-      return (await balls(page)).find((b) => b.id === me)?.mode;
-    })
+    .poll(
+      async () => {
+        const me = await meOn(page);
+        return (await balls(page)).find((b) => b.id === me)?.mode;
+      },
+      { timeout: COURSE_UP_MS },
+    )
     .toBe("aim");
 }
 const meOn = (page: Page) => page.evaluate(() => (window as unknown as { __golf?: { me(): string } }).__golf?.me());
@@ -228,9 +231,11 @@ test("a hole: sink it, see the score on both phones, go on to the next, and it's
   await expect(pa.getByRole("link", { name: "Play Bumper Plains" })).toContainText("Play from hole 2");
 });
 
-type Deep = { on: boolean; k: number };
+type Deep = { on: boolean; k: number; yaw: number; pitch: number; held: boolean };
 const deepOn = (page: Page) =>
-  page.evaluate(() => (window as unknown as { __golf?: { deep(): Deep } }).__golf?.deep() ?? { on: false, k: 0 });
+  page.evaluate(
+    () => (window as unknown as { __golf?: { deep(): Deep } }).__golf?.deep() ?? { on: false, k: 0, yaw: 0, pitch: 0, held: false },
+  );
 const in3D = (page: Page) => expect.poll(async () => (await deepOn(page)).k, { timeout: COURSE_UP_MS }).toBe(1);
 
 test("Golf 3D is its own game: its card, its three modes, and a practice hole in 3D that a drag shoots on", async ({ phones }) => {
@@ -257,11 +262,25 @@ test("Golf 3D is its own game: its card, its three modes, and a practice hole in
 
   const canvas = (await page.getByLabel(/hole 1$/).boundingBox())!;
   const at = { x: canvas.width / 2, y: canvas.height / 2 };
-  await page.mouse.move(at.x, at.y);
-  await page.mouse.down();
-  await page.mouse.move(at.x, at.y + 60, { steps: 4 });
-  await page.mouse.up();
+  const drag = async (dx: number, dy: number) => {
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    await page.mouse.move(at.x + dx, at.y + dy, { steps: 4 });
+    await page.mouse.up();
+  };
   const me = await meOn(page);
+  const look = page.getByRole("button", { name: "Look around" });
+  await look.click();
+  await expect(look).toHaveAttribute("aria-pressed", "true");
+  const before = await deepOn(page);
+  await drag(90, 40);
+  await expect.poll(async () => (await deepOn(page)).yaw - before.yaw, "a drag turns the view").toBeGreaterThan(0.4);
+  await expect.poll(async () => (await deepOn(page)).pitch - before.pitch, "and tilts it").toBeGreaterThan(0.15);
+  expect((await balls(page)).find((b) => b.id === me)?.strokes, "looking around never shoots").toBe(0);
+  await page.getByRole("button", { name: "Putt" }).click();
+  await expect(look).toHaveAttribute("aria-pressed", "false");
+  expect((await deepOn(page)).held, "the angle stays for the putt").toBe(true);
+  await drag(0, 60);
   await expect.poll(async () => (await balls(page)).find((b) => b.id === me)?.strokes).toBe(1);
 
   await cube.click();

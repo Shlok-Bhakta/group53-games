@@ -61,7 +61,7 @@ export type Live = {
   scout: (string | null)[];
   own: (string | null)[];
   trails: { by: string; pts: Vec[]; done?: boolean }[];
-  due: { x: number; y: number; r: number; not?: string }[];
+  due: { x: number; y: number; r: number; not?: string; by?: string }[];
   light?: Light;
   surge?: { shots: number; at: number };
   foot?: { a: Vec; b: Vec; from: number; not?: string };

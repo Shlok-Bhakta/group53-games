@@ -8,6 +8,7 @@ import {
   byTheCup,
   carry,
   explode,
+  spare,
   brake,
   closest,
   compile,
@@ -81,7 +82,7 @@ export const ELEPHANT = { range: 16, hit: 30, stun: 2, recoil: 16 };
 export const STORM = { r: 5, life: 7, every: 0.8, bolt: 1.8, hit: 15, stun: 1.5 };
 export const FREEZE_R = 4.2;
 const STEAL_SPEED = 8;
-export const RAM = { speed: 20, keep: 0.85 };
+export const RAM = { speed: 20, keep: 0.85, kinderKeep: 0.55 };
 const FROM_TEE = 1;
 export const SHOVE = { range: 16, speed: 9 };
 export const TELEPORT = { range: 14 };
@@ -156,7 +157,7 @@ export type WorldState = {
   gone: boolean[];
   goneBack: number[];
   mines: Mine[];
-  strikes: { x: number; y: number; t: number }[];
+  strikes: { x: number; y: number; t: number; by?: string }[];
   patches: Patch[];
   missiles: Missile[];
   storms: Storm[];
@@ -698,7 +699,7 @@ function useItem(s: WorldState, c: Course, b: Ball, cmd: Cmd, w: World) {
   if (!spot) return fizzle(at);
   const on = spot.on ? { on: spot.on } : {};
   if (item === "pad" || item === "bumper") {
-    const uses = kit ? 1 : item === "pad" ? PAD.uses : PLACED_BUMPER.uses;
+    const uses = b.kit === 1 ? 1 : item === "pad" ? PAD.uses : PLACED_BUMPER.uses;
     const r = item === "pad" ? PAD.r * (kit ? Math.sqrt(far) : 1) : placedBumperR(uses);
     if (!placeable(s, c, w, b, at, r)) return fizzle(at);
     b.bag.splice(i, 1);
@@ -720,7 +721,7 @@ function useItem(s: WorldState, c: Course, b: Ball, cmd: Cmd, w: World) {
     return;
   }
   b.bag.splice(i, 1);
-  if (item === "laser") s.strikes.push({ x: at.x, y: at.y, t: t + 0.9 });
+  if (item === "laser") s.strikes.push({ x: at.x, y: at.y, t: t + 0.9, ...((b.kit ?? 0) >= 2 ? { by: b.id } : {}) });
   else if (item === "mine")
     s.mines.push({
       x: at.x,
@@ -776,6 +777,7 @@ function useItem(s: WorldState, c: Course, b: Ball, cmd: Cmd, w: World) {
       by: b.id,
       ...rounds(ROUNDS.wind),
       ...lasts("wind"),
+      ...((b.kit ?? 0) >= 2 ? { shots: { [b.id]: 1 } } : {}),
     });
     if (s.live) blowFog(scene(s), c, from, dir, 30 * far);
     s.events.push({ tick: s.tick, id: b.id, ev: { type: "gust", x: b.x, y: b.y, power: 1 } });
@@ -1051,10 +1053,12 @@ function rams(s: WorldState, a: Ball, b: Ball, safe: boolean[], hot?: Ball) {
   const first = hot ? hot === a : hyp(a.vx, a.vy) >= hyp(b.vx, b.vy);
   const [hitter, victim] = first ? [a, b] : [b, a];
   if (!victim.home || victim.t < victim.shieldUntil || safe[first ? 1 : 0]) return false;
-  hitter.vx *= RAM.keep;
-  hitter.vy *= RAM.keep;
-  steal(s, hitter, victim);
+  const keep = (hitter.kit ?? 0) < 2 ? RAM.keep : RAM.kinderKeep;
+  hitter.vx *= keep;
+  hitter.vy *= keep;
+  if ((victim.kit ?? 0) < 2) steal(s, hitter, victim);
   explode(victim);
+  spare(victim);
   s.events.push({ tick: s.tick, id: hitter.id, ev: { type: "clack", x: victim.x, y: victim.y, power: 1 } });
   return true;
 }
@@ -1302,7 +1306,10 @@ export function fingerprint(s: WorldState) {
   for (const m of s.mines) mix(m.live ? m.x : -m.x);
   for (const d of s.done ?? []) for (const n of [d.strokes, d.tick, d.bag.length]) mix(n);
   if (s.live) {
-    const text = JSON.stringify([s.live, s.balls.map((b) => [b.home, b.cp, b.mode, b.ride, b.gust, b.slimed, b.adrift, b.armed, b.shot])]);
+    const text = JSON.stringify([
+      s.live,
+      s.balls.map((b) => [b.home, b.cp, b.mode, b.ride, b.gust, b.slimed, b.adrift, b.armed, b.shot, ...(b.spared ? [1] : [])]),
+    ]);
     for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
   }
   return h >>> 0;

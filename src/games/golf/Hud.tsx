@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type Ref } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowRightIcon,
+  BinocularsIcon,
   CaretLeftIcon,
   CornersInIcon,
   CornersOutIcon,
@@ -182,23 +183,63 @@ function WindVane({ wind }: { wind: Wind }) {
   );
 }
 
-export function ViewToggle({ on, loading, lowered, onClick }: { on: boolean; loading: boolean; lowered: boolean; onClick: () => void }) {
+export function ViewButtons({
+  on,
+  loading,
+  lowered,
+  looking,
+  onToggle,
+  onLook,
+}: {
+  on: boolean;
+  loading: boolean;
+  lowered: boolean;
+  looking: boolean;
+  onToggle: () => void;
+  onLook: () => void;
+}) {
   return (
-    <FloatButton
-      aria-label="3D view"
-      aria-pressed={on}
-      aria-busy={loading}
-      onClick={onClick}
+    <div
       className={cn(
-        "absolute right-3 z-10 transition-[top] duration-200 phone-landscape:right-[max(12px,var(--safe-right))]",
+        "absolute right-3 z-10 flex flex-col gap-2 transition-[top] duration-200 phone-landscape:right-[max(12px,var(--safe-right))]",
         lowered
           ? "top-[calc(var(--safe-top)+148px)] phone-landscape:top-[calc(max(12px,var(--safe-top))+56px)]"
           : "top-[calc(var(--safe-top)+92px)] phone-landscape:top-[max(12px,var(--safe-top))]",
-        on && "bg-primary text-primary-foreground",
       )}
     >
-      <CubeIcon size={24} weight={on ? "fill" : "bold"} className={cn(loading && "motion-safe:animate-spin")} />
-    </FloatButton>
+      <FloatButton
+        aria-label="3D view"
+        aria-pressed={on}
+        aria-busy={loading}
+        onClick={onToggle}
+        className={cn(on && "bg-primary text-primary-foreground")}
+      >
+        <CubeIcon size={24} weight={on ? "fill" : "bold"} className={cn(loading && "motion-safe:animate-spin")} />
+      </FloatButton>
+      {on && !loading && (
+        <FloatButton
+          aria-label="Look around"
+          aria-pressed={looking}
+          onClick={onLook}
+          className={cn(looking && "bg-primary text-primary-foreground")}
+        >
+          <BinocularsIcon size={24} weight={looking ? "fill" : "bold"} />
+        </FloatButton>
+      )}
+    </div>
+  );
+}
+
+export function LookHint({ onDone }: { onDone: () => void }) {
+  return (
+    <div className={cn("absolute inset-x-0 top-[calc(var(--safe-top)+92px)] z-10 flex justify-center px-16", BESIDE_RAIL)}>
+      <FloatPill className="py-1 pl-4 pr-1 font-display text-callout">
+        Drag to look around
+        <Button size="sm" onClick={onDone} className="rounded-full px-4">
+          Putt
+        </Button>
+      </FloatPill>
+    </div>
   );
 }
 

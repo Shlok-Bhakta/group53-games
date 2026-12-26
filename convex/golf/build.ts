@@ -54,7 +54,7 @@ function boxesFor(c: Course, level: number, seed: number): Vec[] {
   return [...c.boxes, ...extra];
 }
 
-const GENERATOR = 5;
+const GENERATOR = 6;
 export const genKey = (s: Settings) => `g${GENERATOR}:${s.seed ?? 1}:${s.biome ?? MIXED}:${s.mega ?? 1}`;
 
 export const slotOf = (s: Settings, n: number) => (s.mega !== 0 && n > 0 && n === holeCount(s) - 1 ? FINALE : n);

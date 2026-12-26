@@ -360,6 +360,7 @@ export const BLIND_S = 3.5;
 export const JUMBO = 2.2;
 export const CHILL = 0.7;
 export const DEEP_CHILL = 0.45;
+const chillOf = (kit = 0) => (kit === 1 ? DEEP_CHILL : CHILL);
 export const SLIMED = 0.7;
 export const PAD = { r: 1.1, speed: 24, uses: 3, rounds: 3 };
 export const PLACED_BUMPER = { uses: 3, rounds: 3, kick: 6 };
@@ -407,6 +408,7 @@ export type Ev =
         | "surge"
         | "fuse"
         | "drop"
+        | "refund"
         | "hitch";
       x: number;
       y: number;
@@ -455,8 +457,8 @@ export type Sim = {
   r: number;
   cartT: number;
   gone: boolean[];
-  mines: { x: number; y: number; live: boolean; laid?: boolean }[];
-  strikes: { x: number; y: number; t: number }[];
+  mines: { x: number; y: number; live: boolean; laid?: boolean; by?: string }[];
+  strikes: { x: number; y: number; t: number; by?: string }[];
   outGround: Ground | null;
   history: Snapshot[];
   events: Ev[];
@@ -486,6 +488,7 @@ export type Sim = {
   kit?: number;
   live?: Live;
   slimed?: boolean;
+  spared?: boolean;
   gust?: Vec;
   flown?: boolean;
   adrift?: number;
@@ -774,7 +777,9 @@ export function newSim(course: Course, seed = 53): Sim {
   };
 }
 
-export const maxSpeed = (sim: Sim) => MAX_SPEED * (sim.armed === "rocket" ? 1.8 : 1);
+const GHOST_TOP = 0.48;
+export const maxSpeed = (sim: Sim) =>
+  MAX_SPEED * (sim.armed === "rocket" ? 1.8 : sim.armed === "phase" && (sim.kit ?? 0) >= 2 ? GHOST_TOP : 1);
 
 export function canShoot(sim: Sim) {
   if ((!sim.multi && sim.strokes >= MAX_STROKES) || sim.t < sim.frozenUntil || sim.t < sim.stunUntil) return false;
@@ -800,7 +805,7 @@ export function shoot(sim: Sim, angle: number, power: number) {
     k = Math.min(1.45, k * 1.4 + 0.08);
     a += (rng(sim.seed + Math.round(sim.t * 240))() - 0.5) * 0.36;
   }
-  const speed = maxSpeed(sim) * k * (sim.chill ? (sim.kit ? DEEP_CHILL : CHILL) : 1) * (sim.slimed ? SLIMED : 1);
+  const speed = maxSpeed(sim) * k * (sim.chill ? chillOf(sim.kit) : 1) * (sim.slimed ? SLIMED : 1);
   if (sim.chill) sim.chill = false;
   if (sim.slimed) sim.slimed = false;
   sim.vx = dcos(a) * speed;
@@ -856,7 +861,8 @@ export const OUT_S = 1.1;
 
 export const byTheCup = (c: Course, sim: Sim) =>
   !!sim.home && [c.cup, ...(c.cups ?? [])].some((k) => hyp(k.x - sim.x, k.y - sim.y) < CUP_SAFE_R);
-export const onPad = (sim: Sim) => sim.era === 2 && !!sim.home && hyp(sim.home.x - sim.x, sim.home.y - sim.y) < PAD_SAFE_R;
+export const onPad = (sim: Sim) =>
+  sim.era === 2 && !!sim.home && (!!sim.spared || hyp(sim.home.x - sim.x, sim.home.y - sim.y) < PAD_SAFE_R);
 export const untouchable = (c: Course, sim: Sim) => sim.t < sim.shieldUntil || byTheCup(c, sim) || onPad(sim);
 
 export function explode(sim: Sim) {
@@ -872,6 +878,14 @@ export function explode(sim: Sim) {
   sim.knocked = true;
   sim.rest = { ...home };
   setMode(sim, "out");
+}
+
+export function spare(sim: Sim) {
+  if ((sim.kit ?? 0) < 2 || sim.spared) return;
+  sim.spared = true;
+  if (sim.strokes <= 1) return;
+  sim.strokes--;
+  sim.events.push({ type: "refund", x: sim.x, y: sim.y, power: 1 });
 }
 
 export function boom(c: Course, sim: Sim, x: number, y: number, speed: number) {
@@ -994,6 +1008,7 @@ export function setMode(sim: Sim, mode: Sim["mode"]) {
 const GRAZE = 1;
 const RIVAL = 1.6;
 const MOST_WARPS = 8;
+const OUT_OF_PORTAL = 3.6;
 
 function bar(sim: Sim, at: Vec, angle: number, L: number, w: number, omega: number) {
   const tip = { x: at.x + dcos(angle) * L, y: at.y + dsin(angle) * L };
@@ -1148,6 +1163,7 @@ function hazard(sim: Sim, g: Ground) {
   sim.r = BALL_R;
   sim.cartT = 0;
   if (!(sim.knockFree && sim.knocked) && !sim.scout) sim.strokes++;
+  else if (sim.knocked && sim.home) spare(sim);
   if (sim.slimed) sim.slimed = false;
   if (sim.home) sim.rest = { ...sim.home };
   else if (sim.knocked) sim.rest = { ...sim.safe };
@@ -1162,6 +1178,7 @@ function reachCheckpoint(sim: Sim, cps: Vec[]) {
     if (hyp(sim.x - k.x, sim.y - k.y) >= CHECK_R) continue;
     sim.cp = i;
     sim.home = { x: k.x, y: k.y };
+    if (sim.spared) sim.spared = false;
     sim.events.push({ type: "checkpoint", x: k.x, y: k.y, power: i });
     return;
   }
@@ -1593,7 +1610,7 @@ export function stepBall(sim: Sim, world: World, dt = DT) {
     m.live = false;
     sim.events.push({ type: "mine", x: m.x, y: m.y, power: 1 });
     if (sim.live) {
-      sim.live.due.push({ x: m.x, y: m.y, r: MINE_R });
+      sim.live.due.push({ x: m.x, y: m.y, r: MINE_R, by: m.by });
       if (!m.laid) blast(sim, m.x, m.y, 20);
       continue;
     }
@@ -1687,8 +1704,17 @@ export function stepBall(sim: Sim, world: World, dt = DT) {
         tilt.x = there.x;
         tilt.y = there.y;
         sim.events.push({ type: "warp", x: to.x, y: to.y, power: 1 });
+        const calmer = (sim.kit ?? 0) >= 2;
+        if (calmer) {
+          const v = len(sim.vx, sim.vy),
+            most = Math.sqrt(2 * DECEL[groundAt(world, to)] * OUT_OF_PORTAL);
+          if (v > most) {
+            sim.vx *= most / v;
+            sim.vy *= most / v;
+          }
+        }
         if (sim.live) {
-          sim.live.due.push({ x: to.x, y: to.y, r: 0.9, not: sim.id });
+          if (!calmer) sim.live.due.push({ x: to.x, y: to.y, r: 0.9, not: sim.id });
           sim.warps = (sim.warps ?? 0) + 1;
           if (sim.warps > MOST_WARPS) sim.vx = sim.vy = 0;
         }

@@ -196,7 +196,7 @@ export function spiral(b: Board): boolean {
 const LAND = ["trees", "sand", "puddle", "hill", "bumpers"];
 export function mega(b: Board): boolean {
   const { R, pick, chance } = b.rand;
-  const count = pick([9, 10, 11, 12]);
+  const count = pick([7, 8, 9]);
   const pts: Vec[] = [v(0, 0)];
   let deg = -90,
     swing = pick([-1, 1]);
@@ -207,7 +207,7 @@ export function mega(b: Board): boolean {
     let put = false;
     for (let k = 0; k < 60 && !put; k++) {
       const d = pts.length === 1 ? deg : deg + pick([20, 35, 50, 70, 90, 110]) * (k > 25 ? pick([-1, 1]) : swing);
-      const to = new Frame(from, d).at(R(22, 40));
+      const to = new Frame(from, d).at(R(20, 34));
       const x0 = Math.min(lo.x, to.x),
         x1 = Math.max(hi.x, to.x),
         y0 = Math.min(lo.y, to.y),
@@ -224,7 +224,7 @@ export function mega(b: Board): boolean {
       put = true;
     }
     if (!put) {
-      if (pts.length > 7) break;
+      if (pts.length > 6) break;
       return false;
     }
   }
