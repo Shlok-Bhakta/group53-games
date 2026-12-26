@@ -15,7 +15,10 @@ export const golfTables = {
     .index("by_match", ["matchId"]),
   golfCourses: defineTable({ matchId: v.id("matches"), n: v.number(), course: v.any() }).index("by_match", ["matchId", "n"]),
   golfPreviews: defineTable({ key: v.string(), n: v.number(), course: v.any(), at: v.number() }).index("by_key", ["key", "n"]),
-  golfPreviewJobs: defineTable({ key: v.string(), total: v.number(), at: v.number() }).index("by_key", ["key"]),
+  golfPreviewJobs: defineTable({ key: v.string(), total: v.number(), at: v.number(), wantedBy: v.optional(v.array(v.id("users"))) }).index(
+    "by_key",
+    ["key"],
+  ),
   golfPlayers: defineTable({ worldId: v.id("golfWorlds"), userId: v.id("users"), joinedAt: v.number() }).index("by_world", ["worldId"]),
   golfCommands: defineTable({
     worldId: v.id("golfWorlds"),

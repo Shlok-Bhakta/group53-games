@@ -11,9 +11,27 @@ const NEAR_LINE = 6;
 const TURN = 0.09;
 const AROUND = [0, 0.05, -0.05];
 const HARD = [0.5, 0.65, 0.8, 1];
+const SLOWED = 12;
+const SLOWS_BY = 8;
 const HOPS = { none: [0], jump: [50, 120] };
 
-function lands(c: Course, w: ReturnType<typeof compile>, from: Vec, a: number, p: number, hop: number): Vec | "in" | null {
+type Hopeless = (x: number, y: number, speed: number) => boolean;
+type Stretch = { from: Vec; dx: number; dy: number };
+
+function offBy(p: Vec, { from, dx, dy }: Stretch) {
+  const u = Math.max(0, Math.min(1, ((p.x - from.x) * dx + (p.y - from.y) * dy) / (dx * dx + dy * dy || 1)));
+  return { u, d: hyp(p.x - from.x - u * dx, p.y - from.y - u * dy) };
+}
+
+function lands(
+  c: Course,
+  w: ReturnType<typeof compile>,
+  from: Vec,
+  a: number,
+  p: number,
+  hop: number,
+  hopeless: Hopeless,
+): Vec | "in" | null {
   const here = { ...c, tee: from, tees: [], checkpoints: [] };
   const s = newWorld(here, { rules: { ...KIT } });
   const act = (seq: number, x: { kind: "join" | "shot" | "use"; bag?: ["jump"]; a?: number; p?: number; i?: number }) =>
@@ -30,6 +48,7 @@ function lands(c: Course, w: ReturnType<typeof compile>, from: Vec, a: number, p
     if (!b || b.mode === "sunk") return "in";
     if (b.mode === "out" || b.strokes !== 1) return null;
     if (b.mode === "aim") return v(b.x, b.y);
+    if (b.mode === "roll" && b.z === 0 && hopeless(b.x, b.y, hyp(b.vx, b.vy))) return null;
   }
   return null;
 }
@@ -38,15 +57,12 @@ function worstLeak(c: Course, legs: Leg[], item: keyof typeof MOST_SKIPPED, w = 
   const upTo = [0];
   for (const g of legs) upTo.push(upTo[upTo.length - 1] + hyp(g.to.x - g.from.x, g.to.y - g.from.y));
   const all = upTo[legs.length];
+  const line: Stretch[] = legs.map((g) => ({ from: g.from, dx: g.to.x - g.from.x, dy: g.to.y - g.from.y }));
   const along = (p: Vec) => {
     let gap = NEAR_LINE,
       at = 0;
-    legs.forEach((g, j) => {
-      const dx = g.to.x - g.from.x,
-        dy = g.to.y - g.from.y,
-        L = dx * dx + dy * dy || 1;
-      const u = Math.max(0, Math.min(1, ((p.x - g.from.x) * dx + (p.y - g.from.y) * dy) / L));
-      const d = hyp(p.x - g.from.x - u * dx, p.y - g.from.y - u * dy);
+    line.forEach((g, j) => {
+      const { u, d } = offBy(p, g);
       if (d >= gap) return;
       gap = d;
       at = upTo[j] + u * (upTo[j + 1] - upTo[j]);
@@ -56,6 +72,14 @@ function worstLeak(c: Course, legs: Leg[], item: keyof typeof MOST_SKIPPED, w = 
   let worst = 0;
   legs.forEach((g, i) => {
     if (g.kind !== "roll" || legs[i - 1]?.kind === "ride") return;
+    const goal = upTo[i] + MOST_SKIPPED[item] * all;
+    const beyond = line.flatMap(({ from, dx, dy }, j) => {
+      if (upTo[j + 1] <= goal) return [];
+      const u = Math.max(0, (goal - upTo[j]) / (upTo[j + 1] - upTo[j]));
+      return [{ from: v(from.x + dx * u, from.y + dy * u), dx: dx * (1 - u), dy: dy * (1 - u) }];
+    });
+    const hopeless: Hopeless = (x, y, speed) =>
+      speed < SLOWED && beyond.every((b) => offBy(v(x, y), b).d > NEAR_LINE + (speed * speed) / SLOWS_BY);
     const tried: number[] = [];
     for (let j = i + 1; j < legs.length; j++)
       for (const u of [0, 0.25, 0.5, 0.75, 1]) {
@@ -69,7 +93,7 @@ function worstLeak(c: Course, legs: Leg[], item: keyof typeof MOST_SKIPPED, w = 
           for (const p of HARD)
             for (const hop of HOPS[item]) {
               if (worst > enough) return;
-              const end = lands(c, w, g.from, straight + d, p, hop);
+              const end = lands(c, w, g.from, straight + d, p, hop, hopeless);
               if (end) worst = Math.max(worst, ((end === "in" ? all : along(end)) - upTo[i]) / all);
             }
       }

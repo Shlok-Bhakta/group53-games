@@ -590,6 +590,27 @@ describe("previews", () => {
     expect(p!.holes.map((h) => h?.name)).toEqual(["Thin Ice", "Zamboni", "Snowplow"]);
   });
 
+  test("changing the seed stops making the old one's holes, unless somebody else is still looking", async () => {
+    const t = setup();
+    const [me, other] = [await signedIn(t, "Chris"), await signedIn(t, "Sam")];
+    const ask = (who: typeof me, seed: number) =>
+      who.as.mutation(api.golf.requestPreview, { mode: "golf:turns", settings: { holes: 3, seed } });
+    const lanes = () => t.run(async (ctx) => (await ctx.db.system.query("_scheduled_functions").collect()).length);
+    const next = (seed: number) => t.query(internal.golf.previewNext, { key: genKey({ seed }), n: 0 });
+    await ask(me, 1);
+    await ask(other, 1);
+    expect(await lanes()).toBe(2);
+    await ask(me, 2);
+    expect([await next(1), await next(2)]).toEqual(["make", "make"]);
+    await ask(other, 2);
+    expect([await next(1), await next(2)]).toEqual(["stop", "make"]);
+    expect(await lanes()).toBe(4);
+    await ask(me, 1);
+    expect(await next(1)).toBe("make");
+    expect(await lanes(), "going back to it starts it again").toBe(6);
+    expect(await next(3), "nobody ever asked for it").toBe("stop");
+  });
+
   test("a generated one fills in, and a game on that seed plays exactly those holes", async () => {
     const t = setup();
     const me = await signedIn(t);

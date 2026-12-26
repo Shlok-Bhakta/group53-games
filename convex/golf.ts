@@ -927,6 +927,7 @@ export const golfHooks: GameHooks = {
 
 const PREVIEW_LANES = 2;
 const PREVIEW_KEEP_MS = 2 * 24 * 60 * 60 * 1000;
+const stillWanted = (job: Doc<"golfPreviewJobs">) => job.wantedBy?.length !== 0;
 const golfSettings = (mode: string, raw: Record<string, number>) => (isGolf(mode) ? settingsOf(mode, raw) : null);
 
 export const preview = query({
@@ -958,19 +959,24 @@ export const preview = query({
 export const requestPreview = mutation({
   args: { mode: v.string(), settings: v.record(v.string(), v.number()) },
   handler: async (ctx, { mode, settings }) => {
-    await requireUser(ctx);
+    const me = await requireUser(ctx);
     const s = golfSettings(mode, settings);
     if (!s || s.course !== 0 || !s.seed) return;
     const key = genKey(s);
     const total = holeCount(s);
     const now = Date.now();
-    const job = await ctx.db
-      .query("golfPreviewJobs")
-      .withIndex("by_key", (q) => q.eq("key", key))
-      .unique();
-    if (job && job.total >= total && now - job.at < 3 * 60_000) return;
-    if (job) await ctx.db.patch(job._id, { total: Math.max(total, job.total), at: now });
-    else await ctx.db.insert("golfPreviewJobs", { key, total, at: now });
+    const jobs = await ctx.db.query("golfPreviewJobs").collect();
+    for (const j of jobs)
+      if (j.key !== key && j.wantedBy?.includes(me)) await ctx.db.patch(j._id, { wantedBy: j.wantedBy.filter((id) => id !== me) });
+    const job = jobs.find((j) => j.key === key);
+    const wantedBy = [...new Set([...(job?.wantedBy ?? []), me])];
+    const going = job && job.total >= total && now - job.at < 3 * 60_000 && stillWanted(job);
+    if (going) {
+      if (!job.wantedBy?.includes(me)) await ctx.db.patch(job._id, { wantedBy });
+      return;
+    }
+    if (job) await ctx.db.patch(job._id, { total: Math.max(total, job.total), at: now, wantedBy });
+    else await ctx.db.insert("golfPreviewJobs", { key, total, at: now, wantedBy });
     for (let lane = 0; lane < PREVIEW_LANES; lane++)
       await ctx.scheduler.runAfter(0, internal.golf.makePreview, { key, total, n: lane, seed: s.seed, biome: s.biome, mega: s.mega });
   },
@@ -991,10 +997,28 @@ export const makePreview = internalAction({
   handler: async (ctx, { key, total, seed, n: lane, biome = MIXED, mega = 1 }) => {
     for (let k = lane; k < total; k += PREVIEW_LANES) {
       const slot = mega !== 0 && k > 0 && k === total - 1 ? FINALE : k;
-      if (await ctx.runQuery(internal.golf.previewHole, { key, n: slot })) continue;
+      const next = await ctx.runQuery(internal.golf.previewNext, { key, n: slot });
+      if (next === "stop") return;
+      if (next === "made") continue;
       const course = wildRoom({ seed, biome, slot });
       await ctx.runMutation(internal.golf.savePreview, { key, n: slot, course });
     }
+  },
+});
+
+export const previewNext = internalQuery({
+  args: { key: v.string(), n: v.number() },
+  handler: async (ctx, { key, n }) => {
+    const job = await ctx.db
+      .query("golfPreviewJobs")
+      .withIndex("by_key", (q) => q.eq("key", key))
+      .unique();
+    if (!job || !stillWanted(job)) return "stop";
+    const row = await ctx.db
+      .query("golfPreviews")
+      .withIndex("by_key", (q) => q.eq("key", key).eq("n", n))
+      .unique();
+    return row ? "made" : "make";
   },
 });
 
