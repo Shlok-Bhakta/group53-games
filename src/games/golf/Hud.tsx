@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type Ref } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
+  ArrowCounterClockwiseIcon,
   ArrowRightIcon,
   BinocularsIcon,
   CaretLeftIcon,
   CornersInIcon,
   CornersOutIcon,
-  CubeIcon,
   FlagPennantIcon,
   FlameIcon,
   GolfIcon,
@@ -183,57 +183,34 @@ function WindVane({ wind }: { wind: Wind }) {
   );
 }
 
-export function ViewButtons({
-  on,
-  loading,
-  lowered,
-  looking,
-  onToggle,
-  onLook,
-}: {
-  on: boolean;
-  loading: boolean;
-  lowered: boolean;
-  looking: boolean;
-  onToggle: () => void;
-  onLook: () => void;
-}) {
+export function LookButton({ lowered, looking, onLook }: { lowered: boolean; looking: boolean; onLook: () => void }) {
   return (
     <div
       className={cn(
-        "absolute right-3 z-10 flex flex-col gap-2 transition-[top] duration-200 phone-landscape:right-[max(12px,var(--safe-right))]",
+        "absolute right-3 z-10 transition-[top] duration-200 phone-landscape:right-[max(12px,var(--safe-right))]",
         lowered
           ? "top-[calc(var(--safe-top)+148px)] phone-landscape:top-[calc(max(12px,var(--safe-top))+56px)]"
           : "top-[calc(var(--safe-top)+92px)] phone-landscape:top-[max(12px,var(--safe-top))]",
       )}
     >
       <FloatButton
-        aria-label="3D view"
-        aria-pressed={on}
-        aria-busy={loading}
-        onClick={onToggle}
-        className={cn(on && "bg-primary text-primary-foreground")}
+        aria-label="Look around"
+        aria-pressed={looking}
+        onClick={onLook}
+        className={cn(looking && "bg-primary text-primary-foreground")}
       >
-        <CubeIcon size={24} weight={on ? "fill" : "bold"} className={cn(loading && "motion-safe:animate-spin")} />
+        <BinocularsIcon size={24} weight={looking ? "fill" : "bold"} />
       </FloatButton>
-      {on && !loading && (
-        <FloatButton
-          aria-label="Look around"
-          aria-pressed={looking}
-          onClick={onLook}
-          className={cn(looking && "bg-primary text-primary-foreground")}
-        >
-          <BinocularsIcon size={24} weight={looking ? "fill" : "bold"} />
-        </FloatButton>
-      )}
     </div>
   );
 }
 
 export function LookHint({ onDone }: { onDone: () => void }) {
   return (
-    <div className={cn("absolute inset-x-0 top-[calc(var(--safe-top)+92px)] z-10 flex justify-center px-16", BESIDE_RAIL)}>
-      <FloatPill className="py-1 pl-4 pr-1 font-display text-callout">
+    <div
+      className={cn("pointer-events-none absolute inset-x-0 top-[calc(var(--safe-top)+92px)] z-10 flex justify-center px-16", BESIDE_RAIL)}
+    >
+      <FloatPill className="pointer-events-auto py-1 pl-4 pr-1 font-display text-callout">
         Drag to look around
         <Button size="sm" onClick={onDone} className="rounded-full px-4">
           Putt
@@ -377,9 +354,11 @@ export function Dock({
   game,
   big,
   overview,
+  away,
   onItem,
   onRolling,
   onOverview,
+  onBall,
   onReset,
   onEndTurn,
   onDrop,
@@ -391,9 +370,11 @@ export function Dock({
   game: boolean;
   big: boolean;
   overview: boolean;
+  away: boolean;
   onItem: (i: number) => void;
   onRolling: () => void;
   onOverview: () => void;
+  onBall: () => void;
   onReset: () => void;
   onEndTurn: () => void;
   onDrop: () => void;
@@ -414,28 +395,35 @@ export function Dock({
         "phone-landscape:right-[max(12px,var(--safe-right))] phone-landscape:left-[calc(max(12px,var(--safe-left))+var(--rail-width)+8px)] phone-landscape:px-0 phone-landscape:pb-[max(12px,var(--safe-bottom))]",
       )}
     >
-      {hud.drop && !info && (
-        <div className="absolute right-3 bottom-full phone-landscape:right-0">
-          <ConfirmButton
-            trigger={
-              <FloatButton aria-label="Drop at your checkpoint">
-                <KeyReturnIcon size={22} weight="bold" />
-              </FloatButton>
-            }
-            title="Drop at your checkpoint?"
-            detail="Your ball goes back to the last checkpoint you lit, or the tee. It costs a stroke and this shot."
-            keep="Play it from here"
-            confirm="Drop"
-            tone="default"
-            onConfirm={onDrop}
-          />
+      {(away || hud.drop) && !info && (
+        <div className="absolute right-3 bottom-full flex flex-col gap-2 phone-landscape:right-0">
+          {away && (
+            <FloatButton aria-label="Back to the ball" onClick={onBall}>
+              <GolfIcon size={24} weight="fill" />
+            </FloatButton>
+          )}
+          {hud.drop && (
+            <ConfirmButton
+              trigger={
+                <FloatButton aria-label="Drop at your checkpoint">
+                  <KeyReturnIcon size={22} weight="bold" />
+                </FloatButton>
+              }
+              title="Drop at your checkpoint?"
+              detail="Your ball goes back to the last checkpoint you lit, or the tee. It costs a stroke and this shot."
+              keep="Play it from here"
+              confirm="Drop"
+              tone="default"
+              onConfirm={onDrop}
+            />
+          )}
         </div>
       )}
       {tip && (
         <span
           className={cn(
             "pointer-events-none absolute inset-x-3 bottom-full pb-1 text-center font-display text-footnote text-foreground [text-shadow:0_1px_3px_var(--background)]",
-            hud.drop && "px-12",
+            (away || hud.drop) && "px-12",
           )}
           aria-live="polite"
         >
@@ -494,7 +482,7 @@ export function Dock({
               onClick={onReset}
               className="size-14 disabled:opacity-60"
             >
-              <GolfIcon size={24} weight="bold" />
+              <ArrowCounterClockwiseIcon size={24} weight="bold" />
             </FloatButton>
           )}
         </>

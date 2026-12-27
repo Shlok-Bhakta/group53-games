@@ -37,7 +37,7 @@ import type { Hud } from "./Hud";
 import type { GolfNet } from "./useGolfNet";
 import type { HoleInfo, Round } from "./GolfWorld";
 import { RISE } from "./terrain";
-import { facing, PITCH, stepRig, tiltOf, type Rig } from "./view3d";
+import { followBall, stepRig, wayOn, type Rig } from "./view3d";
 import type { GolfScene } from "./scene3d";
 
 const BALL_COLORS = [
@@ -58,7 +58,6 @@ const SLOW_MS = 1200;
 const CALM_FRAME_MS = 1000 / 30 - 2;
 const CALM_AFTER_S = 2;
 const CAMERA_STILL_PX = 0.05;
-const AHEAD = 9;
 export type History = { start: Packed; cmds: Cmd[] };
 const ACTS = new Set<Cmd["kind"]>(["shot", "use", "fire", "hop", "brake", "reset", "end", "drop"]);
 const SCALED = new Set<Power>(["laser", "freeze", "honey"]);
@@ -96,7 +95,7 @@ export type Box = {
   bottom: number;
   left: number;
   right: number;
-  panned: number;
+  panned: boolean;
   big: boolean;
 };
 export type Aim = { angle: number; power: number; line: Vec[]; from?: Vec; to?: Vec };
@@ -112,7 +111,6 @@ type Scene = {
   targetAt: RefObject<Vec | null>;
   rig: RefObject<Rig>;
   deep: RefObject<GolfScene | null>;
-  gl: RefObject<HTMLCanvasElement | null>;
 };
 
 type LoopProps = {
@@ -142,7 +140,7 @@ export function useGolfLoop(props: LoopProps) {
   useEffect(() => {
     const { course: COURSE, world: WORLD, hole, round, net: g, scene, history, setHud, onSunk } = latest.current;
     const { net, meRef, namesRef, worldIdRef, joinRef, fromRef, sendRef } = g;
-    const { cv, cam, box, overview: overviewRef, aim, blind, target: targetRef, targetAt, rig, deep, gl } = scene;
+    const { cv, cam, box, overview: overviewRef, aim, blind, target: targetRef, targetAt, rig, deep } = scene;
     const ctx = cv.current!.getContext("2d")!;
     refreshTheme();
     let raf = 0;
@@ -500,6 +498,7 @@ export function useGolfLoop(props: LoopProps) {
       if (nowMs - last > 1000) resumedAt = nowMs;
       const dt = Math.min(0.1, (nowMs - last) / 1000);
       last = nowMs;
+      if (rig.current.building) return;
       t += dt;
       if (!clock.ready || n.startAt === 0) return;
       const tf = ((clock.now() - n.startAt) * TPS) / 1000;
@@ -665,7 +664,16 @@ export function useGolfLoop(props: LoopProps) {
       const c = cam.current,
         bx = box.current;
       const v = rig.current;
-      if ((bx.big || v.on) && !overviewRef.current && nowMs - bx.panned > 1500 && focus) {
+      const followed = overviewRef.current || bx.panned ? undefined : focus;
+      if (v.on) {
+        if (!v.shown) {
+          Object.assign(c, focusAt);
+          v.yaw = v.toYaw = wayOn(COURSE.line, focusAt);
+        }
+        const rolling = focus?.mode === "roll";
+        if (!followed) v.follows = null;
+        else followBall(v, c, { id: followed.id, at: focusAt, vel: { x: rolling ? followed.vx : 0, y: rolling ? followed.vy : 0 } }, dt);
+      } else if (bx.big && followed) {
         const cup = allCups(COURSE).reduce((a, q) =>
           Math.hypot(q.x - focusAt.x, q.y - focusAt.y) < Math.hypot(a.x - focusAt.x, a.y - focusAt.y) ? q : a,
         );
@@ -673,27 +681,20 @@ export function useGolfLoop(props: LoopProps) {
           dy = cup.y - focusAt.y,
           d = Math.hypot(dx, dy) || 1;
         const lean =
-          focus.mode === "roll"
-            ? { x: focus.vx * 0.35, y: focus.vy * 0.35 }
-            : { x: (dx / d) * Math.min(v.on ? AHEAD : 5, d * 0.3), y: (dy / d) * Math.min(v.on ? AHEAD : 5, d * 0.3) };
+          followed.mode === "roll"
+            ? { x: followed.vx * 0.35, y: followed.vy * 0.35 }
+            : { x: (dx / d) * Math.min(5, d * 0.3), y: (dy / d) * Math.min(5, d * 0.3) };
         const kc = 1 - Math.exp(-dt * 3);
         c.x += (focusAt.x + lean.x - c.x) * kc;
         c.y += (focusAt.y + lean.y - c.y) * kc;
-        if (!v.held && !aim.current) {
-          v.toPitch = PITCH.play;
-          if (focus.mode === "aim" && d > 1) v.toYaw = facing(focusAt, cup);
-        }
       }
       const model = deep.current;
-      const wasDeep = v.k > 0;
-      if (model && (v.on || wasDeep)) {
-        const ball = focus && !overviewRef.current ? Math.min(6, focus.z) * RISE * 0.6 : 0;
-        stepRig(v, c, model.land.at(c.x, c.y) + ball, dt);
+      const inDeep = !!model && v.on;
+      if (inDeep) {
+        const height = followed ? model.land.at(focusAt.x, focusAt.y) + Math.min(6, followed.z) * RISE : model.land.at(c.x, c.y);
+        stepRig(v, c, height, dt);
       }
-      const inDeep = !!model && v.k > 0;
-      if (gl.current && inDeep !== wasDeep) gl.current.style.visibility = inDeep ? "visible" : "hidden";
-      if (wasDeep && !inDeep) v.shown = null;
-      cv.current?.parentElement?.style.setProperty("--view-yaw", `${inDeep ? tiltOf(v).yaw : 0}rad`);
+      cv.current?.parentElement?.style.setProperty("--view-yaw", `${inDeep ? v.yaw : 0}rad`);
       const sa = t - shake.current.t;
       const sk = sa < 0.45 ? shake.current.power * Math.exp(-sa * 9) * Math.sin(sa * 52) : 0;
       const shook = sk !== 0 ? { ...c, x: c.x + Math.cos(shake.current.a) * sk, y: c.y + Math.sin(shake.current.a) * sk } : c;
@@ -812,7 +813,10 @@ export function useGolfLoop(props: LoopProps) {
       shownFor: () => t,
       draws: () => draws,
       camera: () => ({ ...cam.current }),
-      deep: () => ({ on: rig.current.on, k: rig.current.k, yaw: rig.current.yaw, pitch: rig.current.pitch, held: rig.current.held }),
+      deep: () => {
+        const { on, yaw, pitch, shown } = rig.current;
+        return { on, yaw, pitch, x: shown?.x ?? 0, y: shown?.y ?? 0 };
+      },
       me: () => meRef.current,
       from: () => fromRef.current,
       drawn: () => lastDrawn.current,

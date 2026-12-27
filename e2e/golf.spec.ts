@@ -231,18 +231,16 @@ test("a hole: sink it, see the score on both phones, go on to the next, and it's
   await expect(pa.getByRole("link", { name: "Play Bumper Plains" })).toContainText("Play from hole 2");
 });
 
-type Deep = { on: boolean; k: number; yaw: number; pitch: number; held: boolean };
+type Deep = { on: boolean; yaw: number; pitch: number; x: number; y: number };
 const deepOn = (page: Page) =>
-  page.evaluate(
-    () => (window as unknown as { __golf?: { deep(): Deep } }).__golf?.deep() ?? { on: false, k: 0, yaw: 0, pitch: 0, held: false },
-  );
-const in3D = (page: Page) => expect.poll(async () => (await deepOn(page)).k, { timeout: COURSE_UP_MS }).toBe(1);
+  page.evaluate(() => (window as unknown as { __golf?: { deep(): Deep } }).__golf?.deep() ?? { on: false, yaw: 0, pitch: 0, x: 0, y: 0 });
+const in3D = (page: Page) => expect.poll(async () => (await deepOn(page)).on, { timeout: COURSE_UP_MS }).toBe(true);
 
 test("Golf 3D is its own game: its card, its three modes, and a practice hole in 3D that a drag shoots on", async ({ phones }) => {
   const page = await phones.open({ player: await createPlayer("Shlok"), push: "on" });
   await page.goto("/golf/plains/1");
   await teedUp(page);
-  await expect(page.getByRole("button", { name: "3D view" })).toHaveCount(0);
+  expect((await deepOn(page)).on).toBe(false);
 
   await page.goto("/games");
   await page.getByRole("heading", { name: "Golf 3D" }).scrollIntoViewIfNeeded();
@@ -256,9 +254,8 @@ test("Golf 3D is its own game: its card, its three modes, and a practice hole in
   await expect(page).toHaveURL(/\/golf3d\/plains\/1$/);
   await expect(page.getByText("Teeing up")).toHaveCount(0, { timeout: COURSE_UP_MS });
   await teedUp(page);
-  const cube = page.getByRole("button", { name: "3D view" });
-  await expect(cube).toHaveAttribute("aria-pressed", "true");
   await in3D(page);
+  await expect(page.getByRole("button", { name: "3D view" }), "there's no way to flatten it").toHaveCount(0);
 
   const canvas = (await page.getByLabel(/hole 1$/).boundingBox())!;
   const at = { x: canvas.width / 2, y: canvas.height / 2 };
@@ -279,15 +276,69 @@ test("Golf 3D is its own game: its card, its three modes, and a practice hole in
   expect((await balls(page)).find((b) => b.id === me)?.strokes, "looking around never shoots").toBe(0);
   await page.getByRole("button", { name: "Putt" }).click();
   await expect(look).toHaveAttribute("aria-pressed", "false");
-  expect((await deepOn(page)).held, "the angle stays for the putt").toBe(true);
+  await look.click();
+  await look.click();
+  await expect(look, "the binoculars turn it off too").toHaveAttribute("aria-pressed", "false");
+  const { yaw } = await deepOn(page);
+  const mine = async () => (await balls(page)).find((b) => b.id === me)!;
   await drag(0, 60);
-  await expect.poll(async () => (await balls(page)).find((b) => b.id === me)?.strokes).toBe(1);
-
-  await cube.click();
-  await expect.poll(async () => (await deepOn(page)).k).toBe(0);
-  await page.reload();
-  await expect(cube, "looking straight down is remembered").toHaveAttribute("aria-pressed", "false");
+  await expect.poll(async () => (await mine()).strokes).toBe(1);
+  await expect.poll(async () => (await mine()).mode, { timeout: ROLL_LIMIT_MS }).toBe("aim");
+  const offCenter = async () => {
+    const [d, b] = [await deepOn(page), await mine()];
+    return Math.hypot(d.x - b.x, d.y - b.y);
+  };
+  await expect.poll(offCenter, "the ball sits in the middle, not leaning toward the flag").toBeLessThan(0.2);
+  expect((await deepOn(page)).yaw, "and the view only turns when you turn it").toBeCloseTo(yaw, 1);
 });
+
+for (const [game, name] of [
+  ["golf", "Golf"],
+  ["golf3d", "Golf 3D"],
+] as const)
+  test(`${name}: the view stays where you drag it until you tap the ball button`, async ({ phones }) => {
+    const page = await phones.open({ player: await createPlayer("Shlok"), push: "on" });
+    await page.goto(`/${game}/world`);
+    await expect(page.getByText("Teeing up")).toHaveCount(0, { timeout: COURSE_UP_MS });
+    await teedUp(page);
+    const me = await meOn(page);
+    const back = page.getByRole("button", { name: "Back to the ball" });
+    await expect(back).toHaveCount(0);
+    const { x, y, width, height } = (await page.getByLabel("Driftwood Bay, an open course").boundingBox())!;
+    const cx = x + width / 2,
+      cy = y + height / 2;
+    const fromBall = async () => {
+      const [c, all] = [await cameraOn(page), await balls(page)];
+      const b = all.find((o) => o.id === me)!;
+      return Math.hypot(c.x - b.x, c.y - b.y);
+    };
+    const t = await fingers(page);
+    if (game === "golf3d") {
+      await t.down({ id: 3, x: cx - 40, y: cy });
+      await t.down({ id: 4, x: cx + 40, y: cy });
+      await t.drag({ 3: { x: cx - 60, y: cy }, 4: { x: cx + 60, y: cy } });
+      await t.up(3);
+      await t.up(4);
+      await expect(back, "zooming keeps the ball in the middle").toHaveCount(0);
+    }
+    await t.down({ id: 1, x: cx - 50, y: cy + 60 });
+    await t.down({ id: 2, x: cx + 50, y: cy + 60 });
+    await t.drag({ 1: { x: cx - 50, y: cy - 200 }, 2: { x: cx + 50, y: cy - 200 } });
+    await t.up(1);
+    await t.up(2);
+    await expect(back).toBeVisible();
+    const left = await cameraOn(page);
+    expect(await fromBall()).toBeGreaterThan(8);
+    const shownFor = () => page.evaluate(() => (window as unknown as { __golf: { shownFor(): number } }).__golf.shownFor());
+    const then = await shownFor();
+    await expect.poll(shownFor, { timeout: 20_000 }).toBeGreaterThan(then + 3);
+    const still = await cameraOn(page);
+    expect([still.x, still.y], "seconds later it hasn't been pulled back").toEqual([left.x, left.y]);
+    expect((await balls(page)).find((b) => b.id === me)?.strokes, "moving the view never shoots").toBe(0);
+    await back.click();
+    await expect.poll(fromBall).toBeLessThan(6);
+    await expect(back).toHaveCount(0);
+  });
 
 test("a live Golf 3D game: a generated hole comes up in 3D on both phones, and a shot on one lands on the other", async ({ phones }) => {
   test.setTimeout(180_000);

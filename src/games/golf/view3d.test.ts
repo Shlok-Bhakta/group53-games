@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { acrossGround, ballUnder, facing, newRig, PITCH, project, stepRig, unproject } from "./view3d";
+import { acrossGround, ballUnder, facing, followBall, newRig, PITCH, project, stepRig, unproject, wayOn } from "./view3d";
 
 const settled = (yaw: number, pitch: number) => {
   const rig = newRig();
-  Object.assign(rig, { on: true, k: 1, yaw, toYaw: yaw, pitch, toPitch: pitch });
+  Object.assign(rig, { on: true, yaw, toYaw: yaw, pitch, toPitch: pitch });
   stepRig(rig, { x: 10, y: 20, s: 16, ox: 195, oy: 400 }, 0, 0.016);
   return rig;
 };
@@ -45,11 +45,42 @@ describe("the 3D camera", () => {
       }
   });
 
-  it("starts out exactly where the flat view was", () => {
-    const rig = newRig();
-    stepRig(rig, { x: 10, y: 20, s: 16, ox: 195, oy: 400 }, 0, 0);
-    const p = project(rig, { x: 12, y: 21 }, 5);
-    expect(p.x).toBeCloseTo(195 + 32, 5);
-    expect(p.y).toBeCloseTo(400 + 16, 5);
+  it("keeps the ball in the middle at full speed, through a bounce and after a portal, without ever turning", () => {
+    const rig = settled(0.9, PITCH.play);
+    const cam = { x: 10, y: 20, s: 16, ox: 195, oy: 400 };
+    const at = { x: 10, y: 20 },
+      vel = { x: 30, y: -12 };
+    const off = () => Math.hypot(rig.shown!.x - at.x, rig.shown!.y - at.y);
+    const roll = (frames: number) => {
+      let worst = 0;
+      for (let i = 0; i < frames; i++) {
+        at.x += vel.x / 60;
+        at.y += vel.y / 60;
+        followBall(rig, cam, { id: "me", at: { ...at }, vel }, 1 / 60);
+        stepRig(rig, cam, 0, 1 / 60);
+        worst = Math.max(worst, off());
+      }
+      return worst;
+    };
+    expect(roll(60)).toBeLessThan(0.5);
+    vel.x = -26;
+    expect(roll(30)).toBeLessThan(1);
+    at.x += 60;
+    expect(roll(1), "a portal glides rather than cuts").toBeGreaterThan(40);
+    vel.x = vel.y = 0;
+    roll(150);
+    expect(off()).toBeLessThan(0.1);
+    expect(rig.yaw).toBeCloseTo(0.9, 5);
+  });
+
+  it("opens facing the next stretch to play, never across a portal or straight at the cup", () => {
+    const line = [
+      { kind: "roll" as const, from: { x: 0, y: 0 }, to: { x: 0, y: -20 } },
+      { kind: "portal" as const, from: { x: 0, y: -20 }, to: { x: 60, y: 40 } },
+      { kind: "roll" as const, from: { x: 60, y: 40 }, to: { x: 90, y: 40 } },
+    ];
+    expect(wayOn(line, { x: 0, y: 0 })).toBeCloseTo(0, 5);
+    expect(wayOn(line, { x: 60, y: 40 })).toBeCloseTo(-Math.PI / 2, 5);
+    expect(wayOn(undefined, { x: 3, y: 4 })).toBe(0);
   });
 });

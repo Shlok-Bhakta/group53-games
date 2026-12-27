@@ -1,47 +1,51 @@
 import type { Vec } from "../../../convex/golf/engine";
+import type { Leg } from "../../../convex/golf/wild";
 import type { Camera } from "./toy";
 
-const ENTER_S = 0.7;
 const FOLLOW = 9;
-const TURN = 3.2;
+const GLIDE = 3;
+const JUMP = 4;
 const TAP_SLACK = 1.5;
 export const PITCH = { play: 0.6, whole: 0.8, least: 0.3, most: 1.45 };
-const FLAT = Math.PI / 2;
 
 export type Shown = Camera & { h: number };
 export type Rig = {
   on: boolean;
-  k: number;
+  building: boolean;
   yaw: number;
   pitch: number;
   toYaw: number;
   toPitch: number;
-  held: boolean;
+  tilt: number;
+  follows: { id: string; at: Vec } | null;
+  stray: Vec;
   shown: Shown | null;
   moving: boolean;
 };
 export const newRig = (): Rig => ({
   on: false,
-  k: 0,
+  building: false,
   yaw: 0,
   pitch: PITCH.play,
   toYaw: 0,
   toPitch: PITCH.play,
-  held: false,
+  tilt: PITCH.play,
+  follows: null,
+  stray: { x: 0, y: 0 },
   shown: null,
   moving: false,
 });
 
-const smooth = (k: number) => k * k * (3 - 2 * k);
 const wrap = (a: number) => a - Math.PI * 2 * Math.round(a / (Math.PI * 2));
+const apart = (a: Vec, b: Vec) => Math.hypot(a.x - b.x, a.y - b.y);
 export const facing = (from: Vec, to: Vec) => Math.atan2(from.x - to.x, from.y - to.y);
-export const tiltOf = (rig: Rig) => {
-  const k = smooth(rig.k);
-  return { yaw: wrap(rig.yaw) * k, pitch: FLAT + (rig.pitch - FLAT) * k };
-};
+export function wayOn(line: Leg[] | undefined, at: Vec) {
+  const legs = (line ?? []).filter((l) => l.kind !== "portal");
+  if (legs.length === 0) return 0;
+  return facing(at, legs.reduce((a, l) => (apart(l.from, at) < apart(a.from, at) ? l : a)).to);
+}
 
-const axes = (rig: Rig) => {
-  const { yaw, pitch } = tiltOf(rig);
+const axes = ({ yaw, pitch }: Rig) => {
   const cos = Math.cos(yaw),
     sin = Math.sin(yaw);
   return { right: { x: cos, y: -sin }, ahead: { x: -sin, y: -cos }, lean: Math.sin(pitch), rise: Math.cos(pitch) };
@@ -94,16 +98,22 @@ export function spanOf(b: { x0: number; y0: number; x1: number; y1: number }, ya
   return { across: w * cos + h * sin, up: (w * sin + h * cos) * Math.sin(pitch) };
 }
 
+export function followBall(rig: Rig, cam: Camera, ball: { id: string; at: Vec; vel: Vec }, dt: number) {
+  const { id, at, vel } = ball;
+  if (rig.follows?.id !== id || apart(rig.follows.at, at) > JUMP) rig.stray = { x: cam.x - at.x, y: cam.y - at.y };
+  rig.follows = { id, at };
+  const left = Math.exp(-dt * GLIDE);
+  rig.stray = { x: rig.stray.x * left, y: rig.stray.y * left };
+  cam.x = at.x + vel.x / FOLLOW + rig.stray.x;
+  cam.y = at.y + vel.y / FOLLOW + rig.stray.y;
+}
+
 export function stepRig(rig: Rig, cam: Camera, height: number, dt: number) {
   const was = rig.shown ?? { ...cam, h: height };
-  const k = rig.k + (dt / ENTER_S) * (rig.on ? 1 : -1);
-  const entering = k > 0 && k < 1;
-  rig.k = Math.max(0, Math.min(1, k));
   const ease = 1 - Math.exp(-dt * FOLLOW);
   const turn = wrap(rig.toYaw - rig.yaw);
-  const pace = rig.held ? ease : 1 - Math.exp(-dt * TURN);
-  rig.yaw += turn * pace;
-  rig.pitch += (rig.toPitch - rig.pitch) * pace;
+  rig.yaw += turn * ease;
+  rig.pitch += (rig.toPitch - rig.pitch) * ease;
   const next = { x: 0, y: 0, s: 0, ox: 0, oy: 0, h: 0 };
   const goal = { ...cam, h: height };
   let off = 0;
@@ -112,5 +122,5 @@ export function stepRig(rig: Rig, cam: Camera, height: number, dt: number) {
     off = Math.max(off, Math.abs(goal[key] - was[key]));
   }
   rig.shown = next;
-  rig.moving = entering || Math.abs(turn) > 0.002 || Math.abs(rig.toPitch - rig.pitch) > 0.002 || off > 0.02;
+  rig.moving = Math.abs(turn) > 0.002 || Math.abs(rig.toPitch - rig.pitch) > 0.002 || off > 0.02;
 }

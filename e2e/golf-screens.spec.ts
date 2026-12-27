@@ -21,6 +21,7 @@ async function holeUp(page: Page) {
   await expect
     .poll(() => page.evaluate(() => (window as unknown as { __golf?: GolfHook }).__golf?.shownFor() ?? 0), {
       message: "the hole has come up",
+      timeout: COURSE_UP_MS,
     })
     .toBeGreaterThan(HOLE_INTRO_S);
 }
@@ -251,10 +252,10 @@ for (const scheme of ["dark", "light"] as const) {
     await page.goto("/golf3d/plains/3");
     await holeUp(page);
     await expect
-      .poll(() => page.evaluate(() => (window as unknown as { __golf: { deep(): { k: number } } }).__golf.deep().k), {
+      .poll(() => page.evaluate(() => (window as unknown as { __golf: { deep(): { on: boolean } } }).__golf.deep().on), {
         timeout: COURSE_UP_MS,
       })
-      .toBe(1);
+      .toBe(true);
     await shot("hole");
     await page.getByRole("button", { name: "Look around" }).click();
     await page.mouse.move(200, 430);
