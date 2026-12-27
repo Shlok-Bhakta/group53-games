@@ -16,6 +16,7 @@ import type * as chess_four_classic from "../chess/four/classic.js";
 import type * as chess_modes from "../chess/modes.js";
 import type * as chess_openings from "../chess/openings.js";
 import type * as chess_pgn from "../chess/pgn.js";
+import type * as chess_plan from "../chess/plan.js";
 import type * as chess_preview from "../chess/preview.js";
 import type * as chess_realtime from "../chess/realtime.js";
 import type * as chess_review from "../chess/review.js";
@@ -147,6 +148,7 @@ declare const fullApi: ApiFromModules<{
   "chess/modes": typeof chess_modes;
   "chess/openings": typeof chess_openings;
   "chess/pgn": typeof chess_pgn;
+  "chess/plan": typeof chess_plan;
   "chess/preview": typeof chess_preview;
   "chess/realtime": typeof chess_realtime;
   "chess/review": typeof chess_review;

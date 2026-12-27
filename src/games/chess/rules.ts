@@ -11,6 +11,8 @@ export function chessRules(mode: ModeKey, s: Settings): string[] {
       return [
         "Normal chess, one move at a time.",
         "Your move waits on the board until you tap Confirm. Until then you can move a different piece, or Cancel.",
+        "Plan ahead: make their move, then your answer, and tap If…, play…. The moment they play it, your answer goes out by itself.",
+        "Ready as many answers as you like, and lines as deep as you like. Only you can see your plan.",
         "We ping you when it's your move, and again every 8 hours if you forget.",
         ...(s.moveTime ? [`Sit on your move for ${days(s.moveTime)} and you lose on time.`] : []),
         "Offer a draw from under the board. Resign is at the bottom of the menu.",

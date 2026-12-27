@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { errorText } from "@/lib/errors";
 import { same, type Sq } from "./geometry";
 
-export type Dock = (confirm?: ReactNode) => ReactNode;
+export type Dock = (confirm?: ReactNode, beside?: ReactNode) => ReactNode;
 
 export function useMoveDraft<T extends { from: Sq; to: Sq }>(position: string) {
   const [draft, setDraft] = useState<{ position: string; value: T } | null>(null);

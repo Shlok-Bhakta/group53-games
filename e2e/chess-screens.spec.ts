@@ -201,6 +201,73 @@ test("chess screens", async ({ browser }) => {
   await shot(white, "classic-review-landscape");
 });
 
+test("plan screens", async ({ browser }) => {
+  test.setTimeout(90_000);
+  const shlok = await createPlayer("WashableBowl700", { image: AV.shlok, frame: "holo", badge: "🐐" });
+  const chris = await createPlayer("chrisis14", { image: AV.chris });
+  const id = await admin().action(anyApi.testing.startMatch, { mode: "chess:classic", a: shlok.userId, b: chris.userId });
+  const ctx = await browser.newContext({
+    viewport: { width: 393, height: 852 },
+    deviceScaleFactor: 3,
+    isMobile: true,
+    hasTouch: true,
+    colorScheme: "dark",
+  });
+  const a = await phone(ctx, { player: shlok, notifications: "granted" });
+  await enablePush(a);
+  await a.goto(`/chess/${id}`);
+  await rotate(a, "portrait");
+  await tap(a, "e2", "e4");
+  await a.getByRole("button", { name: /^Confirm/ }).click();
+  await expect(a.getByRole("button", { name: "Offer draw" })).toBeVisible();
+  await shot(a, "plan-waiting");
+  await a.getByRole("button", { name: "Plan ahead" }).click();
+  await shot(a, "plan-empty");
+  const line = async (...moves: [string, string][]) => {
+    for (const [from, to] of moves) await tap(a, from, to);
+  };
+  await line(["e7", "e5"], ["g1", "f3"], ["b8", "c6"], ["f1", "b5"]);
+  await shot(a, "plan-line");
+  await a.getByRole("button", { name: /^Auto-play/ }).click();
+  await a.getByRole("button", { name: "Back up" }).click();
+  await a.getByRole("button", { name: "Back up" }).click();
+  await line(["g8", "f6"], ["f3", "e5"]);
+  await a.getByRole("button", { name: /^If Nf6/ }).click();
+  await a.getByRole("button", { name: "Start" }).click();
+  await line(["c7", "c5"], ["g1", "f3"]);
+  await a.getByRole("button", { name: /^If c5/ }).click();
+  await shot(a, "plan-armed");
+  await a.getByRole("button", { name: "Draw", exact: true }).click();
+  const at = async (sq: string) => {
+    const b = (await a.locator(`[data-square=${sq}]`).boundingBox())!;
+    return [b.x + b.width / 2, b.y + b.height / 2] as const;
+  };
+  for (const [pen, from, to] of [
+    ["Green", "d2", "d4"],
+    ["Red", "b8", "c6"],
+    ["Blue", "f7", "f7"],
+  ]) {
+    await a.getByRole("button", { name: pen, exact: true }).click();
+    await a.mouse.move(...(await at(from)));
+    await a.mouse.down();
+    await a.mouse.move(...(await at(to)), { steps: 4 });
+    await a.mouse.up();
+  }
+  await expect(a.locator("[data-marks='3']")).toBeVisible();
+  await shot(a, "plan-draw");
+  await a.emulateMedia({ colorScheme: "light" });
+  await shot(a, "plan-draw-light");
+  await a.getByRole("button", { name: "Draw", exact: true }).click();
+  await rotate(a, "landscape");
+  await shot(a, "plan-landscape");
+  await rotate(a, "portrait");
+  await a.getByRole("button", { name: "Done" }).click();
+  await shot(a, "plan-ready-light");
+  await a.setViewportSize({ width: 375, height: 667 });
+  await a.getByRole("button", { name: /^Plan, / }).click();
+  await shot(a, "plan-small");
+});
+
 test("four-player screens", async ({ browser }) => {
   test.setTimeout(240_000);
   const people = await Promise.all([

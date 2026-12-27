@@ -278,6 +278,119 @@ test.describe("chess", () => {
     await expect.poll(() => pieceOn(p, "bP", "e5")).toBe(true);
   });
 
+  test("plan ahead: ready answers to different moves, and the right one plays itself on both phones", async ({ phones }) => {
+    test.setTimeout(60_000);
+    const g = await startClassic(phones);
+    const p = g.white;
+    await classicMove(p, "e2", "e4");
+    await expect(g.black.getByLabel("Moves")).toContainText("e4");
+    await p.getByRole("button", { name: "Plan ahead" }).click();
+    const board = p.getByRole("grid", { name: "Plan board" });
+    await expect(board).toBeVisible();
+    await expect(p.locator("[data-next-step]")).toContainText(`Make a move for ${g.blackPlayer.name}`);
+    const lines = p.getByRole("list", { name: "Lines" });
+
+    await tapMove(p, "e7", "e5");
+    await expect(p.locator("[data-next-step]")).toHaveText("Your reply to e5");
+    await tapMove(p, "g1", "f3");
+    await tapMove(p, "b8", "c6");
+    await tapMove(p, "f1", "b5");
+    await p.getByRole("button", { name: "Auto-play these 2 replies" }).click();
+    await expect(p.getByRole("button", { name: /Bb5 answers Nc6/ })).toBeVisible();
+    await p.getByRole("button", { name: "Start" }).click();
+    await expect.poll(() => pieceOn(p, "bP", "e7")).toBe(true);
+    await tapMove(p, "c7", "c5");
+    await tapMove(p, "b1", "c3");
+    await p.getByRole("button", { name: "If c5, play Nc3" }).click();
+    await expect(lines.getByRole("listitem")).toHaveCount(2);
+    await expect(lines.locator("[data-auto]")).toHaveCount(3);
+    expect((await getMatch(g.id)).state.moves, "a plan is only a plan").toHaveLength(1);
+
+    await p.getByRole("button", { name: "Back up" }).click();
+    await p.getByRole("button", { name: "Delete" }).click();
+    await p.getByRole("alertdialog").getByRole("button", { name: "Keep" }).click();
+    await expect(p.getByRole("alertdialog")).toHaveCount(0);
+
+    await p.getByRole("button", { name: "Start" }).click();
+    await p.getByRole("button", { name: "Draw", exact: true }).click();
+    const box = async (sq: string) => (await p.locator(`[data-square=${sq}]`).boundingBox())!;
+    const [from, to] = [await box("d2"), await box("d4")];
+    await p.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await p.mouse.down();
+    await p.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 5 });
+    await p.mouse.up();
+    await p.getByRole("button", { name: "Red", exact: true }).click();
+    await p.locator("[data-draw-layer]").click({ position: { x: 5, y: 5 } });
+    await expect(board.locator("[data-marks='2']")).toBeVisible();
+    await ready(p);
+
+    await p.getByRole("button", { name: "Done" }).click();
+    await expect(p.getByRole("button", { name: "Plan, 3 ready" })).toBeVisible();
+    await expect(p.locator("[data-marks='2']"), "the arrows stay on the board while the position does").toBeVisible();
+    await expect(g.black.locator("[data-marks]")).toHaveCount(0);
+
+    await classicMove(g.black, "e7", "e5");
+    for (const page of [g.white, g.black]) {
+      await expect(page.getByLabel("Moves")).toContainText("Nf3");
+      await expect(page.getByLabel("Moves").locator("[data-planned]")).toHaveCount(1);
+      await expect.poll(() => pieceOn(page, "wN", "f3")).toBe(true);
+    }
+    await expect(p.locator("[data-marks]")).toHaveCount(0);
+    await expect(p.getByRole("button", { name: "Plan, 1 ready" })).toBeVisible();
+
+    await p.getByRole("button", { name: "Plan, 1 ready" }).click();
+    await expect(lines.getByRole("button")).toHaveText(["Nc6", "Bb5"]);
+    await classicMove(g.black, "b8", "c6");
+    await expect(p.getByText(`${g.blackPlayer.name} played Nc6. You answered Bb5.`), "it says so while you're planning").toBeVisible();
+    await expect(lines.getByRole("button")).toHaveCount(0);
+    expect((await getMatch(g.id)).state.moves.map((m: { san: string }) => m.san)).toEqual(["e4", "e5", "Nf3", "Nc6", "Bb5"]);
+    await p.getByRole("button", { name: "Back", exact: true }).click();
+    await expect(p.getByRole("grid", { name: "Classic chess board" }), "Back leaves the plan, not the game").toBeVisible();
+  });
+
+  test("plan ahead on your own move: Play takes it back to the game, waiting for Confirm", async ({ phones }) => {
+    const g = await startClassic(phones);
+    const p = g.white;
+    await p.getByRole("button", { name: "Plan ahead" }).click();
+    await tapMove(p, "d2", "d4");
+    await p.getByRole("button", { name: "Play d4" }).click();
+    await expect(p.getByRole("button", { name: /^Confirm/ })).toContainText("d4");
+    expect((await getMatch(g.id)).state.moves).toHaveLength(0);
+    await p.getByRole("button", { name: /^Confirm/ }).click();
+    await expect(g.black.getByLabel("Moves")).toContainText("d4");
+    await p.getByRole("button", { name: "Plan ahead" }).click();
+    await resign(g.black);
+    await expect(p.getByRole("heading", { name: "You won" }), "the end of the game closes the plan").toBeVisible();
+    await p.getByRole("button", { name: "Analysis board" }).click();
+    await tapMove(p, "d7", "d5");
+    await expect(p.locator("[data-next-step]")).toHaveText("White to move");
+    await expect(p.locator("[data-eval-bar], [data-eval]"), "no engine on the analysis board, ever").toHaveCount(0);
+  });
+
+  test("the analysis board on its own keeps its lines, flips, and fits a phone on its side", async ({ phones }) => {
+    const p = await phones.open({ player: await createPlayer("Shlok"), push: "on" });
+    await p.goto("/chess");
+    await p.getByRole("link", { name: "Analysis board" }).click();
+    await expect(p.getByRole("grid", { name: "Plan board" })).toBeVisible();
+    await tapMove(p, "e2", "e4");
+    await tapMove(p, "c7", "c5");
+    await p.getByRole("button", { name: "Back up" }).click();
+    await tapMove(p, "e7", "e5");
+    const lines = p.getByRole("list", { name: "Lines" });
+    await expect(lines.getByRole("listitem")).toHaveCount(2);
+    await p.reload();
+    await expect(lines.getByRole("button")).toHaveText(["e4", "c5", "e5"]);
+    const y = async () => (await p.locator("[data-square=e1]").boundingBox())!.y;
+    const before = await y();
+    await p.getByRole("button", { name: "Flip" }).click();
+    await expect.poll(y).toBeLessThan(before);
+    await p.setViewportSize(LANDSCAPE);
+    await simulateSafeAreas(p, SAFE_LANDSCAPE);
+    await rotate(p, "landscape");
+    await ready(p);
+    await expectFitsScreen(p);
+  });
+
   test("a draw is offered only after a second tap, and accepting it ends the game", async ({ phones }) => {
     const g = await startClassic(phones);
     await holdsStill(g.black);

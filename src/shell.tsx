@@ -113,8 +113,11 @@ function useEdgeSwipe(x: MotionValue<number>, onBack: (() => void) | null) {
       const first = samples[0];
       const last = samples[samples.length - 1];
       const velocity = last.t > first.t ? (last.x - first.x) / (last.t - first.t) : 0;
-      if (x.get() > window.innerWidth / 3 || velocity > 0.5) back.current?.();
-      else animate(x, 0, SLIDE);
+      if (x.get() <= window.innerWidth / 3 && velocity <= 0.5) return void animate(x, 0, SLIDE);
+      const { pathname } = window.location;
+      const settle = () => window.location.pathname === pathname && x.set(0);
+      window.addEventListener("popstate", settle, { once: true });
+      back.current?.();
     };
     document.addEventListener("touchstart", onStart, { passive: true });
     document.addEventListener("touchmove", onMove, { passive: false });

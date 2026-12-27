@@ -34,3 +34,10 @@ export const REVIEW_MARKS = {
   black: "oklch(0.32 0.01 60)",
   arrow: "oklch(0.72 0.17 140 / 0.85)",
 };
+
+export const PLAN_MARKS = {
+  green: "oklch(0.68 0.17 145)",
+  red: "oklch(0.6 0.21 25)",
+  blue: "oklch(0.6 0.16 250)",
+  yellow: "oklch(0.8 0.16 85)",
+};

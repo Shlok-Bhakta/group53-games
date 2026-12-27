@@ -4,6 +4,7 @@ import { Authenticated, AuthLoading, Unauthenticated, useQuery } from "convex/re
 import { AnimatePresence, MotionConfig } from "motion/react";
 import { canonicalGamePath, modesOf } from "../convex/modes";
 import { api } from "../convex/_generated/api";
+import { ANALYSIS_PATH, AnalysisScreen } from "./games/chess/Analysis";
 import { Daily, DailyHistory } from "./games/daily/Daily";
 import { GAME_UI } from "./games";
 import { HostedGame } from "./games/HostedGame";
@@ -156,6 +157,7 @@ function SignedIn() {
                   ];
                 })}
                 {[
+                  { path: ANALYSIS_PATH, element: <AnalysisScreen /> },
                   { path: "/stonks/market", element: <PracticeRoute /> },
                   { path: "/stonks/u/:id", element: <PlayerRoute /> },
                   { path: "/stonks/:id", element: <StockOrGame /> },

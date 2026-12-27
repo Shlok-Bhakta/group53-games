@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useMutation } from "convex/react";
 import type { OptimisticUpdate } from "convex/browser";
 import { Chess, type Square } from "chess.js";
@@ -8,9 +8,14 @@ import type { FunctionArgs } from "convex/server";
 import type { ClassicState } from "../../../convex/chess";
 import type { MatchView } from "../../../convex/matches";
 import { Board, fromName, squareName, type BoardPiece, type Sq } from "./Board";
+import { Marks } from "./marks";
+import { checkedKing, usePieces } from "./pieces";
+import { PlanButton, PlanMode, usePlanScreen } from "./PlanMode";
+import { Promotion } from "./Promotion";
+import { useSavedPlan, useScratchPlan } from "./usePlan";
 import { same, viewFor } from "./geometry";
-import { Button } from "@/components/ui/button";
-import { Sheet } from "@/components/ui/sheet";
+import { LightningIcon, TreeStructureIcon } from "@phosphor-icons/react";
+import { IconButton } from "@/components/ui/button";
 import { GameFrame, InMenu } from "@/components/game/GameFrame";
 import { CopyPgn, PgnMenu } from "./pgn";
 import { ConfirmMove, draftTargets, realSquare, useMoveDraft, useSendMove, type Dock } from "./dock";
@@ -29,35 +34,6 @@ import {
   useReview,
   useWatchEvals,
 } from "./review";
-
-type Kind = BoardPiece["kind"];
-
-function useStableKeys(board: ReturnType<Chess["board"]>) {
-  const prev = useRef<Map<string, { key: number; color: string; type: string }>>(new Map());
-  const next = useRef(0);
-  return useMemo(() => {
-    const now = new Map<string, { color: string; type: string }>();
-    for (const row of board) for (const p of row) if (p) now.set(p.square, { color: p.color, type: p.type });
-    const keyed = new Map<string, { key: number; color: string; type: string }>();
-    const vanished = [...prev.current.entries()].filter(([sq, p]) => {
-      const n = now.get(sq);
-      if (n && n.color === p.color && n.type === p.type) {
-        keyed.set(sq, p);
-        return false;
-      }
-      return true;
-    });
-    for (const [sq, p] of now) {
-      if (keyed.has(sq)) continue;
-      const i = vanished.findIndex(([, v]) => v.color === p.color && v.type === p.type);
-      const j = i >= 0 ? i : vanished.findIndex(([, v]) => v.color === p.color && v.type === "p");
-      const key = j >= 0 ? vanished.splice(j, 1)[0][1].key : next.current++;
-      keyed.set(sq, { key, ...p });
-    }
-    prev.current = keyed;
-    return keyed;
-  }, [board]);
-}
 
 type Draft = { from: Sq; to: Sq; promotion?: string };
 
@@ -132,21 +108,16 @@ export function ClassicGame({
   const past = useMemo(() => (history.live ? null : replay(lans.slice(0, history.at))), [history.live, history.at, lans]);
   const shown = preview && !past ? draft : null;
   const display = past ?? preview?.chess ?? chess;
-  const board = useMemo(() => display.board(), [display]);
-  const keys = useStableKeys(board);
+  const pieces = usePieces(display);
 
   const move = useMutation(api.chess.move).withOptimisticUpdate(playMoveOptimistically(meId));
 
-  const pieces: BoardPiece[] = [...keys.entries()].map(([sq, p]) => {
-    const [x, y] = fromName(sq);
-    return { key: p.key, color: p.color as "w" | "b", kind: p.type.toUpperCase() as Kind, x, y };
-  });
   const moved = shown && chess.get(squareName(shown.from) as Square);
   if (shown && moved)
     pieces.push({
       key: "ghost",
       color: moved.color,
-      kind: moved.type.toUpperCase() as Kind,
+      kind: moved.type.toUpperCase() as BoardPiece["kind"],
       x: shown.from[0],
       y: shown.from[1],
       ghost: true,
@@ -164,7 +135,7 @@ export function ClassicGame({
     : lastLan
       ? [fromName(lastLan.slice(0, 2)), fromName(lastLan.slice(2, 4))]
       : null;
-  const king = display.inCheck() ? kingSquare(display, display.turn()) : null;
+  const king = checkedKing(display);
   const view = useMemo(() => viewFor("two", myColor), [myColor]);
   const landscape = usePhoneLandscape();
   const barEvals = inReview ? (chessReview?.evals ?? null) : watchEvals;
@@ -177,7 +148,34 @@ export function ClassicGame({
   };
   const confirm = (d: Draft, san: string) =>
     send(san, () => move({ id: match._id, from: squareName(d.from), to: squareName(d.to), promotion: d.promotion }));
-  const moveList = <MoveList moves={sans} history={history} verdicts={verdicts} />;
+  const planColor = me && !finished ? myColor : null;
+  const planLans = useMemo(() => (finished ? lans.slice(0, history.at) : lans), [finished, lans, history.at]);
+  const saved = useSavedPlan(match._id, lans, planColor);
+  const scratch = useScratchPlan(planLans);
+  const planScreen = usePlanScreen(match);
+  if (planScreen.on)
+    return (
+      <PlanMode
+        match={match}
+        fen={finished ? display.fen() : state.fen}
+        last={planLans.at(-1)}
+        planning={planColor ? saved : scratch}
+        bottom={myColor}
+        me={planColor}
+        onPlay={(lan) => {
+          setDraft({ from: fromName(lan.slice(0, 2)), to: fromName(lan.slice(2, 4)), promotion: lan[4] });
+          planScreen.close();
+        }}
+        onDone={planScreen.close}
+      />
+    );
+  const ready = saved.plan?.moves.filter((m) => m.auto).length;
+  const planButton = (
+    <PlanButton ready={ready} onOpen={planScreen.open}>
+      {me ? undefined : "Analysis board"}
+    </PlanButton>
+  );
+  const moveList = <MoveList moves={state.moves} history={history} verdicts={verdicts} />;
   const finishedDock =
     finished && state.moves.length > 0 ? (
       <>
@@ -193,8 +191,11 @@ export function ClassicGame({
         )}
         <div hidden={inReview}>
           {dock()}
-          <div className="mt-2.5 grid grid-cols-[1fr_auto] gap-2.5 phone-landscape:grid-cols-1">
+          <div className="mt-2.5 grid grid-cols-[1fr_auto_auto] gap-2.5 phone-landscape:grid-cols-[1fr_auto]">
             <ReviewButton onOpen={() => setReviewing(match._id)} />
+            <IconButton label="Analysis board" variant="card" size="icon-xl" onClick={planScreen.open}>
+              <TreeStructureIcon weight="bold" />
+            </IconButton>
             <CopyPgn match={match} review={chessReview} className="phone-landscape:hidden" />
           </div>
         </div>
@@ -216,6 +217,7 @@ export function ClassicGame({
         check={king ? [king] : []}
         disabled={!pickable || !!past}
       >
+        {history.live && !shown && <Marks marks={saved.plan?.marks} view={view} />}
         <BestMoveArrow move={reviewed} view={view} />
         <SquareVerdict move={reviewed} square={lastLan?.slice(2, 4)} view={view} />
       </Board>
@@ -239,6 +241,7 @@ export function ClassicGame({
                   onConfirm={() => void confirm(shown, preview.move.san)}
                 />
               ) : undefined,
+              planButton,
             )
           }
           aside={
@@ -263,21 +266,12 @@ export function ClassicGame({
           )}
           {!landscape && below}
           {!landscape && moveList}
-          <Sheet open={!!draft?.choosing && myTurn} onClose={() => setDraft(null)} title="Promote to">
-            <div className="grid grid-cols-4 gap-3">
-              {(["q", "r", "b", "n"] as const).map((p) => (
-                <Button
-                  key={p}
-                  variant="card"
-                  aria-label={{ q: "Queen", r: "Rook", b: "Bishop", n: "Knight" }[p]}
-                  onClick={() => draft && setDraft({ from: draft.from, to: draft.to, promotion: p })}
-                  className="aspect-square h-auto rounded-lg p-0"
-                >
-                  <img src={`/pieces/${myColor}${p.toUpperCase()}.svg`} alt="" className="size-4/5" />
-                </Button>
-              ))}
-            </div>
-          </Sheet>
+          <Promotion
+            open={!!draft?.choosing && myTurn}
+            color={myColor}
+            onClose={() => setDraft(null)}
+            onPick={(promotion) => draft && setDraft({ from: draft.from, to: draft.to, promotion })}
+          />
           {finished && (
             <InMenu>
               <PgnMenu match={match} review={chessReview} />
@@ -289,12 +283,7 @@ export function ClassicGame({
   );
 }
 
-function kingSquare(chess: Chess, color: "w" | "b"): Sq | null {
-  for (const row of chess.board()) for (const p of row) if (p && p.type === "k" && p.color === color) return fromName(p.square);
-  return null;
-}
-
-function MoveList({ moves, history, verdicts }: { moves: string[]; history: History; verdicts: Map<number, Verdict> }) {
+function MoveList({ moves, history, verdicts }: { moves: ClassicState["moves"]; history: History; verdicts: Map<number, Verdict> }) {
   const pairs = Array.from({ length: Math.ceil(moves.length / 2) }, (_, i) => [moves[2 * i], moves[2 * i + 1]] as const);
   return (
     <MoveLine history={history} marks={[...verdicts.values()].filter((v) => VERDICT_MARK[v]).length} empty="No moves yet. White starts.">
@@ -303,14 +292,16 @@ function MoveList({ moves, history, verdicts }: { moves: string[]; history: Hist
           <span className="text-muted-foreground">{i + 1}.</span>
           <MoveChip ply={2 * i} history={history}>
             <span>
-              {w}
+              {w.san}
+              {w.planned && <PlannedMark />}
               <VerdictMark verdict={verdicts.get(2 * i)} />
             </span>
           </MoveChip>
           {b && (
             <MoveChip ply={2 * i + 1} history={history}>
               <span>
-                {b}
+                {b.san}
+                {b.planned && <PlannedMark />}
                 <VerdictMark verdict={verdicts.get(2 * i + 1)} />
               </span>
             </MoveChip>
@@ -320,3 +311,7 @@ function MoveList({ moves, history, verdicts }: { moves: string[]; history: Hist
     </MoveLine>
   );
 }
+
+const PlannedMark = () => (
+  <LightningIcon weight="fill" size={12} aria-label="planned" data-planned className="ml-0.5 inline-block align-baseline" />
+);

@@ -50,6 +50,7 @@ import { cn } from "@/lib/utils";
 import { fromName } from "./Board";
 import type { View } from "./geometry";
 import type { History } from "./history";
+import { Arrow } from "./marks";
 import { REVIEW_MARKS } from "./palette";
 
 export type ChessReview = {
@@ -217,21 +218,9 @@ export function EvalBar({ value, flipped }: { value: Eval | undefined; flipped: 
 
 export function BestMoveArrow({ move, view }: { move: MoveReview | undefined; view: View }) {
   if (!move || !SHOWS_BEST.includes(move.verdict) || !move.best) return null;
-  const [fx, fy] = view.toScreen(...fromName(move.best.slice(0, 2)));
-  const [tx, ty] = view.toScreen(...fromName(move.best.slice(2, 4)));
-  const dx = tx - fx;
-  const dy = ty - fy;
-  const len = Math.sqrt(dx * dx + dy * dy);
-  const head = 0.45;
-  const ex = tx + 0.5 - (dx / len) * head;
-  const ey = ty + 0.5 - (dy / len) * head;
   return (
     <svg viewBox="0 0 8 8" className="pointer-events-none absolute inset-0 z-20 size-full" data-best-move={move.best} aria-hidden="true">
-      <line x1={fx + 0.5} y1={fy + 0.5} x2={ex} y2={ey} stroke={REVIEW_MARKS.arrow} strokeWidth={0.2} strokeLinecap="round" />
-      <polygon
-        points={`${tx + 0.5},${ty + 0.5} ${ex - (dy / len) * 0.3},${ey + (dx / len) * 0.3} ${ex + (dy / len) * 0.3},${ey - (dx / len) * 0.3}`}
-        fill={REVIEW_MARKS.arrow}
-      />
+      <Arrow from={move.best.slice(0, 2)} to={move.best.slice(2, 4)} color={REVIEW_MARKS.arrow} view={view} />
     </svg>
   );
 }
