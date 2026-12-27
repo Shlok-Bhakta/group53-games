@@ -207,8 +207,10 @@ export function LookButton({ lowered, looking, onLook }: { lowered: boolean; loo
 
 export function LookHint({ onDone }: { onDone: () => void }) {
   return (
-    <div className={cn("absolute inset-x-0 top-[calc(var(--safe-top)+92px)] z-10 flex justify-center px-16", BESIDE_RAIL)}>
-      <FloatPill className="py-1 pl-4 pr-1 font-display text-callout">
+    <div
+      className={cn("pointer-events-none absolute inset-x-0 top-[calc(var(--safe-top)+92px)] z-10 flex justify-center px-16", BESIDE_RAIL)}
+    >
+      <FloatPill className="pointer-events-auto py-1 pl-4 pr-1 font-display text-callout">
         Drag to look around
         <Button size="sm" onClick={onDone} className="rounded-full px-4">
           Putt

@@ -276,6 +276,9 @@ test("Golf 3D is its own game: its card, its three modes, and a practice hole in
   expect((await balls(page)).find((b) => b.id === me)?.strokes, "looking around never shoots").toBe(0);
   await page.getByRole("button", { name: "Putt" }).click();
   await expect(look).toHaveAttribute("aria-pressed", "false");
+  await look.click();
+  await look.click();
+  await expect(look, "the binoculars turn it off too").toHaveAttribute("aria-pressed", "false");
   const { yaw } = await deepOn(page);
   const mine = async () => (await balls(page)).find((b) => b.id === me)!;
   await drag(0, 60);
@@ -310,6 +313,14 @@ for (const [game, name] of [
       return Math.hypot(c.x - b.x, c.y - b.y);
     };
     const t = await fingers(page);
+    if (game === "golf3d") {
+      await t.down({ id: 3, x: cx - 40, y: cy });
+      await t.down({ id: 4, x: cx + 40, y: cy });
+      await t.drag({ 3: { x: cx - 120, y: cy }, 4: { x: cx + 120, y: cy } });
+      await t.up(3);
+      await t.up(4);
+      await expect(back, "zooming keeps the ball in the middle").toHaveCount(0);
+    }
     await t.down({ id: 1, x: cx - 50, y: cy + 60 });
     await t.down({ id: 2, x: cx + 50, y: cy + 60 });
     await t.drag({ 1: { x: cx - 50, y: cy - 200 }, 2: { x: cx + 50, y: cy - 200 } });

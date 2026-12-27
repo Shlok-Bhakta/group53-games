@@ -21,6 +21,7 @@ async function holeUp(page: Page) {
   await expect
     .poll(() => page.evaluate(() => (window as unknown as { __golf?: GolfHook }).__golf?.shownFor() ?? 0), {
       message: "the hole has come up",
+      timeout: COURSE_UP_MS,
     })
     .toBeGreaterThan(HOLE_INTRO_S);
 }

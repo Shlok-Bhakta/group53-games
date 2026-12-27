@@ -25,7 +25,7 @@ type Gesture =
   | { kind: "target"; id: number }
   | { kind: "pan"; from: Vec; loose: boolean }
   | { kind: "pinch"; ids: [number, number]; d0: number; s0: number; mid: Vec }
-  | { kind: "orbit"; ids: [number, number]; d0: number; s0: number; a0: number; from: Vec; mid: Vec; loose: boolean; yaw: number }
+  | { kind: "orbit"; ids: [number, number]; d0: number; s0: number; a0: number; from: [Vec, Vec]; mid: Vec; loose: boolean; yaw: number }
   | { kind: "turn"; from: Vec; yaw: number; pitch: number };
 
 const OPEN_GAP = 8;
@@ -35,6 +35,11 @@ const DEEP_HEADROOM = 4;
 const ORBIT = 0.007;
 const PAN_SLOP = 8;
 const TWIST_SLOP = 24;
+const movedTogether = ([a, b]: [Vec, Vec], [p, q]: [Vec, Vec]) => {
+  const one = { x: p.x - a.x, y: p.y - a.y },
+    two = { x: q.x - b.x, y: q.y - b.y };
+  return one.x * two.x + one.y * two.y > 0 ? Math.hypot(one.x + two.x, one.y + two.y) / 2 : 0;
+};
 
 export type HoleInfo = { number: number; total: number; next: string | null };
 export type Round = {
@@ -241,15 +246,14 @@ export default function GolfWorld({ course: COURSE, deep, hole, round }: Props) 
     const d0 = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
     const v = rigRef.current;
     if (v.on) {
-      const from = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
       gesture.current = {
         kind: "orbit",
         ids,
         d0,
         s0: cam.current.s,
         a0: Math.atan2(b.y - a.y, b.x - a.x),
-        from,
-        mid: from,
+        from: [a, b],
+        mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
         loose: false,
         yaw: v.yaw,
       };
@@ -357,7 +361,7 @@ export default function GolfWorld({ course: COURSE, deep, hole, round }: Props) 
       const twist = Math.atan2(b.y - a.y, b.x - a.x) - g.a0;
       cam.current.s = zoomed(g.s0 * (Math.hypot(a.x - b.x, a.y - b.y) / g.d0));
       orbit(g.yaw + twist - Math.PI * 2 * Math.round(twist / (Math.PI * 2)), rigRef.current.toPitch);
-      g.loose ||= Math.hypot(mid.x - g.from.x, mid.y - g.from.y) > TWIST_SLOP;
+      g.loose ||= movedTogether(g.from, [a, b]) > TWIST_SLOP;
       if (g.loose) slide(mid.x - g.mid.x, mid.y - g.mid.y);
       g.mid = mid;
     } else if (g.kind === "pan" && (box.current.big || rigRef.current.on)) {

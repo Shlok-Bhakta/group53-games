@@ -664,15 +664,16 @@ export function useGolfLoop(props: LoopProps) {
       const c = cam.current,
         bx = box.current;
       const v = rig.current;
+      const followed = overviewRef.current || bx.panned ? undefined : focus;
       if (v.on) {
         if (!v.shown) {
           Object.assign(c, focusAt);
           v.yaw = v.toYaw = wayOn(COURSE.line, focusAt);
         }
         const rolling = focus?.mode === "roll";
-        if (overviewRef.current || bx.panned || !focus) v.follows = null;
-        else followBall(v, c, { id: focus.id, at: focusAt, vel: { x: rolling ? focus.vx : 0, y: rolling ? focus.vy : 0 } }, dt);
-      } else if (bx.big && !overviewRef.current && !bx.panned && focus) {
+        if (!followed) v.follows = null;
+        else followBall(v, c, { id: followed.id, at: focusAt, vel: { x: rolling ? followed.vx : 0, y: rolling ? followed.vy : 0 } }, dt);
+      } else if (bx.big && followed) {
         const cup = allCups(COURSE).reduce((a, q) =>
           Math.hypot(q.x - focusAt.x, q.y - focusAt.y) < Math.hypot(a.x - focusAt.x, a.y - focusAt.y) ? q : a,
         );
@@ -680,8 +681,8 @@ export function useGolfLoop(props: LoopProps) {
           dy = cup.y - focusAt.y,
           d = Math.hypot(dx, dy) || 1;
         const lean =
-          focus.mode === "roll"
-            ? { x: focus.vx * 0.35, y: focus.vy * 0.35 }
+          followed.mode === "roll"
+            ? { x: followed.vx * 0.35, y: followed.vy * 0.35 }
             : { x: (dx / d) * Math.min(5, d * 0.3), y: (dy / d) * Math.min(5, d * 0.3) };
         const kc = 1 - Math.exp(-dt * 3);
         c.x += (focusAt.x + lean.x - c.x) * kc;
@@ -690,8 +691,8 @@ export function useGolfLoop(props: LoopProps) {
       const model = deep.current;
       const inDeep = !!model && v.on;
       if (inDeep) {
-        const ball = focus && !overviewRef.current ? Math.min(6, focus.z) * RISE * 0.6 : 0;
-        stepRig(v, c, model.land.at(c.x, c.y) + ball, dt);
+        const height = followed ? model.land.at(focusAt.x, focusAt.y) + Math.min(6, followed.z) * RISE : model.land.at(c.x, c.y);
+        stepRig(v, c, height, dt);
       }
       cv.current?.parentElement?.style.setProperty("--view-yaw", `${inDeep ? v.yaw : 0}rad`);
       const sa = t - shake.current.t;
