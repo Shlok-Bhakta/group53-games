@@ -2099,13 +2099,14 @@ export function holeArrow(ctx: Ctx, f: Pick<Frame, "dpr" | "inset">, { x: sx, y:
   ctx.translate(x, y);
   ctx.rotate(Math.atan2(dy, dx));
   ctx.beginPath();
-  ctx.moveTo(8, 0);
-  ctx.lineTo(-4, -6.5);
-  ctx.lineTo(-1.5, 0);
-  ctx.lineTo(-4, 6.5);
-  ctx.closePath();
-  ctx.fillStyle = C.rail;
-  ctx.fill();
+  ctx.moveTo(-8, 0);
+  ctx.lineTo(8, 0);
+  ctx.moveTo(2, -6);
+  ctx.lineTo(8, 0);
+  ctx.lineTo(2, 6);
+  ctx.lineWidth = 3;
+  ctx.lineCap = ctx.lineJoin = "round";
+  ctx.stroke();
   ctx.restore();
 }
 

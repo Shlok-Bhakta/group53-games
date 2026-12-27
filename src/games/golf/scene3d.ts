@@ -23,7 +23,7 @@ import { FX, PALETTE, PLAIN, TOYS, type CoursePalette, type Look } from "./palet
 import { drawItemMark } from "./wildart";
 import { rampLift, RISE, terrainOf, type Terrain } from "./terrain";
 import { allCups, CONFETTI, drawPull, ease, flameK, holeArrow, nearestCup, popIn, worldText, type Frame, type Fx } from "./toy";
-import { ballUnder, project, tiltOf, type Rig } from "./view3d";
+import { ballUnder, project, type Rig } from "./view3d";
 import { drifter, gustAt, wispGap, wisps, WISPS } from "./wind";
 
 const ART_ACROSS = 230;
@@ -759,9 +759,8 @@ export class GolfScene {
       this.sized = key;
       this.view.resize(size.w, size.h);
     }
-    const tilt = tiltOf(rig);
-    const { yaw } = tilt;
-    const pitch = Math.min(STEEPEST, tilt.pitch);
+    const { yaw } = rig;
+    const pitch = Math.min(STEEPEST, rig.pitch);
     const deep = size.h / cam.s / 2 / Math.tan(pitch) + SPARE;
     const away = Math.max(DIST, deep);
     this.view.camera.far = Math.max(FAR, away + deep);

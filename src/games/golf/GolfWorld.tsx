@@ -10,7 +10,7 @@ import { FullscreenStage } from "@/components/game/floating";
 import { cn } from "@/lib/utils";
 import * as sound from "./audio";
 import type { Camera } from "./toy";
-import { BESIDE_RAIL, Dock, LookHint, RoundBar, TargetHint, TopBar, ViewButtons, Weather, type Hud } from "./Hud";
+import { BESIDE_RAIL, Dock, LookButton, LookHint, RoundBar, TargetHint, TopBar, Weather, type Hud } from "./Hud";
 import { HoleResult } from "./HoleResult";
 import { useGolfLoop, type Aim, type Box, type History, type Target } from "./useGolfLoop";
 import { useGolfNet } from "./useGolfNet";
@@ -23,9 +23,9 @@ type Vec = { x: number; y: number };
 type Gesture =
   | { kind: "aim"; id: number; start: Vec }
   | { kind: "target"; id: number }
-  | { kind: "pan" }
+  | { kind: "pan"; from: Vec; loose: boolean }
   | { kind: "pinch"; ids: [number, number]; d0: number; s0: number; mid: Vec }
-  | { kind: "orbit"; ids: [number, number]; d0: number; s0: number; a0: number; from: Vec; yaw: number; pitch: number }
+  | { kind: "orbit"; ids: [number, number]; d0: number; s0: number; a0: number; from: Vec; mid: Vec; loose: boolean; yaw: number }
   | { kind: "turn"; from: Vec; yaw: number; pitch: number };
 
 const OPEN_GAP = 8;
@@ -33,6 +33,8 @@ const PLAY_UNITS_ACROSS = 24;
 const DEEP_UNITS_ACROSS = 17;
 const DEEP_HEADROOM = 4;
 const ORBIT = 0.007;
+const PAN_SLOP = 8;
+const TWIST_SLOP = 24;
 
 export type HoleInfo = { number: number; total: number; next: string | null };
 export type Round = {
@@ -88,15 +90,15 @@ export default function GolfWorld({ course: COURSE, deep, hole, round }: Props) 
   const top = useRef<HTMLDivElement>(null);
   const dock = useRef<HTMLDivElement>(null);
   const gl = useRef<HTMLCanvasElement>(null);
-  const view3d = use3D(gl, COURSE, WORLD, deep);
-  const { rigRef, sceneRef } = view3d;
+  const { view, rigRef, sceneRef } = use3D(gl, COURSE, WORLD, deep);
   const [wantsLook, setWantsLook] = useState(false);
-  const looking = wantsLook && view3d.live;
+  const looking = wantsLook && view === "deep";
   const lookingRef = useRef(looking);
   lookingRef.current = looking;
   const cam = useRef<Camera>({ x: COURSE.tee.x, y: COURSE.tee.y, s: 16, ox: 0, oy: 0 });
-  const box = useRef<Box>({ w: 0, h: 0, fit: 4, play: 16, top: 90, bottom: 120, left: 0, right: 0, panned: 0, big: true });
+  const box = useRef<Box>({ w: 0, h: 0, fit: 4, play: 16, top: 90, bottom: 120, left: 0, right: 0, panned: false, big: true });
   const [big, setBig] = useState(true);
+  const [away, setAway] = useState(false);
   const [overview, setOverview] = useState(false);
   const overviewRef = useRef(overview);
   overviewRef.current = overview;
@@ -138,7 +140,7 @@ export default function GolfWorld({ course: COURSE, deep, hole, round }: Props) 
   };
   const wholeIn3D = () => {
     const b = box.current;
-    const { across, up } = spanOf(bounds, 0, PITCH.whole);
+    const { across, up } = spanOf(bounds, rigRef.current.toYaw, PITCH.whole);
     return Math.min((b.w - b.left - b.right) / (across + 2), (b.h - b.top - b.bottom) / (up + DEEP_HEADROOM));
   };
   const frame = (whole: boolean) => {
@@ -149,14 +151,11 @@ export default function GolfWorld({ course: COURSE, deep, hole, round }: Props) 
       else cam.current.s = b.play;
       return;
     }
-    b.panned = 0;
+    v.toPitch = whole ? PITCH.whole : v.tilt;
     if (!whole) {
       cam.current.s = b.play * (PLAY_UNITS_ACROSS / DEEP_UNITS_ACROSS);
       return;
     }
-    v.held = false;
-    v.toYaw = 0;
-    v.toPitch = PITCH.whole;
     showWhole(wholeIn3D());
   };
   const layout = useEffectEvent(() => {
@@ -196,7 +195,7 @@ export default function GolfWorld({ course: COURSE, deep, hole, round }: Props) 
   }, []);
 
   const frameOverview = useEffectEvent(frame);
-  useEffect(() => frameOverview(overview), [overview, view3d.live]);
+  useEffect(() => frameOverview(overview), [overview, view]);
 
   useGolfLoop({
     course: COURSE,
@@ -205,7 +204,7 @@ export default function GolfWorld({ course: COURSE, deep, hole, round }: Props) 
     round: roundRef,
     net: golfNet,
     history,
-    scene: { cv, cam, box, overview: overviewRef, aim, blind, target: targetRef, targetAt, rig: rigRef, deep: sceneRef, gl },
+    scene: { cv, cam, box, overview: overviewRef, aim, blind, target: targetRef, targetAt, rig: rigRef, deep: sceneRef },
     setHud,
     onSunk: (strokes) => {
       const r = roundRef.current;
@@ -250,8 +249,9 @@ export default function GolfWorld({ course: COURSE, deep, hole, round }: Props) 
         s0: cam.current.s,
         a0: Math.atan2(b.y - a.y, b.x - a.x),
         from,
+        mid: from,
+        loose: false,
         yaw: v.yaw,
-        pitch: v.pitch,
       };
       return;
     }
@@ -265,16 +265,29 @@ export default function GolfWorld({ course: COURSE, deep, hole, round }: Props) 
   };
   const orbit = (yaw: number, pitch: number) => {
     const v = rigRef.current;
-    v.held = true;
     v.toYaw = yaw;
     v.toPitch = Math.max(PITCH.least, Math.min(PITCH.most, pitch));
+    if (!overviewRef.current) v.tilt = v.toPitch;
   };
   const turnFrom = (p: Vec) => {
     gesture.current = { kind: "turn", from: p, yaw: rigRef.current.yaw, pitch: rigRef.current.pitch };
   };
+  const roam = (from: Vec) => {
+    gesture.current = { kind: "pan", from, loose: false };
+  };
+  const wander = (on: boolean) => {
+    box.current.panned = on;
+    setAway(on);
+  };
+  const slide = (dx: number, dy: number) => {
+    const { s } = cam.current;
+    const over = rigRef.current.shown ? acrossGround(rigRef.current, dx / s, dy / s) : { x: dx / s, y: dy / s };
+    cam.current.x -= over.x;
+    cam.current.y -= over.y;
+    wander(true);
+  };
   const zoomBy = useEffectEvent((by: number) => {
     cam.current.s = zoomed(cam.current.s * by);
-    box.current.panned = performance.now();
   });
   const capture = (id: number) => {
     try {
@@ -286,6 +299,7 @@ export default function GolfWorld({ course: COURSE, deep, hole, round }: Props) 
 
   const down = (e: RPointerEvent) => {
     sound.unlock();
+    if (rigRef.current.building) return;
     if (e.isPrimary) {
       pointers.current.clear();
       gesture.current = null;
@@ -303,10 +317,7 @@ export default function GolfWorld({ course: COURSE, deep, hole, round }: Props) 
     const m = mine();
     if (rigRef.current.on && (e.shiftKey || e.button === 2)) return turnFrom(p);
     if (lookingRef.current && !(m?.mode === "roll" && (m.shot === "brake" || m.shot === "jump"))) return turnFrom(p);
-    if (!m || !e.isPrimary) {
-      gesture.current = { kind: "pan" };
-      return;
-    }
+    if (!m || !e.isPrimary) return roam(p);
     if (m.mode === "roll" && m.shot === "brake") return send("brake");
     if (m.mode === "roll" && m.shot === "jump") return send("hop");
     if (targetRef.current && (m.mode === "aim" || m.mode === "sunk")) {
@@ -315,7 +326,8 @@ export default function GolfWorld({ course: COURSE, deep, hole, round }: Props) 
       return;
     }
     const turnOk = !roundRef.current?.turns || roundRef.current.turn === meRef.current;
-    gesture.current = canShoot(m) && turnOk && !e.shiftKey && e.button !== 2 ? { kind: "aim", id: e.pointerId, start: p } : { kind: "pan" };
+    if (canShoot(m) && turnOk && !e.shiftKey && e.button !== 2) gesture.current = { kind: "aim", id: e.pointerId, start: p };
+    else roam(p);
   };
   const move = (e: RPointerEvent) => {
     const prev = pointers.current.get(e.pointerId);
@@ -344,24 +356,20 @@ export default function GolfWorld({ course: COURSE, deep, hole, round }: Props) 
       const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
       const twist = Math.atan2(b.y - a.y, b.x - a.x) - g.a0;
       cam.current.s = zoomed(g.s0 * (Math.hypot(a.x - b.x, a.y - b.y) / g.d0));
-      orbit(
-        g.yaw + twist - Math.PI * 2 * Math.round(twist / (Math.PI * 2)) + (mid.x - g.from.x) * ORBIT,
-        g.pitch + (mid.y - g.from.y) * ORBIT,
-      );
+      orbit(g.yaw + twist - Math.PI * 2 * Math.round(twist / (Math.PI * 2)), rigRef.current.toPitch);
+      g.loose ||= Math.hypot(mid.x - g.from.x, mid.y - g.from.y) > TWIST_SLOP;
+      if (g.loose) slide(mid.x - g.mid.x, mid.y - g.mid.y);
+      g.mid = mid;
     } else if (g.kind === "pan" && (box.current.big || rigRef.current.on)) {
-      const moved = { x: (p.x - prev.x) / cam.current.s, y: (p.y - prev.y) / cam.current.s };
-      const over = rigRef.current.shown ? acrossGround(rigRef.current, moved.x, moved.y) : moved;
-      cam.current.x -= over.x;
-      cam.current.y -= over.y;
-      box.current.panned = performance.now();
+      g.loose ||= Math.hypot(p.x - g.from.x, p.y - g.from.y) > PAN_SLOP;
+      if (g.loose) slide(p.x - prev.x, p.y - prev.y);
     } else if (g.kind === "pinch" && g.ids.includes(e.pointerId) && box.current.big) {
       const [a, b] = g.ids.map((id) => pointers.current.get(id)!);
-      const bx = box.current;
       cam.current.s = zoomed(g.s0 * (Math.hypot(a.x - b.x, a.y - b.y) / g.d0));
       const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
       cam.current.x = g.mid.x - (mid.x - cam.current.ox) / cam.current.s;
       cam.current.y = g.mid.y - (mid.y - cam.current.oy) / cam.current.s;
-      bx.panned = performance.now();
+      wander(true);
     }
   };
   const lifted = (id: number) => {
@@ -372,7 +380,7 @@ export default function GolfWorld({ course: COURSE, deep, hole, round }: Props) 
     else if ((g?.kind === "pinch" || g?.kind === "orbit") && g.ids.includes(id)) {
       if (left > 1) startPinch([...pointers.current.keys()].slice(-2) as [number, number]);
       else if (lookingRef.current) turnFrom([...pointers.current.values()][0]);
-      else gesture.current = { kind: "pan" };
+      else roam([...pointers.current.values()][0]);
     }
   };
   const release = (e: { pointerId: number }) => {
@@ -386,8 +394,7 @@ export default function GolfWorld({ course: COURSE, deep, hole, round }: Props) 
     if (g?.kind === "aim" && g.id === e.pointerId) {
       if (aim.current && aim.current.power > 0.01) {
         send("shot", { a: aim.current.angle, p: aim.current.power });
-        box.current.panned = 0;
-        rigRef.current.held = false;
+        wander(false);
         if (overviewRef.current) setOverview(false);
       }
       aim.current = null;
@@ -407,7 +414,7 @@ export default function GolfWorld({ course: COURSE, deep, hole, round }: Props) 
       if (e.target === cv.current || (g?.kind !== "aim" && g?.kind !== "target")) return;
       aim.current = null;
       targetAt.current = null;
-      gesture.current = { kind: "pan" };
+      roam(pointers.current.get(g.id)!);
     } else if (pointers.current.has(e.pointerId)) release(e);
   });
   useEffect(() => {
@@ -463,7 +470,7 @@ export default function GolfWorld({ course: COURSE, deep, hole, round }: Props) 
 
   return (
     <FullscreenStage ref={wrap} data-mode={hud.mode ?? ""} className="touch-none select-none [--rail-width:13rem]">
-      <canvas ref={gl} className="invisible absolute left-0 top-0 max-w-none" aria-hidden />
+      <canvas ref={gl} className={cn("absolute left-0 top-0 max-w-none", view !== "deep" && "invisible")} aria-hidden />
       <canvas
         ref={cv}
         className="absolute inset-0 size-full"
@@ -487,13 +494,10 @@ export default function GolfWorld({ course: COURSE, deep, hole, round }: Props) 
         <TopBar ref={top} course={COURSE} hole={hole} others={others} hud={hud} onBack={goBack} />
       )}
       <Weather wind={(hud.ready ? hud.wind : COURSE.wind) ?? null} lava={hud.lava} lowered={!!aimingWith || !!round?.banner} />
-      {view3d.can && (
-        <ViewButtons
-          on={view3d.on}
-          loading={view3d.loading}
+      {view === "deep" && (
+        <LookButton
           lowered={!!aimingWith || !!round?.banner}
           looking={looking}
-          onToggle={view3d.toggle}
           onLook={() => {
             setTarget(null);
             setWantsLook(!looking);
@@ -513,11 +517,16 @@ export default function GolfWorld({ course: COURSE, deep, hole, round }: Props) 
         target={aimingWith}
         hole={!!hole}
         game={!!round}
-        big={big || view3d.on}
+        big={big || view !== "flat"}
         overview={overview}
         onItem={tapItem}
         onRolling={() => send(hud.shot === "jump" ? "hop" : "brake")}
-        onOverview={() => setOverview((o) => !o)}
+        away={away && !overview}
+        onOverview={() => {
+          wander(false);
+          setOverview((o) => !o);
+        }}
+        onBall={() => wander(false)}
         onReset={() => send("reset")}
         onEndTurn={() => send("end")}
         onDrop={() => send("drop")}

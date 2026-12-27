@@ -55,9 +55,10 @@ export function golfRules(mode: ModeKey, s: Settings): string[] {
       : []),
     "Your shot from the tee rolls straight through other balls, so starting in the back of the pack never boxes you in. Nothing can blow you up inside the dashed ring round the cup.",
     "Chevrons on the ground point downhill. A ball rolls back down a slope it can't climb, and one going fast over the top takes off, sometimes clean over the wall.",
+    "Drag with two fingers to look further along the hole, with one while it isn't your shot. The view stays where you put it until you shoot or tap the ball button.",
     ...(isGolf3D(mode)
       ? [
-          "Tap the binoculars and drag to look around before you putt; tap Putt and the view stays where you left it until you've shot. Two fingers turn, tilt and zoom at any time. The cube switches between 3D and looking straight down; you aim and use items the same way in both.",
+          "Tap the binoculars and drag to look around before you putt; tap Putt and the view stays where you left it. Twisting two fingers turns it at any time. The camera never turns by itself; the red arrow points at the hole.",
         ]
       : []),
     "The arrow under the top bar shows the wind when somebody uses a Gust. It nudges a rolling ball a little and shoves one in the air a lot more.",
