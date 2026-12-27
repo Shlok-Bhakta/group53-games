@@ -348,6 +348,55 @@ test.describe("chess", () => {
     await expect(p.getByRole("grid", { name: "Classic chess board" }), "Back leaves the plan, not the game").toBeVisible();
   });
 
+  test("the game moving on closes a promotion picked in a line that's gone, and says who played what", async ({ phones }) => {
+    const [shlok, chris] = await Promise.all([createPlayer("Shlok"), createPlayer("Chris")]);
+    const id = await admin().action(anyApi.testing.startMatch, { mode: "chess:classic", a: shlok.userId, b: chris.userId });
+    const p = await phones.open({ player: shlok, push: "on" });
+    const other = await phones.open({ player: chris, push: "on" });
+    await Promise.all([p.goto(`/chess/${id}`), other.goto(`/chess/${id}`)]);
+    await classicMove(p, "e2", "e4");
+    await p.getByRole("button", { name: "Plan ahead" }).click();
+    for (const [from, to] of [
+      ["d7", "d5"],
+      ["e4", "d5"],
+      ["c7", "c6"],
+      ["d5", "c6"],
+      ["g8", "f6"],
+      ["c6", "b7"],
+      ["f6", "g8"],
+      ["b7", "a8"],
+    ])
+      await tapMove(p, from, to);
+    await expect(p.getByRole("dialog", { name: "Promote to" })).toBeVisible();
+    await classicMove(other, "e7", "e5");
+    await expect(p.getByText("Chris played e5.")).toBeVisible();
+    await expect(p.getByRole("dialog", { name: "Promote to" })).toHaveCount(0);
+    await expect(p.locator("[data-next-step]")).toHaveText("Try a move");
+    await tapMove(p, "g1", "f3");
+    await tapMove(p, "b8", "c6");
+    await tapMove(p, "f1", "b5");
+    await p.getByRole("button", { name: "If Nc6, play Bb5" }).click();
+    await expect(p.getByRole("list", { name: "Lines" }).getByRole("button")).toHaveText(["Nf3", "Nc6", "Bb5"]);
+
+    await other.getByRole("button", { name: "Plan ahead" }).click();
+    for (const [from, to] of [
+      ["g1", "f3"],
+      ["b8", "c6"],
+      ["f1", "b5"],
+      ["a7", "a6"],
+    ])
+      await tapMove(other, from, to);
+    await other.getByRole("button", { name: "Auto-play these 2 replies" }).click();
+    await expect(other.getByRole("button", { name: /a6 answers Bb5/ })).toBeVisible();
+    await p.getByRole("list", { name: "Lines" }).getByRole("button", { name: "Nf3" }).click();
+    await p.getByRole("button", { name: "Play Nf3" }).click();
+    await p.getByRole("button", { name: /^Confirm/ }).click();
+    await expect(
+      other.getByText("Shlok played Nf3. You answered Nc6. Shlok answered Bb5. You answered a6."),
+      "both plans play each other out in one go",
+    ).toBeVisible();
+  });
+
   test("plan ahead on your own move: Play takes it back to the game, waiting for Confirm", async ({ phones }) => {
     const g = await startClassic(phones);
     const p = g.white;
@@ -947,6 +996,11 @@ test.describe("chess", () => {
     const beside = (await bar.boundingBox())!;
     expect(beside.x + beside.width, "the bar sits left of the board").toBeLessThanOrEqual(board.x);
     expect(Math.abs(beside.height - board.height), "the bar is as tall as the board").toBeLessThan(2);
+    await c.getByRole("button", { name: "Previous move" }).click();
+    await c.getByRole("button", { name: "Analysis board" }).click();
+    await expect.poll(() => pieceOn(c, "wP", "e2"), "it starts from the position they were looking at").toBe(true);
+    await expect(c.locator("[data-next-step]")).toHaveText("White to move");
+    await expect(bar).toHaveCount(0);
   });
 
   test("landscape: classic, 4-player and real-time boards fill the height with everything else beside them", async ({ phones }) => {

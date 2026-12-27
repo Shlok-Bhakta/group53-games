@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { CheckIcon, LightningIcon, TreeStructureIcon } from "@phosphor-icons/react";
 import type { ClassicState } from "../../../convex/chess";
 import type { MatchView } from "../../../convex/matches";
-import type { Side } from "../../../convex/chess/plan";
+import { sideAt, type Side } from "../../../convex/chess/plan";
 import { Button } from "@/components/ui/button";
 import { PlanBoard } from "./PlanBoard";
 import type { Planning } from "./usePlan";
@@ -37,13 +37,13 @@ export function PlanButton({ ready = 0, onOpen, children }: { ready?: number; on
 function useMoveNews(moves: ClassicState["moves"], me: Side | null, opponent: string | undefined) {
   const seen = useRef(moves.length);
   useEffect(() => {
-    const landed = moves.slice(seen.current);
+    const from = seen.current;
     seen.current = moves.length;
-    if (!me || !landed.length) return;
-    const answer = landed.at(-1)!;
-    const theirs = answer.planned ? landed.at(-2) : answer;
-    if (theirs)
-      toast(answer.planned ? `${opponent} played ${theirs.san}. You answered ${answer.san}.` : `${opponent} played ${theirs.san}`);
+    if (!me || moves.length <= from) return;
+    const news = moves
+      .slice(from)
+      .map((m, i) => `${sideAt(from + i) === me ? "You" : opponent} ${m.planned ? "answered" : "played"} ${m.san}.`);
+    toast(news.join(" "));
   }, [moves, me, opponent]);
 }
 

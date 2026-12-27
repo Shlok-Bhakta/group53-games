@@ -73,22 +73,26 @@ export function PlanBoard({
     for (const lan of route ? route.split(" ") : []) attempt(position, lan);
     return position;
   }, [fen, route]);
+  const position = chess.fen();
+  const [touched, setTouched] = useState(position);
+  if (plan && !here && cursor !== NOW) setCursor(NOW);
+  if (touched !== position) {
+    setTouched(position);
+    setSelected(null);
+    setPromoting(null);
+  }
   const pieces = usePieces(chess);
   const king = checkedKing(chess);
   const legal = selected ? chess.moves({ square: squareName(selected) as Square, verbose: true }) : [];
   const moved = here?.lan ?? last;
   const marks = here ? here.marks : plan?.marks;
 
-  const go = (id: number) => {
-    setSelected(null);
-    setCursor(id);
-  };
   const play = (lan: string) => {
-    const move = plan && attempt(new Chess(chess.fen()), lan);
+    const move = plan && attempt(new Chess(position), lan);
     if (!move) return;
     const [next, id] = addMove(plan, at, move);
     if (next !== plan) setPlan(next);
-    go(id);
+    setCursor(id);
   };
   const onMove = (from: Sq, to: Sq) => {
     const lan = squareName(from) + squareName(to);
@@ -98,7 +102,7 @@ export function PlanBoard({
   const remove = () => {
     if (!plan || !here) return;
     setPlan(removeMove(plan, at));
-    go(here.after);
+    setCursor(here.after);
   };
   const doomed = plan && here ? branch(plan, at).size : 0;
   const trash = (
@@ -114,10 +118,17 @@ export function PlanBoard({
     </Button>
   );
 
-  const tree = plan && <PlanTree plan={plan} at={at} me={me} onGo={go} />;
+  const tree = plan && <PlanTree plan={plan} at={at} me={me} onGo={setCursor} />;
   const tools = (
     <div role="group" aria-label="Plan tools" className="grid grid-cols-5 gap-2 phone-landscape:grid-cols-3">
-      <Button variant="card" size="dock" disabled={!here} icon={<SkipBackIcon weight="bold" />} className={TOOL} onClick={() => go(NOW)}>
+      <Button
+        variant="card"
+        size="dock"
+        disabled={!here}
+        icon={<SkipBackIcon weight="bold" />}
+        className={TOOL}
+        onClick={() => setCursor(NOW)}
+      >
         Start
       </Button>
       <Button
@@ -126,7 +137,7 @@ export function PlanBoard({
         disabled={!here}
         icon={<CaretLeftIcon weight="bold" />}
         className={TOOL}
-        onClick={() => here && go(here.after)}
+        onClick={() => here && setCursor(here.after)}
       >
         Back up
       </Button>

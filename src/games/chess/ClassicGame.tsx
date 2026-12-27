@@ -149,7 +149,7 @@ export function ClassicGame({
   const confirm = (d: Draft, san: string) =>
     send(san, () => move({ id: match._id, from: squareName(d.from), to: squareName(d.to), promotion: d.promotion }));
   const planColor = me && !finished ? myColor : null;
-  const planLans = useMemo(() => (finished ? lans.slice(0, history.at) : lans), [finished, lans, history.at]);
+  const planLans = useMemo(() => (planColor ? lans : lans.slice(0, history.at)), [planColor, lans, history.at]);
   const saved = useSavedPlan(match._id, lans, planColor);
   const scratch = useScratchPlan(planLans);
   const planScreen = usePlanScreen(match);
@@ -157,7 +157,7 @@ export function ClassicGame({
     return (
       <PlanMode
         match={match}
-        fen={finished ? display.fen() : state.fen}
+        fen={planColor ? state.fen : display.fen()}
         last={planLans.at(-1)}
         planning={planColor ? saved : scratch}
         bottom={myColor}
