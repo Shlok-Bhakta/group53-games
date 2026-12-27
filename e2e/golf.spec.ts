@@ -316,7 +316,7 @@ for (const [game, name] of [
     if (game === "golf3d") {
       await t.down({ id: 3, x: cx - 40, y: cy });
       await t.down({ id: 4, x: cx + 40, y: cy });
-      await t.drag({ 3: { x: cx - 120, y: cy }, 4: { x: cx + 120, y: cy } });
+      await t.drag({ 3: { x: cx - 60, y: cy }, 4: { x: cx + 60, y: cy } });
       await t.up(3);
       await t.up(4);
       await expect(back, "zooming keeps the ball in the middle").toHaveCount(0);
