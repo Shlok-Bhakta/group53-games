@@ -193,10 +193,10 @@ export function ClassicGame({
           {dock()}
           <div className="mt-2.5 grid grid-cols-[1fr_auto_auto] gap-2.5 phone-landscape:grid-cols-[1fr_auto]">
             <ReviewButton onOpen={() => setReviewing(match._id)} />
-            <IconButton label="Analysis board" variant="card" size="icon-xl" onClick={planScreen.open}>
+            <IconButton label="Analysis board" variant="card" size="icon-xl" onClick={planScreen.open} className="phone-landscape:size-12">
               <TreeStructureIcon weight="bold" />
             </IconButton>
-            <CopyPgn match={match} review={chessReview} className="phone-landscape:hidden" />
+            <CopyPgn match={match} review={chessReview} className="px-3 phone-landscape:hidden" />
           </div>
         </div>
       </>

@@ -410,6 +410,11 @@ test.describe("chess", () => {
     await p.getByRole("button", { name: "Plan ahead" }).click();
     await resign(g.black);
     await expect(p.getByRole("heading", { name: "You won" }), "the end of the game closes the plan").toBeVisible();
+    await p.setViewportSize({ width: 360, height: 740 });
+    await ready(p);
+    const pgn = (await p.getByRole("button", { name: "PGN", exact: true }).boundingBox())!;
+    const grid = (await p.getByRole("grid").boundingBox())!;
+    expect(pgn.x + pgn.width, "the three buttons fit a narrow phone").toBeLessThanOrEqual(grid.x + grid.width + 1);
     await p.getByRole("button", { name: "Analysis board" }).click();
     await tapMove(p, "d7", "d5");
     await expect(p.locator("[data-next-step]")).toHaveText("White to move");
