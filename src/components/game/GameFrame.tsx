@@ -6,7 +6,7 @@ import { WholeWords } from "@/components/parts";
 import { IconButton } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-type Chrome = { title: string; onBack: () => void; onMenu: () => void; menuSlots?: MenuSlots };
+type Chrome = { title: string; onBack: () => void; onMenu?: () => void; menuSlots?: MenuSlots };
 
 const ChromeContext = createContext<Chrome | null>(null);
 
@@ -57,9 +57,13 @@ function SideChrome() {
       <h1 className="line-clamp-2 min-w-0 flex-1 text-center font-display text-callout leading-tight">
         <WholeWords text={chrome.title} />
       </h1>
-      <IconButton label="Menu" onClick={chrome.onMenu}>
-        <ListIcon size={22} weight="bold" />
-      </IconButton>
+      {chrome.onMenu ? (
+        <IconButton label="Menu" onClick={chrome.onMenu}>
+          <ListIcon size={22} weight="bold" />
+        </IconButton>
+      ) : (
+        <span className="w-11" />
+      )}
     </div>
   );
 }

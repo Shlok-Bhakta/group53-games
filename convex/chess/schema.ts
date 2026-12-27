@@ -11,6 +11,22 @@ export const evalFields = {
   second: v.optional(v.object({ cp: v.optional(v.number()), mate: v.optional(v.number()) })),
 };
 
+const marks = v.optional(
+  v.array(
+    v.object({
+      from: v.string(),
+      to: v.optional(v.string()),
+      color: v.union(v.literal("green"), v.literal("red"), v.literal("blue"), v.literal("yellow")),
+    }),
+  ),
+);
+
+export const planFields = {
+  ply: v.number(),
+  moves: v.array(v.object({ id: v.number(), after: v.number(), lan: v.string(), san: v.string(), auto: v.optional(v.boolean()), marks })),
+  marks,
+};
+
 export const chessTables = {
   rtCommands: defineTable({
     matchId: v.id("matches"),

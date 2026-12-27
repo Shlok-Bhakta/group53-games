@@ -2,6 +2,7 @@ import { lazy, Suspense, type ComponentType, type ReactNode } from "react";
 import type { Id } from "../../convex/_generated/dataModel";
 import type { MatchView } from "../../convex/matches";
 import { GAMES, isRetired, type GameKey, type ModeKey, type Settings } from "../../convex/modes";
+import { AnalysisLink } from "./chess/Analysis";
 import { ChessBanner } from "./chess/ChessBanner";
 import { ChessGame } from "./chess/ChessMatch";
 import { ChessModeArt } from "./chess/ModeArt";
@@ -96,6 +97,7 @@ export const GAME_UI: Record<GameKey, GameUI> = {
     rules: chessRules,
     Game: ChessGame,
     summary: chessSummary,
+    extra: () => <AnalysisLink />,
   },
   poker: {
     key: "poker",

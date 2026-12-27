@@ -549,6 +549,14 @@ test.describe("signed in", () => {
     await swipe(70);
     await expect.poll(offset).toBe(0);
     await expect(page).toHaveURL(new RegExp(`/chess/${id}$`));
+    await page.getByRole("button", { name: "Plan ahead" }).click();
+    await expect(page.getByRole("grid", { name: "Plan board" })).toBeVisible();
+    await swipe(260);
+    await expect(
+      page.getByRole("grid", { name: "Classic chess board" }),
+      "the plan is a step of its own on the game's screen",
+    ).toBeVisible();
+    await expect.poll(offset).toBe(0);
     await swipe(260);
     await expect(page).toHaveURL(/\/$/);
     await expect(page.getByRole("heading", { name: "Home", level: 1 })).toBeVisible();

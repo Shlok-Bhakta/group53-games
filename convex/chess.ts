@@ -19,6 +19,7 @@ import { notifyMatch } from "./notify";
 import type { GameHooks } from "./games";
 import { opponentsOf, playerWith, seated } from "./lib/seats";
 import { displayName } from "./lib/people";
+import { mySecret, readSecret, writeSecret } from "./lib/secrets";
 import { passTurn, scheduleReminder, startPushes } from "./lib/turns";
 import {
   TICK_MS,
@@ -33,14 +34,15 @@ import {
 import { COLORS4, SIZE as SIZE4, type Color4 } from "./chess/four/board";
 import { initialFour, move4, retire4, type FourState } from "./chess/four/classic";
 import { REVIEW_DEPTH, fensOf, terminalEval, withHistory, type Eval } from "./chess/review";
-import { evalFields } from "./chess/schema";
+import { evalFields, planFields } from "./chess/schema";
+import { attempt, checkedPlan, planAt, preparedReply, type Plan, type Side } from "./chess/plan";
 import { STOCKFISH_WASM_SHA256, STOCKFISH_WASM_URL, sha256Base64, startEngine, type Engine } from "./chess/stockfish";
 import { openingOf } from "./chess/openings";
 
 export type ClassicState = {
   kind: "classic";
   fen: string;
-  moves: { san: string; lan: string; at: number }[];
+  moves: { san: string; lan: string; at: number; planned?: boolean }[];
 };
 
 export type RealtimeState = {
@@ -124,39 +126,100 @@ export const move = mutation({
       state.moves.map((m) => m.lan),
     );
     if (chess.turn() !== color) throw new Error("It's not your move.");
-    let played;
-    try {
-      played = chess.move({ from, to, promotion: promotion as "q" | "r" | "b" | "n" | undefined });
-    } catch {
-      throw new Error("That move isn't legal.");
-    }
+    const played = attempt(chess, `${from}${to}${promotion ?? ""}`);
+    if (!played) throw new Error("That move isn't legal.");
     const now = Date.now();
-    const next: ClassicState = {
-      kind: "classic",
-      fen: chess.fen(),
-      moves: [...state.moves, { san: played.san, lan: played.lan, at: now }],
-    };
-    const opponent = playerWith(match, color === "w" ? "b" : "w");
+    const moves = [...state.moves, { san: played.san, lan: played.lan, at: now }];
+    const answers = await planAnswers(ctx, match, chess, moves);
+    const by = answers.at(-1)?.by ?? userId;
+    const next: ClassicState = { kind: "classic", fen: chess.fen(), moves: [...moves, ...answers.map((a) => a.move)] };
+    const turn = playerWith(match, chess.turn());
     const end = classicEnding(chess);
     if (end) {
-      const moveCount = match.moveCount + 1;
-      await ctx.db.patch(id, { state: next, moveCount, turn: opponent, drawOffer: undefined, lastActivityAt: now });
-      const updated = { ...match, state: next, moveCount, turn: opponent };
+      const moveCount = match.moveCount + 1 + answers.length;
+      await ctx.db.patch(id, { state: next, moveCount, turn, drawOffer: undefined, lastActivityAt: now });
+      const updated = { ...match, state: next, moveCount, turn };
       await finish(
         ctx,
         updated,
-        end.draw ? { winners: [], draw: true, reason: end.reason } : { winners: [userId], draw: false, reason: end.reason },
+        end.draw ? { winners: [], draw: true, reason: end.reason } : { winners: [by], draw: false, reason: end.reason },
       );
       return;
     }
-    const name = await displayName(ctx, userId);
-    await passTurn(ctx, match, {
-      state: next,
-      turn: opponent,
-      by: userId,
-      patch: { drawOffer: undefined },
-      push: { title: chess.inCheck() ? `${name} played ${played.san}. Check!` : `${name} played ${played.san}`, body: "Your move." },
+    const last = next.moves.at(-1)!;
+    const title = `${await displayName(ctx, by)} played ${last.san}`;
+    await passTurn(
+      ctx,
+      { ...match, moveCount: match.moveCount + answers.length },
+      {
+        state: next,
+        turn,
+        by,
+        newDecision: true,
+        patch: { drawOffer: undefined },
+        push: {
+          title: chess.inCheck() ? `${title}. Check!` : title,
+          body: answers.length ? "They had it planned. Your move." : "Your move.",
+        },
+      },
+    );
+    await tellPlanners(ctx, match, next.moves, answers, turn);
+  },
+});
+
+type PlannedAnswer = { by: Id<"users">; move: ClassicState["moves"][number] };
+
+async function planAnswers(ctx: MutationCtx, match: Doc<"matches">, chess: Chess, moves: ClassicState["moves"]): Promise<PlannedAnswer[]> {
+  const answers: PlannedAnswer[] = [];
+  const lans = moves.map((m) => m.lan);
+  while (!classicEnding(chess)) {
+    const by = playerWith(match, chess.turn());
+    const plan = await readSecret<Plan | null>(ctx, match._id, by, null);
+    const lan = plan && preparedReply(plan, lans, chess.turn());
+    const played = lan && attempt(chess, lan);
+    if (!played) break;
+    lans.push(played.lan);
+    answers.push({ by, move: { san: played.san, lan: played.lan, at: Date.now(), planned: true } });
+  }
+  return answers;
+}
+
+async function tellPlanners(
+  ctx: MutationCtx,
+  match: Doc<"matches">,
+  moves: ClassicState["moves"],
+  answers: PlannedAnswer[],
+  turn: Id<"users">,
+) {
+  for (const { userId } of match.players) {
+    const mine = answers.filter((a) => a.by === userId).at(-1);
+    if (!mine || userId === turn) continue;
+    const answered = moves[moves.indexOf(mine.move) - 1];
+    const opponent = await displayName(ctx, opponentsOf(match, userId)[0]);
+    await notifyMatch(ctx, userId, match, {
+      title: `${opponent} played ${answered.san}`,
+      body: `Your plan answered with ${mine.move.san}.`,
     });
+  }
+}
+
+export const plan = query({
+  args: { id: v.id("matches") },
+  handler: async (ctx, { id }) => {
+    const kept = await mySecret<Plan>(ctx, id, "chess");
+    const match = kept && (await ctx.db.get(id));
+    if (!match || match.mode !== "chess:classic") return null;
+    const me = colorOf(match, (await getAuthUserId(ctx))!) as Side;
+    return planAt(kept, lansOf(match), me);
+  },
+});
+
+export const savePlan = mutation({
+  args: { id: v.id("matches"), plan: v.object(planFields) },
+  handler: async (ctx, { id, plan }) => {
+    const { userId, match, color } = await seated(ctx, id, { game: "chess", modes: ["chess:classic"] });
+    const now = planAt(plan, lansOf(match), color as Side);
+    await writeSecret(ctx, id, userId, checkedPlan(now, (match.state as ClassicState).fen, color as Side));
   },
 });
 

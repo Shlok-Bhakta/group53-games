@@ -46,13 +46,16 @@ export function ChessGame({ match, meId }: { match: MatchView; meId: Id<"users">
   const seats = four ? <FourSeats match={match} meId={meId} /> : null;
   const top = !four ? <PlayerBar player={far} match={match} meId={meId} /> : null;
   const bottom = !four ? <PlayerBar player={near} match={match} meId={meId} near /> : <FourStatus match={match} meId={meId} />;
-  const dock: Dock = (confirm) =>
+  const dock: Dock = (confirm, beside) =>
     match.status === "finished" ? (
       <Result match={match} meId={meId} />
     ) : mine ? (
-      <Controls match={match} me={mine} confirm={confirm} />
+      <Controls match={match} me={mine} confirm={confirm} beside={beside} />
     ) : (
-      <DockNote>You're watching.</DockNote>
+      <ActionRail>
+        <DockNote>You're watching.</DockNote>
+        {beside}
+      </ActionRail>
     );
   return (
     <>
@@ -338,7 +341,7 @@ function Resign({ match, me }: { match: MatchView; me: Player }) {
   );
 }
 
-function Controls({ match, me, confirm }: { match: MatchView; me: Player; confirm?: ReactNode }) {
+function Controls({ match, me, confirm, beside }: { match: MatchView; me: Player; confirm?: ReactNode; beside?: ReactNode }) {
   const out = useOut(match)(me.color);
   if (out) return <DockNote>You're out. Stick around to see who wins.</DockNote>;
   if (match.players.length > 2) return confirm ?? <div className="h-[60px]" />;
@@ -346,7 +349,7 @@ function Controls({ match, me, confirm }: { match: MatchView; me: Player; confir
   return (
     <div className="flex flex-col gap-2.5">
       {offered && <DrawOffered match={match} />}
-      {confirm ?? (!offered && <OfferDraw match={match} me={me} />)}
+      {confirm ?? (!offered && <OfferDraw match={match} me={me} beside={beside} />)}
     </div>
   );
 }
@@ -368,7 +371,7 @@ function DrawOffered({ match }: { match: MatchView }) {
   );
 }
 
-function OfferDraw({ match, me }: { match: MatchView; me: Player }) {
+function OfferDraw({ match, me, beside }: { match: MatchView; me: Player; beside?: ReactNode }) {
   const offer = useMutation(api.matches.offerDraw);
   const waiting = match.drawOffer === me.userId;
   const opponent = match.players.find((p) => p.userId !== me.userId)!;
@@ -387,6 +390,7 @@ function OfferDraw({ match, me }: { match: MatchView; me: Player }) {
         confirm="Offer draw"
         onConfirm={() => offer({ id: match._id })}
       />
+      {beside}
     </ActionRail>
   );
 }
