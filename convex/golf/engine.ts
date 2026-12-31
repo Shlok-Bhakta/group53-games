@@ -643,6 +643,7 @@ export type MoverPose =
   | { kind: "door"; k: number; closed: boolean };
 
 export const WINDMILL_R = 0.22;
+export const SAIL_SHUTS = 0.36;
 export const SLIDER_R = 0.06;
 export const DOOR = { slide: 0.4, r: 0.3, closedFrom: 0.8 };
 function doorShut(m: { period: number; shut: number; phase?: number }, t: number) {
@@ -662,7 +663,7 @@ export function poseOf(m: Mover, t: number): MoverPose {
     let closed = false;
     for (let k = 0; k < m.arms; k++) {
       const a = ((((angle + k * step - Math.PI) % (Math.PI * 2)) + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
-      if (Math.abs(a) < 0.36) closed = true;
+      if (Math.abs(a) < SAIL_SHUTS) closed = true;
     }
     return { kind: "windmill", angle, closed };
   }
