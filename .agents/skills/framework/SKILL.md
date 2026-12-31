@@ -70,6 +70,7 @@ Invariants: `matches.ts` never names a game (hooks via `hooksFor`, looked up at 
 
 - Notification taps reach the app through `public/sw.js`, which posts `{type: "navigate"}` to an open window (iOS standalone apps ignore `WindowClient.navigate()`) and leaves the URL in the Cache API, which `src/deepLinks.ts` picks up when the app opens fresh at its start page.
 - Links shared in Discord open in a browser, not the app: iOS can't open a home screen web app from a link at all, Android only sometimes (Discord's in-app browser usually keeps the link), and that browser isn't signed in. So a game link opened outside the app shows `LinkHandoff` (above the install steps): the game, then the crew's faces under "Which one's you?". Tapping yours calls `links.handoff`, which pushes the game to your phone; the notification opens the app in it and takes the seat. Android also gets an "Open in the app" `intent://` link, and the manifest asks Chrome to capture links into the installed app (`handle_links`, `launch_handler`).
+- `/link-check` (`src/pages/LinkCheck.tsx`) skips the install gate and shows what a browser is: installed app, in-app or plain, who's signed in there, and its last 8 visits from that browser's storage, so visits from the installed app showing up mean the two share it. Open it from Discord on a real phone before changing how links open.
 
 ## Updates (`src/version.tsx`)
 

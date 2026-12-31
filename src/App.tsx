@@ -21,6 +21,7 @@ import { GameHub } from "@/pages/GameHub";
 import { MatchScreen } from "@/pages/MatchScreen";
 import { ModePage } from "@/pages/ModePage";
 import { Home } from "@/pages/Home";
+import { LINK_CHECK_PATH, LinkCheck } from "@/pages/LinkCheck";
 import { SignIn } from "@/pages/SignIn";
 import { You } from "@/pages/You";
 import { ArrivalPills, TapLayer, usePresenceReporter } from "@/presence";
@@ -52,6 +53,8 @@ export function App() {
   useViewportGap();
   useNoPageZoom();
   useVersionCheck();
+  const { pathname } = useLocation();
+  if (pathname === LINK_CHECK_PATH) return <LinkCheck />;
   return (
     <MotionConfig reducedMotion="user">
       <InstallGate>
