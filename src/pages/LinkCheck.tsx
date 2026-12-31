@@ -57,12 +57,16 @@ export function LinkCheck() {
       <h1 className="font-display text-title">Link check</h1>
       <Section title="This browser">
         {facts.map((f) => (
-          <ListRow key={f.title} title={f.title} trailing={f.value} />
+          <ListRow key={f.title} title={f.title} trailing={<span className="shrink-0 text-muted-foreground">{f.value}</span>} />
         ))}
       </Section>
       <Section title="Visits">
         {visits.map((v) => (
-          <ListRow key={v.at} title={v.where} trailing={ago(now - v.at, { seconds: true })} />
+          <ListRow
+            key={v.at}
+            title={v.where}
+            trailing={<span className="shrink-0 text-muted-foreground">{ago(now - v.at, { seconds: true })}</span>}
+          />
         ))}
       </Section>
       <div className="flex flex-col gap-3">
