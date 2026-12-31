@@ -55,6 +55,27 @@ test.describe("install gate", () => {
   });
 });
 
+test.describe("link check", () => {
+  test("opens outside the installed app, remembers its visits and starts Discord sign-in", async ({ phones }) => {
+    const page = await phones.open({ installed: false });
+    await page.goto("/link-check");
+    await expect(page.getByRole("region", { name: "Visits" }).getByText("Browser", { exact: true })).toHaveCount(1);
+    await page.reload();
+    await expect(page.getByRole("region", { name: "Visits" }).getByText("Browser", { exact: true })).toHaveCount(2);
+    const button = page.getByRole("button", { name: "Sign in with Discord" });
+    const [request] = await Promise.all([page.waitForRequest((r) => r.url().includes("/api/auth/signin/discord")), button.click()]);
+    expect(new URL(request.url()).searchParams.get("redirectTo")).toContain("/link-check");
+  });
+
+  test("shows who's signed in", async ({ phones }) => {
+    const me = await createPlayer("Shlok");
+    const page = await phones.open({ installed: false, player: me });
+    await page.goto("/link-check");
+    await expect(page.getByRole("region", { name: "This browser" }).getByText("Shlok", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Sign in with Discord" })).toHaveCount(0);
+  });
+});
+
 test.describe("signed out", () => {
   test("installed app shows Discord sign-in, which starts the OAuth flow", async ({ phones }) => {
     const page = await phones.open();

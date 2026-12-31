@@ -5,6 +5,19 @@ import { AsyncButton } from "@/components/AsyncButton";
 import { DiscordLogo } from "@/components/DiscordLogo";
 import { DEV_CREW } from "../../convex/devCrew";
 
+export function DiscordSignIn() {
+  const { signIn } = useAuthActions();
+  return (
+    <Button
+      size="xl"
+      className="w-full bg-discord text-discord-ink hover:bg-discord/85"
+      onClick={() => void signIn("discord", { redirectTo: window.location.href })}
+    >
+      <DiscordLogo size={22} /> Sign in with Discord
+    </Button>
+  );
+}
+
 export function SignIn() {
   const { signIn } = useAuthActions();
   return (
@@ -30,13 +43,7 @@ export function SignIn() {
           ))}
         </div>
       ) : (
-        <Button
-          size="xl"
-          className="w-full bg-discord text-discord-ink hover:bg-discord/85"
-          onClick={() => void signIn("discord", { redirectTo: window.location.href })}
-        >
-          <DiscordLogo size={22} /> Sign in with Discord
-        </Button>
+        <DiscordSignIn />
       )}
     </div>
   );
