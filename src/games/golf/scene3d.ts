@@ -25,6 +25,7 @@ import { rampLift, RISE, terrainOf, type Terrain } from "./terrain";
 import { allCups, CONFETTI, drawPull, ease, flameK, holeArrow, nearestCup, popIn, worldText, type Frame, type Fx } from "./toy";
 import { ballUnder, project, type Rig } from "./view3d";
 import { drifter, gustAt, wispGap, wisps, WISPS } from "./wind";
+import { windmillModel } from "./windmill3d";
 
 const ART_ACROSS = 230;
 const DIST = 160;
@@ -335,48 +336,9 @@ export class GolfScene {
         });
       };
     }
-    return this.windmill(m);
-  }
-
-  private windmill(m: Extract<Mover, { kind: "windmill" }>): Moving {
-    const C = this.look.course;
-    const [a, b] = m.mouth;
-    const wide = Math.hypot(b.x - a.x, b.y - a.y);
-    const g = new THREE.Group();
-    const post = 0.9,
-      lintel = 1.7,
-      top = 4.2;
-    for (const s of [-1, 1]) g.add(part(new THREE.BoxGeometry(post, lintel, 1.3), C.railLine, s * (wide / 2 + post / 2), lintel / 2, 0));
-    const body = new THREE.CylinderGeometry(wide * 0.36, wide * 0.72, top - lintel, 4).rotateY(Math.PI / 4).scale(1, 1, 0.55);
-    g.add(
-      part(new THREE.BoxGeometry(wide + post * 2, 0.35, 1.5), C.woodLine, 0, lintel, 0),
-      part(body, C.rail, 0, (lintel + top) / 2, 0),
-      part(new THREE.ConeGeometry(wide * 0.5, 1.3, 4).rotateY(Math.PI / 4).scale(1, 1, 0.7), C.bumper, 0, top + 0.6, 0),
-    );
-    const hub = new THREE.Group();
-    const high = 3.1,
-      reach = high - 0.15;
-    for (let k = 0; k < m.arms; k++) {
-      const sail = new THREE.Group();
-      sail.add(
-        part(new THREE.BoxGeometry(0.16, reach, 0.12), C.woodLine, 0, -reach / 2, 0),
-        part(new THREE.BoxGeometry(0.95, reach * 0.74, 0.08), C.wood, 0.4, -reach * 0.6, 0),
-      );
-      sail.rotation.z = (k * Math.PI * 2) / m.arms;
-      hub.add(sail);
-    }
-    hub.add(part(new THREE.SphereGeometry(0.35, 8, 6), C.box));
-    const across = Math.atan2(b.y - a.y, b.x - a.x);
-    const toTee = -(this.course.tee.x - m.hub.x) * Math.sin(across) + (this.course.tee.y - m.hub.y) * Math.cos(across);
-    const front = toTee > 0 ? 1 : -1;
-    hub.position.set(0, high, front * 1.05);
-    g.add(hub);
-    g.rotation.y = -across;
-    this.stand(shadowed(g), m.hub);
-    return (t) => {
-      const pose = poseOf(m, t);
-      if (pose.kind === "windmill") hub.rotation.z = pose.angle;
-    };
+    const { model, move } = windmillModel(m, C);
+    this.stand(model, m.hub);
+    return move;
   }
 
   private ball(key: string, ring: string, sim: Sim): BallModel {
