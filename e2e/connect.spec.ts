@@ -63,6 +63,10 @@ for (const colorScheme of ["dark", "light"] as const)
     await shot(first, `aim-${colorScheme}`);
     await first.mouse.move(box.x + box.width / 2, PORTRAIT.height - 20);
     await expect(first.locator("[data-ghost]")).toHaveCount(0);
+    await first.mouse.move(box.x + box.width / 2, box.y + 200);
+    await expect(first.locator("[data-ghost]")).toHaveAttribute("data-ghost", "1");
+    await first.mouse.move(1, box.y + 200);
+    await expect(first.locator("[data-ghost]"), "off the side counts too").toHaveCount(0);
     await first.mouse.up();
     expect(await movesOf(id), "letting go off the board changes your mind").toHaveLength(4);
 
@@ -95,6 +99,7 @@ test("Pop takes your own bottom disc, and everything above it falls", async ({ p
   await column(first, 1).click();
   await expect(board(second)).toHaveAttribute("data-moves", "3");
   await expect(board(second)).toHaveAttribute("data-discs", "1");
+  await expect(second.locator("[data-marked]"), "the popped column is marked").toHaveAttribute("data-marked", "0");
   expect((await movesOf(id)).at(-1)).toEqual({ kind: "pop", col: 0 });
 });
 

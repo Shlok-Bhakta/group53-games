@@ -21,7 +21,7 @@ Two players drop discs, four in a row wins. One async mode, `connect:classic`, a
 
 ## The board
 
-- Press and slide to aim: the column lights up, a ghost shows where it lands, the waiting disc follows. Letting go drops it. Sliding more than 48px off the board and letting go changes your mind.
+- Press and slide to aim: the column lights up, a ghost shows where it lands, the waiting disc follows. Letting go drops it. Sliding off it (48px above or below, 8px past a side) and letting go changes your mind. The last move is ringed; after a pop, the bottom of that column is.
 - A disc is one circle with one gradient. Never ring it or stack circles: Shlok saw rings as extra discs.
 - Discs fall with the time real falling takes (`fallSeconds`), bounce once, thud (`sfx("land")`) and shake the rack by how far they fell. Opening a game replays the last move. Reduced motion skips all of it.
 - `Pop` in the dock (only with Pop Out on) marks the discs you can pop; it turns itself off after any move.

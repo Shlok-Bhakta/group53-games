@@ -143,7 +143,7 @@ function DuelBar({
         <span className="block size-5 shrink-0">{piece}</span>
         {up && !isMe && here && <ThinkingDots />}
       </p>
-      {up && (isMe || !here) && <ToMove mine={isMe} />}
+      {up && (isMe || !here) && <ToMove mine={isMe} className="phone-landscape:px-2.5" />}
       {winner && <Chip tone="win">Winner</Chip>}
       {score !== undefined && (
         <motion.span

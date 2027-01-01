@@ -15,6 +15,7 @@ const SECONDS_PER_ROOT_CELL = 0.155;
 const BOUNCE = 0.05;
 const RING_STAGGER_S = 0.09;
 const LET_GO_MARGIN = 48;
+const SIDE_MARGIN = 8;
 
 const xOf = (col: number) => PAD + (col + 0.5) * CELL;
 const yOf = (row: number, h: number) => SLOT + PAD + (h - 0.5 - row) * CELL;
@@ -184,13 +185,16 @@ export function Board({
   const watched = lastId >= firstNew;
   const lastFall = watched && !still ? (last ? fallSeconds(yOf(last.row, h) - SLOT_Y) : fallSeconds(CELL)) : 0;
   const line = board.discs.filter((d) => board.four.includes(d.id)).sort((a, b) => a.col - b.col || a.row - b.row);
-  const marked = line.length ? line : last ? [last] : [];
+  const lastMove = moves.at(-1);
+  const popped = lastMove?.kind === "pop" ? [{ id: lastId, col: lastMove.col, row: 0 }] : [];
+  const marked = line.length ? line : last ? [last] : popped;
   const upNext = board.end ? null : board.turn;
 
   const colAt = (e: PointerEvent) => {
     const el = svg.current!;
     const box = el.getBoundingClientRect();
     if (e.clientY < box.top - LET_GO_MARGIN || e.clientY > box.bottom + LET_GO_MARGIN) return null;
+    if (e.clientX < box.left - SIDE_MARGIN || e.clientX > box.right + SIDE_MARGIN) return null;
     const at = new DOMPoint(e.clientX, e.clientY).matrixTransform(el.getScreenCTM()!.inverse());
     return Math.max(0, Math.min(w - 1, Math.floor((at.x - PAD) / CELL)));
   };
@@ -280,6 +284,7 @@ export function Board({
           {marked.map((d, i) => (
             <motion.circle
               key={`${d.id}:${line.length > 0}`}
+              data-marked={d.col}
               cx={xOf(d.col)}
               cy={yOf(d.row, h)}
               r={HOLE_R + 1}
