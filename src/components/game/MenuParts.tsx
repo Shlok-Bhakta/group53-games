@@ -21,7 +21,15 @@ export function MenuSection({ title, children }: { title: string; children: Reac
   );
 }
 
-export type ScoreLine = { seat: number; score: ReactNode; label?: string; detail?: ReactNode; up?: boolean; out?: boolean };
+export type ScoreLine = {
+  seat: number;
+  score: ReactNode;
+  mark?: ReactNode;
+  label?: string;
+  detail?: ReactNode;
+  up?: boolean;
+  out?: boolean;
+};
 
 export function Scores({
   match,
@@ -46,7 +54,7 @@ export function Scores({
   );
 }
 
-function ScoreRow({ player, isMe, score, label, detail, up, out }: ScoreLine & { player: Player; isMe: boolean }) {
+function ScoreRow({ player, isMe, score, mark, label, detail, up, out }: ScoreLine & { player: Player; isMe: boolean }) {
   const { online } = useHere(player.userId);
   return (
     <li
@@ -56,8 +64,9 @@ function ScoreRow({ player, isMe, score, label, detail, up, out }: ScoreLine & {
       <PlayerAvatar player={player} size={36} online={online} dotRing="card" />
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-1.5 font-semibold">
-          {player.color && player.color in SEAT_COLORS && <SeatDot color={seatColor(player, out)} />}
+          {!mark && player.color && player.color in SEAT_COLORS && <SeatDot color={seatColor(player, out)} />}
           <span className="truncate">{isMe ? "You" : player.name}</span>
+          {mark}
         </span>
         {detail && <span className="flex flex-wrap items-center gap-1 text-footnote text-muted-foreground tabular-nums">{detail}</span>}
       </span>

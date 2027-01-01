@@ -15,6 +15,8 @@ import { wordlePreview } from "./wordle/preview";
 import { unoPreview } from "./uno/preview";
 import { crunchPreview } from "./crunch/preview";
 import { stonksPreview } from "./stonks/preview";
+import { connectPreview } from "./connect/preview";
+import { tictactoePreview } from "./tictactoe/preview";
 
 export const crew = internalQuery({
   args: {},
@@ -52,6 +54,8 @@ const BOARDS: Record<GameKey, PreviewBoard> = {
   uno: unoPreview,
   crunch: crunchPreview,
   stonks: stonksPreview,
+  connect: connectPreview,
+  tictactoe: tictactoePreview,
 };
 
 export const match = internalQuery({

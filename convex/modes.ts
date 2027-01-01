@@ -1,4 +1,5 @@
 import { CHESS_GAME, CHESS_MODES } from "./chess/modes";
+import { CONNECT_GAME, CONNECT_MODES } from "./connect/modes";
 import { CRUNCH_GAME, CRUNCH_MODES } from "./crunch/modes";
 import { GOLF3D_GAME, GOLF3D_MODES, GOLF_GAME, GOLF_MODES } from "./golf/modes";
 import { HEXHAVEN_GAME, HEXHAVEN_MODES } from "./hexhaven/modes";
@@ -7,6 +8,7 @@ import { everyOptionOn, type GameDef, type ModeDef, type Reason, type Setting } 
 import { POKER_GAME, POKER_MODES } from "./poker/modes";
 import { SCRABBLE_GAME, SCRABBLE_MODES } from "./scrabble/modes";
 import { STONKS_GAME, STONKS_MODES } from "./stonks/modes";
+import { TICTACTOE_GAME, TICTACTOE_MODES } from "./tictactoe/modes";
 import { WORDLE_GAME, WORDLE_MODES } from "./wordle/modes";
 import { UNO_GAME, UNO_MODES } from "./uno/modes";
 
@@ -31,6 +33,8 @@ export const GAMES = {
   uno: UNO_GAME,
   stonks: STONKS_GAME,
   crunch: CRUNCH_GAME,
+  connect: CONNECT_GAME,
+  tictactoe: TICTACTOE_GAME,
 } as const satisfies Record<string, GameDef>;
 export type GameKey = keyof typeof GAMES;
 
@@ -49,6 +53,8 @@ export const MODES = {
   ...UNO_MODES,
   ...STONKS_MODES,
   ...CRUNCH_MODES,
+  ...CONNECT_MODES,
+  ...TICTACTOE_MODES,
 } as const satisfies Record<string, ModeDef>;
 
 export type ModeKey = keyof typeof MODES;

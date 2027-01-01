@@ -493,6 +493,24 @@ export async function fillLobby(host: Page, guests: Page[]) {
   await host.getByRole("button", { name: `Start with ${guests.length + 1}` }).click();
 }
 
+export async function startDuel(
+  phones: Phones,
+  game: { mode: string; path: string },
+  settings?: Record<string, number>,
+  open?: OpenOptions,
+) {
+  const players = await Promise.all([createPlayer("Shlok"), createPlayer("Chris")]);
+  const id: string = await admin().mutation(anyApi.testing.openLobbyAs, { userId: players[0].userId, mode: game.mode, settings });
+  await admin().mutation(anyApi.testing.joinAs, { id, userId: players[1].userId });
+  const pages = await Promise.all(players.map((player) => phones.open({ ...open, player, push: "on" })));
+  if (open?.colorScheme) await Promise.all(pages.map((page) => page.emulateMedia({ colorScheme: open.colorScheme })));
+  const home = `${game.path}/${id}`;
+  await Promise.all(pages.map((page) => page.goto(home)));
+  const seated: { userId: string }[] = (await getMatch(id)).players;
+  const [first, second] = seated.map((seat) => pages[players.findIndex((p) => p.userId === seat.userId)]);
+  return { id, home, first, second };
+}
+
 export async function realtimePair(phones: Phones, settings?: { cooldown?: number; speed?: number }) {
   const [shlok, chris] = await Promise.all([createPlayer("Shlok"), createPlayer("Chris")]);
   const id: string = await admin().action(anyApi.testing.startMatch, {

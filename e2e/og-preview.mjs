@@ -148,6 +148,19 @@ await a.client.mutation(anyApi.matches.startGame, { id: cid });
 for (let sprint = 0; sprint < 2; sprint++) await admin.mutation(anyApi.testing.crunchBots, { id: cid, userIds: four.map((p) => p.userId) });
 await admin.mutation(anyApi.testing.crunchBots, { id: cid, userIds: [c.userId, s4.userId] });
 
+const duels = [];
+for (const [path, mode, settings, move, moves] of [
+  ["connect4", "connect:classic", {}, anyApi.connect.move, [3, 3, 4, 2, 5].map((col) => ({ kind: "drop", col }))],
+  ["tictactoe", "tictactoe:classic", {}, anyApi.tictactoe.move, [4, 0, 2, 6, 3].map((cell) => ({ cell }))],
+  ["tictactoe", "tictactoe:classic", { mega: 1 }, anyApi.tictactoe.move, [40, 36, 4, 37, 13, 38, 22].map((cell) => ({ cell }))],
+]) {
+  const did = await admin.mutation(anyApi.testing.openLobbyAs, { userId: a.userId, mode, settings });
+  await c.client.mutation(anyApi.matches.join, { id: did });
+  const seats = (await admin.query(anyApi.testing.getMatch, { id: did })).players.map((p) => (p.userId === a.userId ? a : c));
+  for (const [seen, args] of moves.entries()) await seats[seen % 2].client.mutation(move, { id: did, seen, ...args });
+  duels.push([`/${path}/${did}`, `og-${settings.mega ? "mega" : path}-match.png`]);
+}
+
 const day = Date.parse("2026-10-30T08:00:00Z");
 const walk = (base, k) =>
   Array.from({ length: 16 * 60 }, (_, i) => [
@@ -310,6 +323,22 @@ try {
     "e2e/.state/og-stonks-page.png",
     Buffer.from(await (await fetch("http://127.0.0.1:8788/og/image/stonks.png")).arrayBuffer()),
   );
+  for (const [path, file] of duels) {
+    const htmlD = await (await fetch(`http://127.0.0.1:8788${path}`)).text();
+    console.log(
+      htmlD
+        .split("\n")
+        .filter((l) => /og:(title|description)"/.test(l))
+        .join("\n"),
+    );
+    const imgD = htmlD.match(/og\/match\/[a-z0-9]+\.png\?v=[a-z0-9]+/)[0];
+    writeFileSync(`e2e/.state/${file}`, Buffer.from(await (await fetch(`http://127.0.0.1:8788/${imgD}`)).arrayBuffer()));
+  }
+  for (const game of ["connect", "tictactoe"])
+    writeFileSync(
+      `e2e/.state/og-${game}.png`,
+      Buffer.from(await (await fetch(`http://127.0.0.1:8788/og/image/${game}.png`)).arrayBuffer()),
+    );
   for (const [path, file] of [
     ["/stonks/market", "og-stonks.png"],
     [`/stonks/${kid}/NVDA`, "og-stonks-in-game.png"],

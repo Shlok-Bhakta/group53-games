@@ -11,6 +11,8 @@ import { wordleHooks } from "./wordle";
 import { unoHooks } from "./uno";
 import { crunchHooks } from "./crunch";
 import { stonksHooks } from "./stonks";
+import { connectHooks } from "./connect";
+import { tictactoeHooks } from "./tictactoe";
 
 export type GameHooks = {
   seats: (mode: ModeKey, playerCount: number) => readonly string[];
@@ -35,6 +37,8 @@ export const hooksFor = (mode: string): GameHooks => {
     uno: unoHooks,
     crunch: crunchHooks,
     stonks: stonksHooks,
+    connect: connectHooks,
+    tictactoe: tictactoeHooks,
   };
   return lookedUpAtCallTime[gameOf(mode)];
 };

@@ -2,9 +2,9 @@ import { useEffect } from "react";
 import { animate, motion, useMotionValue, useTransform } from "motion/react";
 import type { Id } from "../../../convex/_generated/dataModel";
 import type { MatchView } from "../../../convex/matches";
-import { retiredMode } from "../../../convex/modes";
+import { reasonOf, retiredMode } from "../../../convex/modes";
 import { cn } from "@/lib/utils";
-import { listNames, ordinal, reasonText } from "@/lib/text";
+import { listNames, ordinal } from "@/lib/text";
 import { Tiles, type TileState } from "@/Tiles";
 import { SEAT_COLORS } from "@/games/seats";
 import { pointsOf, pointsUnit } from "@/games/summary";
@@ -59,6 +59,7 @@ export function Result({ match, meId }: { match: MatchView; meId: Id<"users"> | 
           : "You lost";
   }
   const tiles = resultTiles(match, meId);
+  const reason = reasonOf(r.reason, match.mode);
   return (
     <section aria-label="Result" className={cn("flex flex-col items-center text-center", BESIDE_THE_BOARD)}>
       {tiles ? (
@@ -69,7 +70,7 @@ export function Result({ match, meId }: { match: MatchView; meId: Id<"users"> | 
       ) : (
         <h2 className="font-display text-title">{title}</h2>
       )}
-      <p className="mt-3 text-callout text-muted-foreground">{reasonText(r.reason, match.mode)}</p>
+      {!reason.onTheBoard && <p className="mt-3 text-callout text-muted-foreground">{reason.label}</p>}
       {change && <RatingChange before={change.before} after={change.after} />}
       {(four || scored) && r.standings && <Standings match={match} standings={r.standings} meId={meId} />}
       {iPlayed && meId && !retiredMode(match.mode) && <Rematch match={match} meId={meId} />}

@@ -1,6 +1,5 @@
 import { useMemo, type CSSProperties, type ReactNode } from "react";
 import { useQuery, useMutation } from "convex/react";
-import { motion } from "motion/react";
 import { CrownSimpleIcon, HandshakeIcon } from "@phosphor-icons/react";
 import { Chess } from "chess.js";
 import { api } from "../../../convex/_generated/api";
@@ -20,6 +19,7 @@ import { Result } from "@/components/match";
 import { ActionRail, DockNote, InMenu } from "@/components/game/GameFrame";
 import { Scores } from "@/components/game/MenuParts";
 import { SeatDot } from "@/components/game/SeatDot";
+import { ToMove } from "@/components/game/ToMove";
 import { TurnText } from "@/components/game/TurnText";
 import { useHere } from "@/presence";
 import { seatColor } from "@/games/seats";
@@ -127,21 +127,7 @@ function PlayerBar({
           <p className="truncate text-footnote text-muted-foreground">{status}</p>
         )}
       </div>
-      {toMove &&
-        (isMe ? (
-          <motion.span
-            initial={{ opacity: 0, scale: 0.9 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ type: "spring", bounce: 0.2, duration: 0.3 }}
-            className="pointer-events-none rounded-full bg-primary px-3.5 py-2 font-display text-callout text-primary-foreground"
-          >
-            Your move
-          </motion.span>
-        ) : (
-          <span className="pointer-events-none rounded-full bg-muted px-3 py-1.5 text-footnote font-semibold text-muted-foreground">
-            To move
-          </span>
-        ))}
+      {toMove && <ToMove mine={isMe} />}
       {ready && <Chip tone="quiet">Ready</Chip>}
       {accuracy !== null && (
         <span className={cn("flex flex-col items-end leading-none", wayBack && "phone-landscape:hidden")} data-accuracy={accuracy}>
