@@ -169,3 +169,13 @@ export const CRUNCH = {
   working: "#56657d",
   unknownSeat: "#9aa0a6",
 };
+
+export const CONNECT = { frame: "#2f62c4", hole: "#11264f", discs: ["#dc4937", "#e9b526"], won: "#ffffff" };
+
+export const TICTACTOE = {
+  square: "#1d4a3a",
+  small: "#2b5f4b",
+  target: "#e8b647",
+  marks: ["#e0503f", "#5b93ee"],
+  tied: "#9fcbb6",
+};

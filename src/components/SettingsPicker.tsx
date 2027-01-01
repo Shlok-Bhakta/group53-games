@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
 import { CheckIcon, DiceFiveIcon, SlidersHorizontalIcon } from "@phosphor-icons/react";
 import {
@@ -14,10 +14,15 @@ import {
   type Setting,
   type Settings,
 } from "../../convex/modes";
+import { ListRow } from "@/components/ListRow";
+import { Group } from "@/components/parts";
 import { Segmented } from "@/components/Segmented";
 import { Disclosure } from "@/components/ui/disclosure";
 import { IconButton } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { Toggle } from "@/components/ui/toggle";
+
+const isSwitch = (s: Setting) => s.kind === "toggle";
 
 function SettingsFields({
   mode,
@@ -30,7 +35,7 @@ function SettingsFields({
   onChange: (next: Settings) => void;
   preview?: ReactNode;
 }) {
-  const defs = (MODES[mode].settings as readonly Setting[]).filter((s) => settingApplies(s, value));
+  const defs = (MODES[mode].settings as readonly Setting[]).filter((s) => !isSwitch(s) && settingApplies(s, value));
   const after = (defs.find((s) => s.kind === "seed") ?? defs[0])?.key;
   return (
     <div className="flex flex-col gap-4">
@@ -58,6 +63,33 @@ function SettingsFields({
         </Fragment>
       ))}
     </div>
+  );
+}
+
+function SettingSwitches({ mode, value, onChange }: { mode: ModeKey; value: Settings; onChange: (next: Settings) => void }) {
+  const id = useId();
+  const defs = (MODES[mode].settings as readonly Setting[]).filter((s) => isSwitch(s) && settingApplies(s, value));
+  if (defs.length === 0) return null;
+  return (
+    <Group>
+      {defs.map((s) => (
+        <ListRow
+          key={s.key}
+          title={
+            <label htmlFor={`${id}${s.key}`} className="block">
+              {s.label}
+            </label>
+          }
+          trailing={
+            <Switch
+              id={`${id}${s.key}`}
+              checked={value[s.key] === 1}
+              onCheckedChange={(on) => onChange({ ...value, [s.key]: on ? 1 : 0 })}
+            />
+          }
+        />
+      ))}
+    </Group>
   );
 }
 
@@ -164,10 +196,14 @@ export function SettingsSection({
 }) {
   const [open, setOpen] = useState(!!defaultOpen);
   const seed = seedSummary(mode, value);
-  const summary = [...settingsSummary(mode, value), ...(seed ? [seed] : [])];
-  if ((MODES[mode].settings as readonly Setting[]).length === 0) return null;
+  const defs = MODES[mode].settings as readonly Setting[];
+  const switches = new Set(defs.filter(isSwitch).map((s) => s.key));
+  const folded = Object.fromEntries(Object.entries(value).filter(([key]) => !switches.has(key)));
+  const summary = [...settingsSummary(mode, folded), ...(seed ? [seed] : [])];
+  if (defs.length === 0) return null;
   return (
     <>
+      <SettingSwitches mode={mode} value={value} onChange={onChange} />
       <Disclosure
         label="Settings"
         icon={<SlidersHorizontalIcon size={20} weight="fill" />}

@@ -1,10 +1,10 @@
 import type { GameKey } from "./modes";
 
-export type Reason = { label: string; push: string; won?: string };
+export type Reason = { label: string; push: string; won?: string; onTheBoard?: boolean };
 
 export type GameDef = { name: string; path: string; reasons: Record<string, Reason>; retired?: boolean };
 
-export type SettingKind = "seed" | "mask";
+export type SettingKind = "seed" | "mask" | "toggle";
 
 export type Setting = {
   key: string;
@@ -32,6 +32,18 @@ export type ModeDef = {
   wants?: string;
   reasons?: Record<string, Reason>;
 };
+
+export const toggle = (key: string, label: string, { short, on = false }: { short: string; on?: boolean }): Setting => ({
+  key,
+  label,
+  short,
+  kind: "toggle",
+  options: [
+    { value: 0, label: "Off" },
+    { value: 1, label: "On" },
+  ],
+  default: on ? 1 : 0,
+});
 
 export const everyOptionOn = (optionCount: number) => 2 ** optionCount - 1;
 

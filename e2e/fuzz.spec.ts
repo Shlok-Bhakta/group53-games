@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { anyApi } from "convex/server";
-import { admin, clippedRings, createPlayer, expect, fillLobby, openLobby, test, type Phones } from "./fixtures";
+import { admin, clippedRings, createPlayer, expect, fillLobby, openLobby, startDuel, test, type Phones } from "./fixtures";
 import { PORTRAIT, SAFE_LANDSCAPE, SAFE_PORTRAIT, rotate, screenProblems, simulateSafeAreas } from "./landscape";
 
 test.skip(!process.env.FUZZ, "Set FUZZ=1 to tap around the app at random");
@@ -241,6 +241,17 @@ for (const [game, mode, seats] of [
     const id = await openLobby(pages[0], game, mode);
     await fillLobby(pages[0], pages.slice(1));
     await fuzz(`${game}-${mode}`, pages, `/${game}/${id}`);
+  });
+}
+
+for (const [name, mode, path, settings] of [
+  ["connect", "connect:classic", "/connect4", { pop: 1 }],
+  ["tictactoe", "tictactoe:classic", "/tictactoe", {}],
+  ["tictactoe-mega", "tictactoe:classic", "/tictactoe", { mega: 1 }],
+] as const) {
+  test(`fuzz ${name}`, async ({ phones }) => {
+    const { first, second, home } = await startDuel(phones, { mode, path }, settings);
+    await fuzz(name, [first, second], home);
   });
 }
 

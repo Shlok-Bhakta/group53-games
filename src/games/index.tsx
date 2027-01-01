@@ -44,6 +44,12 @@ import { unoSummary } from "./uno/summary";
 import { CrunchBanner, CrunchModeArt } from "./crunch/art";
 import { crunchRules } from "./crunch/rules";
 import { crunchSummary } from "./crunch/summary";
+import { ConnectBanner, ConnectModeArt } from "./connect/art";
+import { connectRulesText } from "./connect/rules";
+import { connectSummary } from "./connect/summary";
+import { TicBanner, TicModeArt } from "./tictactoe/art";
+import { ticRulesText } from "./tictactoe/rules";
+import { ticSummary } from "./tictactoe/summary";
 import { chessSummary } from "./chess/summary";
 import { scrabbleSummary } from "./scrabble/summary";
 import { pokerSummary } from "./poker/summary";
@@ -85,6 +91,8 @@ const LandlordGame = downloadedWhenOpened(() => import("./landlord/LandlordGame"
 const HexhavenGame = downloadedWhenOpened(() => import("./hexhaven/HexhavenGame"));
 const WordleGame = downloadedWhenOpened(() => import("./wordle/WordleGame"));
 const UnoGame = downloadedWhenOpened(() => import("./uno/UnoGame"));
+const ConnectGame = downloadedWhenOpened(() => import("./connect/ConnectGame"));
+const TicGame = downloadedWhenOpened(() => import("./tictactoe/TicGame"));
 const CrunchGame = downloadedWhenOpened(() => import("./crunch/CrunchGame"));
 
 export const GAME_UI: Record<GameKey, GameUI> = {
@@ -187,6 +195,26 @@ export const GAME_UI: Record<GameKey, GameUI> = {
     rules: unoRulesText,
     Game: UnoGame,
     summary: unoSummary,
+  },
+  connect: {
+    key: "connect",
+    path: GAMES.connect.path,
+    name: GAMES.connect.name,
+    banner: () => <ConnectBanner />,
+    modeArt: () => <ConnectModeArt />,
+    rules: connectRulesText,
+    Game: ConnectGame,
+    summary: connectSummary,
+  },
+  tictactoe: {
+    key: "tictactoe",
+    path: GAMES.tictactoe.path,
+    name: GAMES.tictactoe.name,
+    banner: () => <TicBanner />,
+    modeArt: () => <TicModeArt />,
+    rules: ticRulesText,
+    Game: TicGame,
+    summary: ticSummary,
   },
   stonks: {
     key: "stonks",
