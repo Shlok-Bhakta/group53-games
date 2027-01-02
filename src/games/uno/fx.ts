@@ -33,13 +33,29 @@ const MAX_FLIGHTS = 8;
 const STAGGER_MS = 80;
 const TOO_FAR = 4;
 const TOP_SEAT = 48;
-const UNDER_THE_NAMES = 100;
+export const UNDER_THE_NAMES = 100;
+const SMALLEST_PILE = 64;
+const BIGGEST_PILE = 92;
+const TILT = { degrees: 9, x: 4, y: 3 };
+const TILTED_REACH = 0.77;
+const PILE_ROOM = 6;
+
+export const tilt = (key: string) => {
+  let h = 0;
+  for (const ch of key) h = (h * 31 + ch.charCodeAt(0)) % 997;
+  return {
+    rotate: (h % (2 * TILT.degrees + 1)) - TILT.degrees,
+    x: (h % (2 * TILT.x + 1)) - TILT.x,
+    y: ((h >> 2) % (2 * TILT.y + 1)) - TILT.y,
+  };
+};
 
 export function geometry(w: number, h: number, order: number[]): Geo {
-  const c = { x: w / 2, y: h * 0.6 };
+  const lowest = UNDER_THE_NAMES + PILE_ROOM + SMALLEST_PILE * TILTED_REACH;
+  const c = { x: w / 2, y: Math.max(h * 0.6, lowest) };
   const rx = w / 2 - 38;
   const ry = Math.max(48, c.y - TOP_SEAT);
-  const pileW = Math.round(Math.min(92, Math.max(64, ((c.y - UNDER_THE_NAMES) * 2) / 1.4)));
+  const pileW = Math.floor(Math.min(BIGGEST_PILE, (c.y - UNDER_THE_NAMES - PILE_ROOM) / TILTED_REACH));
   const deckW = Math.round(pileW * 0.7);
   const gap = (pileW + deckW) / 2 + 14;
   const k = order.length;
@@ -52,7 +68,7 @@ export function geometry(w: number, h: number, order: number[]): Geo {
     const overThePiles = Math.abs(x - c.x) < gap;
     seats.set(s, { x, y: overThePiles ? TOP_SEAT : c.y - ry * Math.sin(r) });
   });
-  const ring = Math.min(124, rx - 30, c.y - 4);
+  const ring = Math.min(124, rx - 30, c.y - 4, h - c.y + 24);
   return {
     w,
     h,
