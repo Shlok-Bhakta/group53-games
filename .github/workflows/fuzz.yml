@@ -1,0 +1,51 @@
+# Taps around every screen at random on each PR that reaches a phone, with the rules in e2e/rules.ts watching. It isn't
+# required, and continue-on-error keeps a find from failing the run, so it never blocks a merge or sends an email: the
+# job just shows red on the PR. The seed is the run number, so running a job again repeats the same taps. Three jobs,
+# because ci.yml already uses 17 of the 20 that GitHub runs at once.
+name: Fuzz
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fuzz-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fuzz:
+    name: fuzz ${{ matrix.shard }}/3
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: "0"
+      FUZZ: "1"
+      FUZZ_STEPS: "60"
+      FUZZ_SEED: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - id: scope
+        run: node scripts/scope.mjs --github
+      - if: steps.scope.outputs.e2e == 'true'
+        run: npx playwright install --with-deps chromium-headless-shell
+      - if: steps.scope.outputs.e2e == 'true'
+        run: node e2e/run.mjs --shard=${{ matrix.shard }}/3 fuzz
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-results-${{ matrix.shard }}
+          path: |
+            test-results
+            e2e/.state/fuzz
+            e2e/.state/backend.log
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
