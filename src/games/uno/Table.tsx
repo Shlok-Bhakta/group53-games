@@ -194,10 +194,10 @@ function Seat({ match, state, i, at, onTap }: { match: MatchView; state: UnoStat
       data-up={up || undefined}
       onClick={onTap}
       aria-label={`${pl.name}: ${out ? "out" : plural(count, "card")}`}
-      className={cn("absolute flex w-[76px] flex-col items-center gap-0.5 rounded-md", out && "opacity-45")}
+      className={cn("absolute flex w-[76px] flex-col items-center gap-1.5 rounded-md", out && "opacity-45")}
       style={{ left: at.x, top: at.y, translate: "-50% -50%" }}
     >
-      <span className="relative flex h-5 w-full justify-center" aria-hidden="true">
+      <span className="relative -mb-1 flex h-5 w-full justify-center" aria-hidden="true">
         {Array.from({ length: fan }, (_, k) => (
           <motion.span
             key={k}

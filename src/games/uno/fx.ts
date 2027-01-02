@@ -32,23 +32,27 @@ const WAVE_MS = 900;
 const MAX_FLIGHTS = 8;
 const STAGGER_MS = 80;
 const TOO_FAR = 4;
+const TOP_SEAT = 48;
+const UNDER_THE_NAMES = 100;
 
 export function geometry(w: number, h: number, order: number[]): Geo {
   const c = { x: w / 2, y: h * 0.6 };
   const rx = w / 2 - 38;
-  const ry = Math.max(48, c.y - 50);
+  const ry = Math.max(48, c.y - TOP_SEAT);
+  const pileW = Math.round(Math.min(92, Math.max(64, ((c.y - UNDER_THE_NAMES) * 2) / 1.4)));
+  const deckW = Math.round(pileW * 0.7);
+  const gap = (pileW + deckW) / 2 + 14;
   const k = order.length;
   const span = k <= 1 ? 0 : Math.min(240, 60 * (k - 1));
   const seats = new Map<number, P>();
   order.forEach((s, i) => {
     const deg = 90 + span / 2 - (k <= 1 ? 0 : (span * i) / (k - 1));
     const r = (deg * Math.PI) / 180;
-    seats.set(s, { x: c.x + rx * Math.cos(r), y: c.y - ry * Math.sin(r) });
+    const x = c.x + rx * Math.cos(r);
+    const overThePiles = Math.abs(x - c.x) < gap;
+    seats.set(s, { x, y: overThePiles ? TOP_SEAT : c.y - ry * Math.sin(r) });
   });
   const ring = Math.min(124, rx - 30, c.y - 4);
-  const pileW = Math.round(Math.min(92, Math.max(64, ((c.y - 92) * 2) / 1.4)));
-  const deckW = Math.round(pileW * 0.7);
-  const gap = (pileW + deckW) / 2 + 14;
   return {
     w,
     h,

@@ -18,6 +18,7 @@ import {
   resign,
   test,
 } from "./fixtures";
+import { excuse } from "./rules";
 
 const ANDROID_UA = "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Mobile Safari/537.36";
 
@@ -202,6 +203,7 @@ test.describe("updates", () => {
     const [host, guest] = await Promise.all(
       ["Shlok", "Chris"].map(async (name) => phones.open({ player: await createPlayer(name), push: "on" })),
     );
+    excuse(host, "no-crash");
     const reads = new Set<number>();
     let failures = 0;
     await host.routeWebSocket(/.*/, (ws) => {
@@ -263,6 +265,7 @@ test.describe("updates", () => {
     test(`a notification tap on a dead socket ${when} reconnects and opens the game, not a blank screen`, async ({ phones }) => {
       const [me, chris] = await Promise.all([createPlayer("Shlok"), createPlayer("Chris")]);
       const page = await phones.open({ player: me, push: "on" });
+      excuse(page, "loading-ends");
       const sockets: WebSocketRoute[] = [];
       const dead = new Set<WebSocketRoute>();
       await page.routeWebSocket(/.*/, (ws) => {

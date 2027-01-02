@@ -116,7 +116,13 @@ function Standings({ match, standings, meId }: { match: MatchView; standings: Id
           const c = match.ratingChanges?.find((x) => x.userId === id);
           const d = c ? c.after - c.before : 0;
           return (
-            <li key={id} className={cn("flex min-h-12 items-center gap-3 px-4 py-2", id === meId && "bg-primary/8")}>
+            <li
+              key={id}
+              className={cn(
+                "flex min-h-12 items-center gap-3 px-4 py-2 phone-landscape:min-h-9 phone-landscape:gap-2 phone-landscape:px-3 phone-landscape:py-1",
+                id === meId && "bg-primary/8",
+              )}
+            >
               <span
                 className={cn(
                   "w-8 font-display text-body tabular-nums",
@@ -126,16 +132,17 @@ function Standings({ match, standings, meId }: { match: MatchView; standings: Id
                 {ordinal(place + 1)}
               </span>
               <span className="size-2.5 shrink-0 rounded-full" style={{ background: SEAT_COLORS[p.color!] }} />
-              <span className="min-w-0 flex-1 truncate font-semibold">{p.name}</span>
+              <span className="min-w-0 flex-1 truncate font-semibold phone-landscape:text-callout">{p.name}</span>
               {pointsOf(match, id) !== null && (
                 <span className="text-footnote tabular-nums text-muted-foreground">
-                  {pointsOf(match, id)?.toLocaleString("en-US")} {pointsUnit(match)}
+                  {pointsOf(match, id)?.toLocaleString("en-US")}
+                  <span className="phone-landscape:hidden"> {pointsUnit(match)}</span>
                 </span>
               )}
               {c && (
                 <span
                   className={cn(
-                    "w-10 text-right text-footnote font-semibold tabular-nums",
+                    "w-10 text-right text-footnote font-semibold tabular-nums phone-landscape:w-8",
                     d >= 0 ? "text-[var(--tile-green)]" : "text-destructive",
                   )}
                 >

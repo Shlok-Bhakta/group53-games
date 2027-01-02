@@ -101,7 +101,7 @@ export function useWatchEvals(match: MatchView, meId: Id<"users"> | undefined): 
   useEffect(() => {
     if (watching && missing) void request({ id: match._id }).catch(() => {});
   }, [watching, missing, moves, match._id, request]);
-  return useMemo(() => (data ? new Map(data.map((e) => [e.ply, e])) : null), [data]);
+  return useMemo(() => (watching ? new Map(data?.map((e) => [e.ply, e])) : null), [watching, data]);
 }
 
 type Side = { captured: ReturnType<typeof capturesAt>; accuracy: { w: number; b: number } | null };

@@ -16,6 +16,7 @@ import {
   type Phones,
 } from "./fixtures";
 import { LANDSCAPE, SAFE_LANDSCAPE, expectFitsScreen, rotate, simulateSafeAreas } from "./landscape";
+import { excuse } from "./rules";
 
 const expect = plain.configure({ timeout: 25_000 });
 test.describe.configure({ timeout: 180_000 });
@@ -330,6 +331,7 @@ test.describe("Poker", () => {
 
   test("a bust whose next hand plays itself on the blinds plays both hands, board and all", async ({ phones }) => {
     const { id, first, second } = await twoPlayerGame(phones);
+    excuse(second.page, "ending-shows");
     const errors = watchErrors([first.page, second.page]);
     const m = await getMatch(id);
     const short = m.state.turn;
