@@ -10,7 +10,7 @@ import { plural } from "@/lib/text";
 import { cn } from "@/lib/utils";
 import { UnoCard } from "./Card";
 import type { Aim } from "./useCardDrag";
-import { angleTo, type Burst, type Flight, type Geo, type P, type Tone, type Wave } from "./fx";
+import { angleTo, tilt, type Burst, type Flight, type Geo, type P, type Tone, type Wave } from "./fx";
 
 type Fx = { flights: Flight[]; bursts: Burst[]; waves: Wave[] };
 
@@ -194,10 +194,10 @@ function Seat({ match, state, i, at, onTap }: { match: MatchView; state: UnoStat
       data-up={up || undefined}
       onClick={onTap}
       aria-label={`${pl.name}: ${out ? "out" : plural(count, "card")}`}
-      className={cn("absolute flex w-[76px] flex-col items-center gap-0.5 rounded-md", out && "opacity-45")}
+      className={cn("absolute flex w-[76px] flex-col items-center gap-1.5 rounded-md", out && "opacity-45")}
       style={{ left: at.x, top: at.y, translate: "-50% -50%" }}
     >
-      <span className="relative flex h-5 w-full justify-center" aria-hidden="true">
+      <span className="relative -mb-1 flex h-5 w-full justify-center" aria-hidden="true">
         {Array.from({ length: fan }, (_, k) => (
           <motion.span
             key={k}
@@ -257,12 +257,6 @@ function Seat({ match, state, i, at, onTap }: { match: MatchView; state: UnoStat
     </Button>
   );
 }
-
-const tilt = (key: string) => {
-  let h = 0;
-  for (const ch of key) h = (h * 31 + ch.charCodeAt(0)) % 997;
-  return { rotate: (h % 19) - 9, x: (h % 9) - 4, y: ((h >> 2) % 7) - 3 };
-};
 
 function Piles({
   geo,

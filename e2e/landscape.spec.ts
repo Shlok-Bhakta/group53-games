@@ -61,6 +61,16 @@ test.describe("landscape", () => {
     await expect(page.getByRole("dialog", { name: "Theme" })).toBeVisible();
     await holdsStill(page);
     await expectFitsScreen(page);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Edit card" }).click();
+    const editor = page.getByRole("dialog", { name: "Edit card" });
+    await editor.getByRole("button", { name: "Panda" }).click();
+    await holdsStill(page);
+    await expectFitsScreen(page);
+    const options = (await editor.locator(".overflow-y-auto").boundingBox())!;
+    expect(options.height, "the options under the preview show more than a strip").toBeGreaterThan(120);
   });
 
   for (const [game, mode] of [

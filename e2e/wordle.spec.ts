@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { anyApi } from "convex/server";
 import { admin, createPlayer, expect, fillLobby, getMatch, holdsStill, ready, readyForShot, resign, test, type Phones } from "./fixtures";
+import { excuse } from "./rules";
 import { SAFE_LANDSCAPE, SAFE_PORTRAIT, expectFitsScreen, rotate, simulateSafeAreas } from "./landscape";
 
 type Wordle = {
@@ -64,6 +65,7 @@ test("two phones: guesses land live, colors show once you're done, the shop's fo
   test.setTimeout(180_000);
   const { id, pages, seatOf } = await startGame(phones);
   const [pa, pb] = pages;
+  excuse(pb, "text-uncovered");
   const [sa, sb] = [seatOf(0), seatOf(1)];
   const answer = await answerOf(id);
   const wrong = WRONG.filter((w) => w !== answer);

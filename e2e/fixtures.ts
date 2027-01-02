@@ -11,8 +11,9 @@ import {
   type FunctionVisibility,
 } from "convex/server";
 import { randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { brokenRules, watchRules } from "./rules.ts";
 
 const STATE_FILE = path.resolve(process.env.E2E_STATE ?? "e2e/.state/backend.json");
 
@@ -90,6 +91,7 @@ export type PhoneOptions = {
 
 export async function phone(context: BrowserContext, opts: PhoneOptions = {}): Promise<Page> {
   await watchForNestedCards(context);
+  await watchRules(context);
   const { url } = backend();
   const ns = url.replace(/[^a-zA-Z0-9]/g, "");
   await context.addInitScript(
@@ -119,8 +121,14 @@ export async function phone(context: BrowserContext, opts: PhoneOptions = {}): P
           return null;
         }
       };
+      type Server = { matches: Record<string, { _id: string; status: string }>; me: string | null };
+      const server: Server = { matches: {}, me: null };
+      (window as unknown as { __server: Server }).__server = server;
+      const jwt = localStorage.getItem(`__convexAuthJWT_${ns}`);
+      if (jwt) server.me = (JSON.parse(atob(jwt.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))) as { sub: string }).sub.split("|")[0];
       const onServer = (msg: {
         type?: string;
+        modifications?: { value?: { _id?: string; status?: string } | null }[];
         requestId?: string;
         endVersion?: { querySet: number };
         chunk?: string;
@@ -135,6 +143,8 @@ export async function phone(context: BrowserContext, opts: PhoneOptions = {}): P
           if (whole) onServer(whole);
           return;
         }
+        for (const { value } of msg.modifications ?? [])
+          if (value?._id && value.status) server.matches[value._id] = value as Server["matches"][string];
         if (msg.type === "Transition") net.acked = Math.max(net.acked, msg.endVersion?.querySet ?? 0);
         if (msg.type === "MutationResponse" || msg.type === "ActionResponse") net.inflight.delete(String(msg.requestId));
       };
@@ -541,7 +551,7 @@ export async function settled<T>(read: () => Promise<T>, window = 600): Promise<
 
 export const test = base.extend<{ phones: Phones }>({
   phones: [
-    async ({ browser, context }, use) => {
+    async ({ browser, context }, use, info) => {
       await resetDatabase();
       const owned: BrowserContext[] = [];
       let first = true;
@@ -566,8 +576,13 @@ export const test = base.extend<{ phones: Phones }>({
       });
       const nested = [...nestedCards.values()].flat();
       nestedCards.clear();
+      const broken = await brokenRules((name, shot) => {
+        mkdirSync(info.outputDir, { recursive: true });
+        writeFileSync(path.join(info.outputDir, name), shot);
+      });
       await Promise.all(owned.map((c) => c.close().catch(() => {})));
       expect(nested, NESTED_CARDS).toEqual([]);
+      expect(broken, "a rule in e2e/rules.ts broke while this test ran").toEqual([]);
     },
     { auto: true },
   ],

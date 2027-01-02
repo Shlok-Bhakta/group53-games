@@ -3,6 +3,7 @@ import { anyApi } from "convex/server";
 import { adjacent, buildFloor, campSpots, isFloor, plan, type Floor, type Spot } from "../convex/cungeon/engine";
 import { admin, createPlayer, expect, holdsStill, ready, refusesTheFirst, test, type Phones, type Player } from "./fixtures";
 import { expectFitsScreen, LANDSCAPE, rotate } from "./landscape";
+import { excuse } from "./rules";
 
 type Hook = {
   moveTo: (x: number, y: number) => void;
@@ -344,6 +345,7 @@ test.describe("cungeon drawler", () => {
 
   test("when the cave can't be entered, the way back stays and Try again gets you in", async ({ phones }) => {
     const page = await phones.open({ player: await createPlayer("Shlok"), push: "on" });
+    excuse(page, "no-crash");
     await refusesTheFirst(page, "cungeon:enter");
     await page.goto("/cungeon");
     await expect(page.getByRole("button", { name: "Back" })).toBeVisible();
