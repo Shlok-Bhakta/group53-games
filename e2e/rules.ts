@@ -326,10 +326,19 @@ function makeEyes() {
     true,
   );
 
+  const sliding = (el: Element) => {
+    for (let e: Element | null = el; e; e = e.parentElement) {
+      const { transform, translate } = getComputedStyle(e);
+      const moved = new DOMMatrix(transform === "none" ? undefined : transform);
+      if (moved.m41 !== 0 || moved.m42 !== 0 || translate !== "none") return true;
+    }
+    return false;
+  };
   const rests = new Map<string, { at: number[]; since: number }>();
   const movedBoards = () => {
     if (match()?.status !== "active") return [];
     return all("[role=grid], [role=group][aria-label=Board]").flatMap((el) => {
+      if (sliding(el)) return [];
       const r = el.getBoundingClientRect();
       const safeTop = getComputedStyle(document.documentElement).getPropertyValue("--safe-top");
       const key = [location.pathname, innerWidth, safeTop, el.getAttribute("aria-label") ?? el.tagName].join();

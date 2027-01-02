@@ -1,5 +1,7 @@
 import type { Page } from "@playwright/test";
-import { expect, test, type Phones } from "./fixtures";
+import { anyApi } from "convex/server";
+import { matchPath } from "../convex/modes";
+import { admin, createPlayer, expect, ready, test, type Phones } from "./fixtures";
 import { RULES, excuse, seenOn, type RuleName } from "./rules";
 
 const BOX = "position:absolute;margin:0;font:16px/20px sans-serif;";
@@ -65,15 +67,36 @@ test("the rules leave a healthy screen alone", async ({ phones }) => {
      <div style="${BOX}top:100px;background:red;padding:4px">Badge</div><p style="${BOX}top:130px">Right below it</p>
      <p style="${BOX}top:160px">Your move</p>
      <button id="share" style="${BOX}top:200px;width:90px;height:44px" onclick="this.textContent = 'Copied'">Share</button>
-     <div role="grid" style="${BOX}top:260px;width:90px;height:90px"></div>
+     <div id="screen" style="${BOX}top:260px;transform:translateX(40px)"><div role="grid" style="width:90px;height:90px"></div></div>
      <button style="${BOX}top:360px;width:90px;height:44px">Behind a sheet</button>
      <div role="dialog" data-state="open" style="position:fixed;inset:350px 0 0 0;background:white">Pick a colour</div>`,
   );
   await serverSays(page, { status: "active", turn: "me" });
   await page.locator("#share").click();
   await expect(page.locator("#share")).toHaveText("Copied");
-  const longest = Math.max(...Object.values(RULES).map((rule) => rule.forMs));
-  const from = Date.now();
-  await expect.poll(() => Date.now() - from, { timeout: longest + 5_000 }).toBeGreaterThan(longest + 1_000);
+  const wait = async (ms: number) => {
+    const from = Date.now();
+    await expect.poll(() => Date.now() - from, { timeout: ms + 5_000 }).toBeGreaterThan(ms);
+  };
+  await wait(1_500);
+  await page.locator("#screen").evaluate((screen) => (screen.style.transform = "none"));
+  await wait(Math.max(...Object.values(RULES).map((rule) => rule.forMs)) + 1_000);
   expect(seenOn(page)).toEqual([]);
 });
+
+for (const mode of ["chess:classic", "connect:classic", "tictactoe:classic"] as const)
+  test(`a real board that moves is noticed (${mode})`, async ({ phones }) => {
+    const [me, chris] = [await createPlayer("Shlok"), await createPlayer("Chris")];
+    const id = await admin().mutation(anyApi.testing.openLobbyAs, { userId: me.userId, mode, settings: {} });
+    await admin().mutation(anyApi.testing.joinAs, { id, userId: chris.userId });
+    const page = await phones.open({ player: me, push: "on" });
+    await page.goto(matchPath({ _id: id, mode }));
+    const board = page.locator("[role=grid], [role=group][aria-label=Board]");
+    await expect(board).toBeVisible();
+    await ready(page);
+    await expect(async () => {
+      await board.evaluate((el: HTMLElement) => (el.style.marginTop = el.style.marginTop ? "" : "40px"));
+      await expect.poll(() => seenOn(page), { timeout: 2_000 }).toContain("board-steady");
+    }).toPass();
+    excuse(page, "board-steady");
+  });
